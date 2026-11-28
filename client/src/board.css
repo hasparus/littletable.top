@@ -122,13 +122,28 @@
   padding-bottom: var(--board-toolbar-bottom);
 }
 
-[data-board-toolbar] .tlui-main-toolbar__tools.tlui-row,
+/* Neighbouring tool buttons overlap by twice this, as in tldraw. The
+   phone toolbar sizes its buttons to fill the row, so they do not overlap. */
+[data-board-toolbar] {
+  --board-tool-overlap: 2px;
+}
+
+[data-board-toolbar="compact"] {
+  --board-tool-overlap: 0px;
+}
+
+/* Only the pills pad their edges, so every button keeps the same pitch
+   and the first and last highlights stay evenly inset. */
+[data-board-toolbar] :is(.tlui-main-toolbar__tools.tlui-row, [data-board-toolbar-actions]) {
+  padding-inline: var(--board-tool-overlap);
+}
+
 [data-board-toolbar] .tlui-main-toolbar__tools > .tlui-row {
   padding-inline: 0;
 }
 
 /* tldraw's row offsets its children by 2px on both sides, including
-   the popover that wraps More. Keep the edge highlights evenly inset. */
+   the popover that wraps More. */
 [data-board-toolbar] .tlui-main-toolbar__tools > :is(.tlui-row, .tlui-popover) {
   margin-inline: 0;
 }
@@ -137,7 +152,7 @@
   width: var(--board-tool-size);
   min-width: var(--board-tool-size);
   height: var(--board-tool-size);
-  margin-inline: 0;
+  margin-inline: calc(-1 * var(--board-tool-overlap));
   padding-inline: 0;
 }
 
