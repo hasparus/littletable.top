@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import {
   ArrowToolbarItem,
   AssetToolbarItem,
@@ -107,13 +109,16 @@ function PanelButton({
 }
 
 const TOOL_PITCH_PX = 44;
-// WARNING: tldraw also shows the last tool picked from More. Keep the widest fit equal to the toolbar's sm:basis.
+// WARNING: tldraw also shows the last tool picked from More, so n fitted tools take n + 2 buttons.
 const toolbarWidth = (items: number) => (items + 2) * TOOL_PITCH_PX + 4;
 const TOOLBAR_FIT = {
   maxItems: 8,
   maxSizePx: toolbarWidth(8),
   minItems: 1,
   minSizePx: toolbarWidth(1),
+};
+const TOOLBAR_STYLE: CSSProperties & Record<"--board-toolbar-basis", string> = {
+  "--board-toolbar-basis": `${TOOLBAR_FIT.maxSizePx}px`,
 };
 const PHONE_TOOLBAR_FIT = { ...TOOLBAR_FIT, maxItems: 4, minItems: 4 };
 
@@ -155,8 +160,9 @@ function BoardToolbar() {
   const people = usePresent(editor).filter(({ id }) => id !== person.id).length + 1;
   return (
     <div
-      className="flex w-full min-w-0 grow-2 items-end sm:justify-center [&>.tlui-main-toolbar]:min-w-0 [&>.tlui-main-toolbar]:grow [&>.tlui-main-toolbar]:basis-0 sm:[&>.tlui-main-toolbar]:justify-end sm:[&>.tlui-main-toolbar]:grow-0 sm:[&>.tlui-main-toolbar]:basis-[444px]"
+      className="flex w-full min-w-0 grow-2 items-end sm:justify-center [&>.tlui-main-toolbar]:min-w-0 [&>.tlui-main-toolbar]:grow [&>.tlui-main-toolbar]:basis-0 sm:[&>.tlui-main-toolbar]:justify-end sm:[&>.tlui-main-toolbar]:grow-0 sm:[&>.tlui-main-toolbar]:basis-(--board-toolbar-basis)"
       data-board-toolbar={compact ? "compact" : ""}
+      style={TOOLBAR_STYLE}
     >
       <DefaultToolbar {...(compact ? PHONE_TOOLBAR_FIT : TOOLBAR_FIT)}>
         <BoardTools />
