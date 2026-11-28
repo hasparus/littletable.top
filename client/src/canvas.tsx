@@ -33,7 +33,7 @@ import { SEARCH_FIELD_ID, SearchSheet } from "./search-sheet";
 import { useSummon } from "./summon";
 import { useBoardStore } from "./sync";
 import { textEngines } from "./text-support";
-import { type BoardUi, BoardUiContext, type Panel } from "./ui";
+import { type BoardUi, BoardUiContext, type Panel, type SearchLayer } from "./ui";
 
 const DiceStage = lazy(async () => {
   const { DiceStage: Stage } = await import("./dice-stage");
@@ -89,6 +89,9 @@ export function BoardCanvas({
   language,
   licenseKey,
   onEditor,
+  onSearchLayer,
+  searchLayers,
+  showLayer,
 }: {
   active: boolean;
   backdrop?: boolean;
@@ -103,6 +106,11 @@ export function BoardCanvas({
   language: string;
   licenseKey: string;
   onEditor?: (editor: Editor | null) => void;
+  /** Hands up this canvas's own layer once its index is up, and null when it goes. */
+  onSearchLayer: (layer: SearchLayer | null) => void;
+  /** Every layer the search sheet reads, this canvas's own among them. */
+  searchLayers: SearchLayer[];
+  showLayer: (secret: boolean) => void;
 }) {
   const { person } = keeper.bootstrap;
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
@@ -121,7 +129,8 @@ export function BoardCanvas({
     receiveSummon,
     rolls,
   });
-  const usable = active && store.status === "synced-remote";
+  const synced = store.status === "synced-remote";
+  const usable = active && synced;
   const online = usable && store.connectionStatus === "online";
   useEffect(() => (usable ? warmUpDice() : undefined), [usable]);
   // WARNING: Fetch the files cookie before any panel needs to display authenticated images.
@@ -168,23 +177,37 @@ export function BoardCanvas({
   const [naming, setNaming] = useState<BoardUi["naming"]>(null);
   const [rollDraft, setRollDraft] = useState<BoardUi["rollDraft"]>({ expression: "", pool: [] });
   const highlight = useMemo(() => makeHighlight(), []);
-  const [search, setSearch] = useState<BoardSearch | null>(null);
+  const [indexed, setIndexed] = useState<{ editor: Editor; search: BoardSearch } | null>(null);
   useEffect(() => {
     if (editor === null) return;
     const made = new BoardSearch(editor);
     // oxlint-disable-next-line react/set-state-in-effect -- Publish the editor-bound index after its subscriptions are installed.
-    setSearch(made);
+    setIndexed({ editor, search: made });
     return () => made.dispose();
   }, [editor]);
+  const search = indexed?.editor === editor ? indexed.search : null;
+  const ownLayer = useMemo(
+    () =>
+      editor === null || search === null
+        ? null
+        : { editor, highlight, search, secret: keeper.secret },
+    [editor, highlight, keeper.secret, search],
+  );
+  useEffect(() => {
+    if (ownLayer === null) return;
+    onSearchLayer(ownLayer);
+    return () => onSearchLayer(null);
+  }, [onSearchLayer, ownLayer]);
   const [imageText, setImageText] = useState<ImageText | null>(null);
   useEffect(() => {
-    if (editor === null || search === null || !usable) return;
+    if (editor === null || search === null || !synced) return;
     const made = new ImageText({ editor, engines: textEngines(), files, keeper, search });
     made.start();
     // oxlint-disable-next-line react/set-state-in-effect -- Publish the OCR resource only after it starts listening to the active editor.
     setImageText(made);
     return () => made.dispose();
-  }, [editor, files, keeper, search, usable]);
+  }, [editor, files, keeper, search, synced]);
+  useEffect(() => imageText?.setReading(active), [active, imageText]);
   const ui = useMemo<BoardUi>(
     () => ({
       board,
@@ -212,9 +235,11 @@ export function BoardCanvas({
       person,
       rollDraft,
       rolls,
-      search,
+      searchLayers,
       setNaming,
       setRollDraft,
+      sharedBoard: keeper.bootstrap.board,
+      showLayer,
       summon,
       typing,
     }),
@@ -233,8 +258,10 @@ export function BoardCanvas({
       panel,
       person,
       rollDraft,
+      keeper.bootstrap.board,
       rolls,
-      search,
+      searchLayers,
+      showLayer,
       summon,
       typing,
     ],

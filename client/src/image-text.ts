@@ -73,6 +73,7 @@ export class ImageText {
   #recoveryDelay: number | undefined;
   #settle: ReturnType<typeof setTimeout> | null = null;
   #disposed = false;
+  #reads = true;
   readonly #stops: (() => void)[] = [];
 
   constructor({
@@ -115,6 +116,16 @@ export class ImageText {
     this.#files.onTextNotice = (message) => this.receive(message);
     this.#images = this.#boardImages();
     void this.#refresh();
+  }
+
+  /**
+   * Whether this browser reads the board's unread images. A hidden layer
+   * only loads the text read before, so its search still finds it.
+   */
+  setReading(reads: boolean) {
+    const woke = reads && !this.#reads;
+    this.#reads = reads;
+    if (woke) this.#schedule(0);
   }
 
   dispose(): void {
@@ -273,7 +284,8 @@ export class ImageText {
   }
 
   async #tick(): Promise<void> {
-    if (this.#disposed || this.#reading !== null || this.#engines.length === 0) return;
+    if (this.#disposed || !this.#reads || this.#reading !== null || this.#engines.length === 0)
+      return;
     if (document.visibilityState === "hidden") return;
     // WARNING: Lease expiration sends no notice. Include images other browsers were reading so the room can reclaim them.
     const candidates = this.#candidates();

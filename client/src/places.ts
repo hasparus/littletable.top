@@ -107,9 +107,14 @@ export function useMyPlace(board: string): [TLShapeId | null, (id: TLShapeId | n
 const byPage = (a: Place, b: Place) =>
   a.pageIndex < b.pageIndex ? -1 : a.pageIndex > b.pageIndex ? 1 : 0;
 
-export function ordered(places: Place[], mine: TLShapeId | null, locale: string): Place[] {
-  return places.toSorted(
-    (a, b) =>
+/** Puts the starred place first, then sorts by page and name. */
+export function ordered<T extends { place: Place }>(
+  list: T[],
+  mine: TLShapeId | null,
+  locale: string,
+): T[] {
+  return list.toSorted(
+    ({ place: a }, { place: b }) =>
       Number(b.id === mine) - Number(a.id === mine) ||
       byPage(a, b) ||
       a.name.localeCompare(b.name, locale),

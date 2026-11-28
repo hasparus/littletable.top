@@ -10,6 +10,13 @@ editable overlay above the live shared canvas. The overlay opens at the
 same page, zoom and position, and the selected tool follows the owner
 between layers. Shared edits from other participants remain visible.
 
+Search reads both layers wherever the owner is. The owner's browser connects
+the secret layer as soon as the shared board is up, without waiting for the
+toggle. A result or place on the secret layer says so, and choosing one opens
+that layer; choosing a shared one from the secret layer returns to the shared
+board. The hidden layer loads the text already read from its images, but only
+the layer in front reads new images.
+
 The standalone bootstrap issues a separate signed `secretPass` only when
 the account owns the board. The pass is tied to the issuing account session.
 Signing out revokes its private access and closes its secret-layer sockets.

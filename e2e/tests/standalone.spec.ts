@@ -239,10 +239,9 @@ test("the board menu and right-hand controls share guides on public and private 
 
   const longName = "The Sunken Cathedral of Ys, lower floor";
   await reachEditor(page);
-  await page.evaluate(
-    (name) => globalThis.__editor.renamePage(globalThis.__editor.getCurrentPageId(), name),
-    longName,
-  );
+  await page.evaluate((name) => {
+    globalThis.__editor.renamePage(globalThis.__editor.getCurrentPageId(), name);
+  }, longName);
   const pageMenu = (await page.getByRole("button", { name: longName }).boundingBox())!;
   expect(pageMenu.x + pageMenu.width).toBeLessThanOrEqual((await toggle.boundingBox())!.x);
 
@@ -258,6 +257,13 @@ test("the board menu and right-hand controls share guides on public and private 
   await page.setViewportSize({ height: 900, width: 1200 });
   const styles = page.getByRole("button", { exact: true, name: "Styles" });
   await expect(styles).toBeVisible();
+  const rightEdge = async (name: string) => {
+    const box = (await page.getByRole("button", { exact: true, name }).boundingBox())!;
+    return box.x + box.width;
+  };
+  await expect
+    .poll(async () => Math.abs((await rightEdge("Styles")) - (await rightEdge("Share"))))
+    .toBeLessThan(0.5);
   const desktopMenu = (await menu.boundingBox())!;
   const desktopToggle = (await toggle.boundingBox())!;
   const desktopChat = (await page

@@ -15,6 +15,14 @@ export type Panel = "chat" | "dice" | "people" | "search";
 
 type RollDraft = { expression: string; pool: number[] };
 
+/** One layer of the board, shared or secret, as the search sheet reads and reveals it. */
+export type SearchLayer = {
+  editor: Editor;
+  highlight: Atom<Flash | null>;
+  search: BoardSearch;
+  secret: boolean;
+};
+
 /**
  * What the board's own controls share: the buttons sit inside tldraw's
  * toolbar and the sheets beside the canvas, so both read it from here.
@@ -43,9 +51,14 @@ export type BoardUi = {
   person: Person;
   rollDraft: RollDraft;
   rolls: Rolls;
-  search: BoardSearch | null;
+  /** Every layer search reads, whichever one is in front. */
+  searchLayers: SearchLayer[];
   setNaming: (id: TLShapeId | null) => void;
   setRollDraft: Dispatch<SetStateAction<RollDraft>>;
+  /** The shared board's ID: both layers keep the places list's star under it. */
+  sharedBoard: string;
+  /** Brings a layer to the front, so a search result on it can be shown. */
+  showLayer: (secret: boolean) => void;
   summon?: (target: string) => Promise<boolean>;
   typing: boolean;
 };

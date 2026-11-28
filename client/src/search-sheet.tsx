@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { type Editor, type TLPageId, type TLShapeId, useValue } from "tldraw";
 
-import type { Hit, SearchKind } from "./search-index";
+import type { SearchLayer } from "./ui";
 
 import { type Copy, fill } from "./copy";
 import { flash } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { boundsOf } from "./image-quad";
-import { usePageNames } from "./pages";
 import {
   goTo,
   goToBounds,
@@ -21,6 +20,7 @@ import {
   suggestedName,
   useMyPlace,
 } from "./places";
+import { type Hit, MAX_HITS, type SearchKind } from "./search-index";
 import { oneLine } from "./search-text";
 import { Sheet } from "./sheet";
 import { useBoardUi } from "./ui";
@@ -34,6 +34,30 @@ const SEARCH_TEXT_PADDING = "ps-10 pe-3";
 export const SEARCH_FIELD_ID = "board-search-field";
 const RESULTS_ID = "board-search-results";
 const optionId = (index: number) => `board-search-hit-${index}`;
+
+type OnLayer = { layer: SearchLayer; page: string | null };
+type Found = OnLayer & { hit: Hit };
+type LayerPlace = OnLayer & { place: Place };
+
+function pageName(editor: Editor, page: TLPageId) {
+  return editor.getPages().length > 1 ? (editor.getPage(page)?.name ?? null) : null;
+}
+
+const CHIP = "shrink-0 rounded-full bg-bg-tertiary px-2 py-0.5 text-xs ring-1 ring-border";
+
+function Where({ chips, page }: { chips: string[]; page: string | null }) {
+  if (chips.length === 0 && page === null) return null;
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-sm text-foreground-muted">
+      {chips.map((chip) => (
+        <span className={CHIP} key={chip}>
+          {chip}
+        </span>
+      ))}
+      {page !== null && <span className="truncate">{page}</span>}
+    </span>
+  );
+}
 
 const SOURCES: Record<SearchKind, { icon: IconName; label: keyof Copy | null; seen: boolean }> = {
   native: { icon: "Text", label: null, seen: false },
@@ -90,39 +114,33 @@ function NameForm({ editor, shape }: { editor: Editor; shape: TLShapeId }) {
 function PlacesList({
   list,
   mine,
-  pages,
   setMine,
 }: {
-  list: Place[];
+  list: LayerPlace[];
   mine: TLShapeId | null;
-  pages: Map<TLPageId, string> | null;
   setMine: (id: TLShapeId | null) => void;
 }) {
-  const { copy, editor, open } = useBoardUi();
+  const { copy, open, showLayer } = useBoardUi();
   return (
     <>
       <h3 className="my-1 px-3 text-sm font-medium text-foreground-secondary">{copy.places}</h3>
       <ul className="space-y-0.5">
-        {list.map((place) => {
+        {list.map(({ layer, page, place }) => {
           const starred = place.id === mine;
           return (
             <li className="flex items-center rounded-lg hover:bg-bg-tertiary" key={place.id}>
               <button
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus"
                 onClick={() => {
-                  if (editor === null) return;
                   open(null);
-                  goTo(editor, place.id);
+                  showLayer(layer.secret);
+                  goTo(layer.editor, place.id);
                 }}
                 type="button"
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-base">{place.name}</span>
-                  {pages !== null && (
-                    <span className="truncate text-sm text-foreground-muted">
-                      {pages.get(place.page)}
-                    </span>
-                  )}
+                  <Where chips={layer.secret ? [copy.secretLayer] : []} page={page} />
                 </span>
                 {starred && (
                   <span className="shrink-0 rounded-full bg-primary-light px-2 py-0.5 text-xs font-medium text-primary-strong">
@@ -142,7 +160,7 @@ function PlacesList({
               <button
                 aria-label={`${copy.removePlace}: ${place.name}`}
                 className={ROW_BUTTON}
-                onClick={() => editor !== null && removePlace(editor, place.id)}
+                onClick={() => removePlace(layer.editor, place.id)}
                 type="button"
               >
                 <Icon name="Trash" />
@@ -159,13 +177,11 @@ function Results({
   active,
   choose,
   hits,
-  pages,
   setActive,
 }: {
   active: number;
-  choose: (hit: Hit) => void;
-  hits: Hit[];
-  pages: Map<TLPageId, string> | null;
+  choose: (found: Found) => void;
+  hits: Found[];
   setActive: (index: number) => void;
 }) {
   const { copy } = useBoardUi();
@@ -174,18 +190,22 @@ function Results({
   }, [active]);
   return (
     <ul aria-label={copy.searchResults} className="space-y-1" id={RESULTS_ID} role="listbox">
-      {hits.map((hit, index) => {
+      {hits.map((found, index) => {
+        const { hit, layer, page } = found;
         const source = SOURCES[hit.doc.kind];
         const label = source.label === null ? null : copy[source.label];
-        const page = pages?.get(hit.doc.page);
+        const chips = [
+          ...(layer.secret ? [copy.secretLayer] : []),
+          ...(source.seen && label !== null ? [label] : []),
+        ];
         return (
           // WARNING: Keep focus in the combobox input so aria-activedescendant can announce the active option.
           <li
             aria-selected={index === active}
             className={`relative flex min-h-12 cursor-pointer items-center rounded-xl py-2 aria-selected:bg-bg-tertiary ${SEARCH_TEXT_PADDING}`}
             id={optionId(index)}
-            key={hit.doc.id}
-            onClick={() => choose(hit)}
+            key={`${layer.secret ? "secret" : "shared"}:${hit.doc.id}`}
+            onClick={() => choose(found)}
             onPointerMove={() => index === active || setActive(index)}
             role="option"
           >
@@ -203,16 +223,7 @@ function Results({
                   ),
                 )}
               </span>
-              {(page !== undefined || source.seen) && (
-                <span className="flex min-w-0 items-center gap-2 text-sm text-foreground-muted">
-                  {source.seen && label !== null && (
-                    <span className="shrink-0 rounded-full bg-bg-tertiary px-2 py-0.5 text-xs ring-1 ring-border">
-                      {label}
-                    </span>
-                  )}
-                  {page !== undefined && <span className="truncate">{page}</span>}
-                </span>
-              )}
+              <Where chips={chips} page={page} />
             </span>
           </li>
         );
@@ -225,23 +236,32 @@ const finePointer = () => globalThis.matchMedia("(pointer: fine)").matches;
 
 export function SearchSheet() {
   const {
-    board,
     copy,
     editor,
-    highlight,
     imageText,
     locale,
     naming,
     open,
-    search,
+    searchLayers,
     setNaming,
+    sharedBoard,
+    showLayer,
     typing,
   } = useBoardUi();
   const reading = useValue("images being read", () => imageText?.pending.get() ?? 0, [imageText]);
-  const [mine, setMine] = useMyPlace(board);
-  const places = useValue("board places", () => (editor === null ? [] : placesOn(editor)), [
-    editor,
-  ]);
+  const [mine, setMine] = useMyPlace(sharedBoard);
+  const places = useValue(
+    "board places",
+    () =>
+      searchLayers.flatMap((layer) =>
+        placesOn(layer.editor).map((place) => ({
+          layer,
+          page: pageName(layer.editor, place.page),
+          place,
+        })),
+      ),
+    [searchLayers],
+  );
   const candidate = useValue(
     "place candidate",
     () => {
@@ -250,36 +270,47 @@ export function SearchSheet() {
     },
     [editor],
   );
-  const pages = usePageNames(editor);
   const list = ordered(places, mine, locale);
 
   // WARNING: Autofocusing on a touch screen opens the keyboard over the places list.
   const focusField = typing || finePointer();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  useEffect(() => search?.watch(), [search]);
+  useEffect(() => {
+    const stops = searchLayers.map((layer) => layer.search.watch());
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [searchLayers]);
   const typed = oneLine(query);
   const hits = useValue(
     "search hits",
     () => {
-      if (typed.length === 0 || search === null) return null;
-      search.version.get();
-      return search.search(typed);
+      if (typed.length === 0 || searchLayers.length === 0) return null;
+      return searchLayers
+        .flatMap((layer) => {
+          layer.search.version.get();
+          return layer.search
+            .search(typed)
+            .map((hit) => ({ hit, layer, page: pageName(layer.editor, hit.doc.page) }));
+        })
+        .toSorted((a, b) => b.hit.closeness - a.hit.closeness || b.hit.score - a.hit.score)
+        .slice(0, MAX_HITS);
     },
-    [search, typed],
+    [searchLayers, typed],
   );
   const current = hits === null ? -1 : Math.min(active, hits.length - 1);
 
-  const choose = (hit: Hit) => {
-    if (editor === null || search === null) return;
-    const found = search.regionOf(hit);
-    if (found === null) return;
-    const { hidden, polygon } = found;
-    const page = editor.getAncestorPageId(hit.doc.shape) ?? hit.doc.page;
+  const choose = ({ hit, layer }: Found) => {
+    const region = layer.search.regionOf(hit);
+    if (region === null) return;
+    const { hidden, polygon } = region;
+    const page = layer.editor.getAncestorPageId(hit.doc.shape) ?? hit.doc.page;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     open(null);
-    goToBounds(editor, page, boundsOf(polygon));
-    flash(highlight, {
+    showLayer(layer.secret);
+    goToBounds(layer.editor, page, boundsOf(polygon));
+    flash(layer.highlight, {
       label: hit.excerpt.map((part) => part.text).join(""),
       note: hidden ? copy.searchHiddenByCrop : null,
       page,
@@ -333,7 +364,7 @@ export function SearchSheet() {
 
   const placesPart =
     list.length > 0 ? (
-      <PlacesList list={list} mine={mine} pages={pages} setMine={setMine} />
+      <PlacesList list={list} mine={mine} setMine={setMine} />
     ) : (
       hits === null && <p className="px-3 py-1 text-sm text-foreground-muted">{copy.noPlacesYet}</p>
     );
@@ -372,7 +403,7 @@ export function SearchSheet() {
           {placesPart}
         </>
       ) : (
-        <Results active={current} choose={choose} hits={hits} pages={pages} setActive={setActive} />
+        <Results active={current} choose={choose} hits={hits} setActive={setActive} />
       )}
     </Sheet>
   );

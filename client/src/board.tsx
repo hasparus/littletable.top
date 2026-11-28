@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { type Editor, useValue } from "tldraw";
 
 import type { Language } from "../settings";
 import type { PublicLanding } from "./public-landing";
+import type { SearchLayer } from "./ui";
 
 import { BoardLoading } from "./board-loading";
 import { BoardNameProvider } from "./board-name";
@@ -102,6 +104,24 @@ function ReadyBoard({
   useLayoutEffect(() => {
     if (layer === "overlay" && shared && privateEditor) return alignLayers(shared, privateEditor);
   }, [layer, privateEditor, shared]);
+  const [sharedSearch, setSharedSearch] = useState<SearchLayer | null>(null);
+  const [secretSearch, setSecretSearch] = useState<SearchLayer | null>(null);
+  const searchLayers = useMemo(
+    () => [sharedSearch, secretSearch].filter((found) => found !== null),
+    [secretSearch, sharedSearch],
+  );
+  // WARNING: Commit the switch before the caller moves the camera, or the overlay alignment moves it back.
+  const showLayer = useCallback(
+    (toSecret: boolean) => {
+      if (toSecret === editingSecret || !shared || !privateEditor) return;
+      flushSync(() => {
+        if (toSecret) carryTool(shared, privateEditor);
+        else carryTool(privateEditor, shared);
+        setLayer(toSecret ? "overlay" : "shared");
+      });
+    },
+    [editingSecret, privateEditor, shared],
+  );
 
   function enterOverlay(editor: Editor) {
     if (shared) setLayer(openOverlay(shared, editor) ? "overlay" : "full");
@@ -120,7 +140,20 @@ function ReadyBoard({
         landing={landing}
         language={language}
         licenseKey={licenseKey}
-        onEditor={landing === undefined ? setShared : undefined}
+        onEditor={
+          landing === undefined
+            ? (editor) => {
+                setShared(editor);
+                // WARNING: Search reads the secret layer too, so it connects without waiting for its toggle.
+                if (editor !== null && canEnterSecret) {
+                  setSecret((current) => current ?? keeper.forSecret(closeSecret));
+                }
+              }
+            : undefined
+        }
+        onSearchLayer={setSharedSearch}
+        searchLayers={searchLayers}
+        showLayer={showLayer}
       />
       {secret !== undefined && (
         <BoardCanvas
@@ -135,6 +168,9 @@ function ReadyBoard({
             if (editor && layer === "overlay") enterOverlay(editor);
             setPrivateEditor(editor);
           }}
+          onSearchLayer={setSecretSearch}
+          searchLayers={searchLayers}
+          showLayer={showLayer}
         />
       )}
       {landing === undefined && (

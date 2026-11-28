@@ -1,10 +1,10 @@
 import type { Editor } from "tldraw";
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 import { boardAt, STANDALONE } from "../ports";
-import { joinAs, onBoard, phone, putNote, reachEditor } from "./helpers";
+import { joinAs, onBoard, openSheet, phone, putNote, reachEditor, sheet } from "./helpers";
 import { fixture } from "./tldr";
 
 test.use({ colorScheme: "dark" });
@@ -143,4 +143,52 @@ test("switching layers stops the rest of an in-progress file drop", async ({ pag
     return { pages: editor.getPages().length, shapes: editor.getCurrentPageShapes().length };
   });
   expect(shared).toEqual({ pages: 1, shapes: 0 });
+});
+
+async function paste(page: Page, text: string, y: number) {
+  await reachEditor(page);
+  await page.evaluate(
+    ({ text, y }) =>
+      globalThis.__editor.putExternalContent({ point: { x: 240, y }, text, type: "text" }),
+    { text, y },
+  );
+  await expect(onBoard(page, text)).toBeVisible();
+}
+
+test("the owner's search finds both layers and opens the one a result is on", async ({ page }) => {
+  await page.goto(`${STANDALONE}/boards`);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Game master");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page).toHaveURL(boardAt(STANDALONE));
+  await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
+  const sharedText = "The road lies ahead";
+  const privateText = "An ambush just past the bridge";
+  await paste(page, sharedText, 160);
+  await page.getByRole("button", { name: "Secret layer" }).click();
+  await paste(page, privateText, 360);
+
+  const visit = await page.context().newPage();
+  await visit.goto(page.url());
+  const toggle = visit.getByRole("button", { name: "Secret layer" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const field = visit.getByRole("combobox", { name: "Search the board" });
+  const options = visit.getByRole("listbox", { name: "Results" }).getByRole("option");
+  await openSheet(visit, "Search");
+  await field.fill("ambush");
+  await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u]);
+  await options.first().click();
+  await expect(sheet(visit, "Search")).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(visit.getByRole("img", { name: `Found: ${privateText}` })).toBeVisible();
+
+  await openSheet(visit, "Search");
+  await field.fill("road");
+  await expect(options).toHaveText([/^The road lies ahead$/u]);
+  await options.first().click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(visit.getByRole("img", { name: `Found: ${sharedText}` })).toBeVisible();
+  await expect(onBoard(visit, privateText)).not.toBeVisible();
+  await visit.close();
 });
