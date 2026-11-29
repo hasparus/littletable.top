@@ -117,7 +117,25 @@ export class BoardIndex {
   }
 
   removePage(page: TLPageId): void {
-    for (const [shape, entry] of this.#shapes) if (entry.page === page) this.removeShape(shape);
+    for (const [id, entry] of this.#shapes) if (entry.page === page) this.removeShape(id);
+  }
+
+  /** Adds a whole layer's documents at once, each line read off an image after its image. */
+  load(docs: readonly SearchDoc[]) {
+    const grouped = new Map<SearchDoc["shape"], SearchDoc[]>();
+    for (const doc of docs) {
+      const owner = doc.shape;
+      grouped.set(owner, [...(grouped.get(owner) ?? []), doc]);
+    }
+    for (const [owner, all] of grouped) {
+      const read = all.filter((doc) => doc.kind === "ocr");
+      this.setShape(
+        owner,
+        all[0]!.page,
+        all.filter((doc) => doc.kind !== "ocr"),
+      );
+      this.setImageText(owner, read);
+    }
   }
 
   #run(query: string, combineWith: "AND" | "OR"): SearchResult[] {

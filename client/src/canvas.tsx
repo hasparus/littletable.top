@@ -10,6 +10,7 @@ import type { Exit } from "./board";
 import type { PassKeeper } from "./bootstrap";
 import type { Copy } from "./copy";
 import type { PublicLanding } from "./public-landing";
+import type { SecretList } from "./search-secret";
 
 import { secretLayerOf } from "../../src/secret-layer";
 import { BoardFiles } from "./assets";
@@ -91,6 +92,7 @@ export function BoardCanvas({
   onEditor,
   onSearchLayer,
   searchLayers,
+  secretList,
   showLayer,
 }: {
   active: boolean;
@@ -110,7 +112,8 @@ export function BoardCanvas({
   onSearchLayer: (layer: SearchLayer | null) => void;
   /** Every layer the search sheet reads, this canvas's own among them. */
   searchLayers: SearchLayer[];
-  showLayer: (secret: boolean) => void;
+  secretList: SecretList | null;
+  showLayer: BoardUi["showLayer"];
 }) {
   const { person } = keeper.bootstrap;
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
@@ -236,6 +239,7 @@ export function BoardCanvas({
       rollDraft,
       rolls,
       searchLayers,
+      secretList,
       setNaming,
       setRollDraft,
       sharedBoard: keeper.bootstrap.board,
@@ -261,6 +265,7 @@ export function BoardCanvas({
       keeper.bootstrap.board,
       rolls,
       searchLayers,
+      secretList,
       showLayer,
       summon,
       typing,

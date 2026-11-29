@@ -35,7 +35,7 @@ export const SEARCH_FIELD_ID = "board-search-field";
 const RESULTS_ID = "board-search-results";
 const optionId = (index: number) => `board-search-hit-${index}`;
 
-type OnLayer = { layer: SearchLayer; page: string | null };
+type OnLayer = { layer: SearchLayer | null; page: string | null; secret: boolean };
 type Found = OnLayer & { hit: Hit };
 type LayerPlace = OnLayer & { place: Place };
 
@@ -125,7 +125,7 @@ function PlacesList({
     <>
       <h3 className="my-1 px-3 text-sm font-medium text-foreground-secondary">{copy.places}</h3>
       <ul className="space-y-0.5">
-        {list.map(({ layer, page, place }) => {
+        {list.map(({ layer, page, place, secret }) => {
           const starred = place.id === mine;
           return (
             <li className="flex items-center rounded-lg hover:bg-bg-tertiary" key={place.id}>
@@ -133,14 +133,13 @@ function PlacesList({
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus"
                 onClick={() => {
                   open(null);
-                  showLayer(layer.secret);
-                  goTo(layer.editor, place.id);
+                  showLayer(secret, (shown) => goTo(shown.editor, place.id));
                 }}
                 type="button"
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-base">{place.name}</span>
-                  <Where chips={layer.secret ? [copy.secretLayer] : []} page={page} />
+                  <Where chips={secret ? [copy.secretLayer] : []} page={page} />
                 </span>
                 {starred && (
                   <span className="shrink-0 rounded-full bg-primary-light px-2 py-0.5 text-xs font-medium text-primary-strong">
@@ -157,14 +156,16 @@ function PlacesList({
               >
                 <Icon name={starred ? "Star" : "StarOutline"} />
               </button>
-              <button
-                aria-label={`${copy.removePlace}: ${place.name}`}
-                className={ROW_BUTTON}
-                onClick={() => removePlace(layer.editor, place.id)}
-                type="button"
-              >
-                <Icon name="Trash" />
-              </button>
+              {layer !== null && (
+                <button
+                  aria-label={`${copy.removePlace}: ${place.name}`}
+                  className={ROW_BUTTON}
+                  onClick={() => removePlace(layer.editor, place.id)}
+                  type="button"
+                >
+                  <Icon name="Trash" />
+                </button>
+              )}
             </li>
           );
         })}
@@ -191,11 +192,11 @@ function Results({
   return (
     <ul aria-label={copy.searchResults} className="space-y-1" id={RESULTS_ID} role="listbox">
       {hits.map((found, index) => {
-        const { hit, layer, page } = found;
+        const { hit, page, secret } = found;
         const source = SOURCES[hit.doc.kind];
         const label = source.label === null ? null : copy[source.label];
         const chips = [
-          ...(layer.secret ? [copy.secretLayer] : []),
+          ...(secret ? [copy.secretLayer] : []),
           ...(source.seen && label !== null ? [label] : []),
         ];
         return (
@@ -204,7 +205,7 @@ function Results({
             aria-selected={index === active}
             className={`relative flex min-h-12 cursor-pointer items-center rounded-xl py-2 aria-selected:bg-bg-tertiary ${SEARCH_TEXT_PADDING}`}
             id={optionId(index)}
-            key={`${layer.secret ? "secret" : "shared"}:${hit.doc.id}`}
+            key={`${secret ? "secret" : "shared"}:${hit.doc.id}`}
             onClick={() => choose(found)}
             onPointerMove={() => index === active || setActive(index)}
             role="option"
@@ -243,6 +244,7 @@ export function SearchSheet() {
     naming,
     open,
     searchLayers,
+    secretList,
     setNaming,
     sharedBoard,
     showLayer,
@@ -250,17 +252,31 @@ export function SearchSheet() {
   } = useBoardUi();
   const reading = useValue("images being read", () => imageText?.pending.get() ?? 0, [imageText]);
   const [mine, setMine] = useMyPlace(sharedBoard);
+  const listing = useValue("secret search state", () => secretList?.state.get() ?? "ready", [
+    secretList,
+  ]);
+  useEffect(() => {
+    void secretList?.refresh();
+  }, [secretList]);
   const places = useValue(
     "board places",
-    () =>
-      searchLayers.flatMap((layer) =>
+    () => [
+      ...searchLayers.flatMap((layer) =>
         placesOn(layer.editor).map((place) => ({
           layer,
           page: pageName(layer.editor, place.page),
           place,
+          secret: layer.secret,
         })),
       ),
-    [searchLayers],
+      ...(secretList?.places() ?? []).map((place) => ({
+        layer: null,
+        page: secretList!.pageName(place.page),
+        place,
+        secret: true,
+      })),
+    ],
+    [searchLayers, secretList],
   );
   const candidate = useValue(
     "place candidate",
@@ -287,34 +303,45 @@ export function SearchSheet() {
     "search hits",
     () => {
       if (typed.length === 0 || searchLayers.length === 0) return null;
-      return searchLayers
-        .flatMap((layer) => {
-          layer.search.version.get();
-          return layer.search
-            .search(typed)
-            .map((hit) => ({ hit, layer, page: pageName(layer.editor, hit.doc.page) }));
-        })
+      const live = searchLayers.flatMap((layer) => {
+        layer.search.version.get();
+        return layer.search.search(typed).map((hit) => ({
+          hit,
+          layer,
+          page: pageName(layer.editor, hit.doc.page),
+          secret: layer.secret,
+        }));
+      });
+      const listed = (secretList?.search(typed) ?? []).map((hit) => ({
+        hit,
+        layer: null,
+        page: secretList!.pageName(hit.doc.page),
+        secret: true,
+      }));
+      return [...live, ...listed]
         .toSorted((a, b) => b.hit.closeness - a.hit.closeness || b.hit.score - a.hit.score)
         .slice(0, MAX_HITS);
     },
-    [searchLayers, typed],
+    [searchLayers, secretList, typed],
   );
   const current = hits === null ? -1 : Math.min(active, hits.length - 1);
 
-  const choose = ({ hit, layer }: Found) => {
-    const region = layer.search.regionOf(hit);
-    if (region === null) return;
-    const { hidden, polygon } = region;
-    const page = layer.editor.getAncestorPageId(hit.doc.shape) ?? hit.doc.page;
+  const choose = ({ hit, layer, secret }: Found) => {
+    if (layer !== null && layer.search.regionOf(hit) === null) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     open(null);
-    showLayer(layer.secret);
-    goToBounds(layer.editor, page, boundsOf(polygon));
-    flash(layer.highlight, {
-      label: hit.excerpt.map((part) => part.text).join(""),
-      note: hidden ? copy.searchHiddenByCrop : null,
-      page,
-      polygon,
+    showLayer(secret, (shown) => {
+      const region = shown.search.regionOf(hit);
+      if (region === null) return;
+      const { hidden, polygon } = region;
+      const page = shown.editor.getAncestorPageId(hit.doc.shape) ?? hit.doc.page;
+      goToBounds(shown.editor, page, boundsOf(polygon));
+      flash(shown.highlight, {
+        label: hit.excerpt.map((part) => part.text).join(""),
+        note: hidden ? copy.searchHiddenByCrop : null,
+        page,
+        polygon,
+      });
     });
   };
 
@@ -371,6 +398,11 @@ export function SearchSheet() {
 
   return (
     <Sheet field={field} panel="search" title={copy.search}>
+      {listing !== "ready" && naming === null && (
+        <p className="pb-1 text-sm text-foreground-muted" role="status">
+          {listing === "loading" ? copy.searchSecretLoading : copy.searchSecretFailed}
+        </p>
+      )}
       {reading > 0 && naming === null && (
         <p className="pb-1 text-sm text-foreground-muted" role="status">
           {reading === 1

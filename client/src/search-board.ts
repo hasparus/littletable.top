@@ -11,6 +11,7 @@ import {
 
 import type { TextResult } from "../../src/text-result";
 
+import { fileHash } from "../../src/search-list";
 import { imageQuadToPage } from "./image-quad";
 import { placeName } from "./places";
 import { BoardIndex, type Hit, type Point, type SearchDoc } from "./search-index";
@@ -32,23 +33,25 @@ function textsOf(editor: Editor, shape: TLShape): string[] {
   return texts;
 }
 
-function docsOf(editor: Editor, shape: TLShape, page: TLPageId): SearchDoc[] {
+/** Builds the search documents of one drawing from its place name and its own text. */
+export function docsFor(
+  id: TLShapeId,
+  page: TLPageId,
+  { place, text }: { place?: string; text?: string },
+) {
   const docs: SearchDoc[] = [];
-  const name = placeName(shape);
-  if (name !== null) {
-    docs.push({ id: `${shape.id}#place`, kind: "place", page, shape: shape.id, text: name });
-  }
-  const texts = textsOf(editor, shape);
-  if (texts.length > 0) {
-    docs.push({
-      id: `${shape.id}#text`,
-      kind: "native",
-      page,
-      shape: shape.id,
-      text: texts.join("\n"),
-    });
-  }
+  if (place !== undefined)
+    docs.push({ id: `${id}#place`, kind: "place", page, shape: id, text: place });
+  if (text !== undefined) docs.push({ id: `${id}#text`, kind: "native", page, shape: id, text });
   return docs;
+}
+
+function docsOf(editor: Editor, shape: TLShape, page: TLPageId): SearchDoc[] {
+  const texts = textsOf(editor, shape);
+  return docsFor(shape.id, page, {
+    place: placeName(shape) ?? undefined,
+    text: texts.length > 0 ? texts.join("\n") : undefined,
+  });
 }
 
 const assetOf = (shape: TLShape): TLAssetId | null => {
@@ -56,16 +59,18 @@ const assetOf = (shape: TLShape): TLAssetId | null => {
   return typeof assetId === "string" ? (assetId as TLAssetId) : null;
 };
 
-const HASH_IN_SRC = /\/files\/([0-9a-f]{64})$/u;
-
 /** Returns the image bytes’ SHA-256 from its board file URL, or null for external images. */
 export function imageHash(editor: Editor, asset: TLAssetId): string | null {
   const record = editor.getAsset(asset);
-  if (record?.type !== "image" || typeof record.props.src !== "string") return null;
-  return HASH_IN_SRC.exec(record.props.src)?.[1] ?? null;
+  return record?.type === "image" ? fileHash(record.props.src) : null;
 }
 
-function readDocs(shape: TLShapeId, page: TLPageId, readings: readonly TextResult[]): SearchDoc[] {
+/** Turns the readings of one image into a search document per line, for one shape showing it. */
+export function readDocs(
+  shape: TLShapeId,
+  page: TLPageId,
+  readings: readonly TextResult[],
+): SearchDoc[] {
   return linesToIndex(readings).map((line, at) => ({
     id: `${shape}#ocr:${at}`,
     kind: "ocr",

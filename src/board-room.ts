@@ -64,6 +64,7 @@ import {
 import { openRoomAllowances } from "./room-allowance";
 import { RoomDocument } from "./room-document";
 import { closeRoomSessions } from "./room-sessions";
+import { type SearchList, searchListOf } from "./search-list";
 import { isSecretLayer } from "./secret-layer";
 import {
   readSocketAttachment,
@@ -739,6 +740,11 @@ export class BoardRoom extends DurableObject<Env> {
     for (const session of this.room.getSessions()) {
       this.room.sendCustomMessage(session.sessionId, { readings, state, type: "image-text" });
     }
+  }
+
+  /** Lists what the owner's search can find on this layer without opening it. */
+  searchList(pass: Pass): "link-reset" | SearchList {
+    return this.admit(pass) ?? searchListOf(this.document.read("document").records);
   }
 
   textListing(pass: Pass): "link-reset" | TextListing {

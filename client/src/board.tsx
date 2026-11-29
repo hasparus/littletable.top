@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { type Editor, useValue } from "tldraw";
 
 import type { Language } from "../settings";
 import type { PublicLanding } from "./public-landing";
-import type { SearchLayer } from "./ui";
+import type { BoardUi, SearchLayer } from "./ui";
 
 import { BoardLoading } from "./board-loading";
 import { BoardNameProvider } from "./board-name";
@@ -26,6 +26,7 @@ import { Icon } from "./icons";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { NameForm } from "./name-form";
 import { Notice } from "./notice";
+import { SecretList } from "./search-secret";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 
 type Stage =
@@ -110,17 +111,49 @@ function ReadyBoard({
     () => [sharedSearch, secretSearch].filter((found) => found !== null),
     [secretSearch, sharedSearch],
   );
-  // WARNING: Commit the switch before the caller moves the camera, or the overlay alignment moves it back.
-  const showLayer = useCallback(
-    (toSecret: boolean) => {
-      if (toSecret === editingSecret || !shared || !privateEditor) return;
-      flushSync(() => {
-        if (toSecret) carryTool(shared, privateEditor);
-        else carryTool(privateEditor, shared);
-        setLayer(toSecret ? "overlay" : "shared");
-      });
+  const secretList = useMemo(
+    () => (canEnterSecret ? new SecretList(keeper.forSecret(closeSecret)) : null),
+    [canEnterSecret, closeSecret, keeper],
+  );
+  const awaited = useRef<((layer: SearchLayer) => void) | null>(null);
+  const receiveSecretSearch = useCallback((found: SearchLayer | null) => {
+    setSecretSearch(found);
+    const then = awaited.current;
+    if (found === null || then === null) return;
+    awaited.current = null;
+    setLayer("overlay");
+    then(found);
+  }, []);
+  const showLayer = useCallback<BoardUi["showLayer"]>(
+    (toSecret, then) => {
+      const target = toSecret ? secretSearch : sharedSearch;
+      if (target === null) {
+        if (!toSecret || !canEnterSecret) return;
+        awaited.current = then;
+        setSecret((current) => current ?? keeper.forSecret(closeSecret));
+        setLayer("overlay");
+        return;
+      }
+      if (toSecret !== editingSecret && shared && privateEditor) {
+        // WARNING: Commit the switch before the caller moves the camera, or the overlay alignment moves it back.
+        flushSync(() => {
+          if (toSecret) carryTool(shared, privateEditor);
+          else carryTool(privateEditor, shared);
+          setLayer(toSecret ? "overlay" : "shared");
+        });
+      }
+      then(target);
     },
-    [editingSecret, privateEditor, shared],
+    [
+      canEnterSecret,
+      closeSecret,
+      editingSecret,
+      keeper,
+      privateEditor,
+      secretSearch,
+      shared,
+      sharedSearch,
+    ],
   );
 
   function enterOverlay(editor: Editor) {
@@ -140,19 +173,10 @@ function ReadyBoard({
         landing={landing}
         language={language}
         licenseKey={licenseKey}
-        onEditor={
-          landing === undefined
-            ? (editor) => {
-                setShared(editor);
-                // WARNING: Search reads the secret layer too, so it connects without waiting for its toggle.
-                if (editor !== null && canEnterSecret) {
-                  setSecret((current) => current ?? keeper.forSecret(closeSecret));
-                }
-              }
-            : undefined
-        }
+        onEditor={landing === undefined ? setShared : undefined}
         onSearchLayer={setSharedSearch}
         searchLayers={searchLayers}
+        secretList={secretSearch === null ? secretList : null}
         showLayer={showLayer}
       />
       {secret !== undefined && (
@@ -168,8 +192,9 @@ function ReadyBoard({
             if (editor && layer === "overlay") enterOverlay(editor);
             setPrivateEditor(editor);
           }}
-          onSearchLayer={setSecretSearch}
+          onSearchLayer={receiveSecretSearch}
           searchLayers={searchLayers}
+          secretList={null}
           showLayer={showLayer}
         />
       )}

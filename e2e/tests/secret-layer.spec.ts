@@ -4,7 +4,16 @@ import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 import { boardAt, STANDALONE } from "../ports";
-import { joinAs, onBoard, openSheet, phone, putNote, reachEditor, sheet } from "./helpers";
+import {
+  closeSheet,
+  joinAs,
+  onBoard,
+  openSheet,
+  phone,
+  putNote,
+  reachEditor,
+  sheet,
+} from "./helpers";
 import { fixture } from "./tldr";
 
 test.use({ colorScheme: "dark" });
@@ -166,18 +175,31 @@ test("the owner's search finds both layers and opens the one a result is on", as
   const sharedText = "The road lies ahead";
   const privateText = "An ambush just past the bridge";
   await paste(page, sharedText, 160);
-  await page.getByRole("button", { name: "Secret layer" }).click();
+  const entered = page.getByRole("button", { name: "Secret layer" });
+  await entered.click();
+  await expect(entered).toHaveAttribute("aria-pressed", "true");
   await paste(page, privateText, 360);
 
   const visit = await page.context().newPage();
+  const secretSockets: string[] = [];
+  visit.on("websocket", (socket) => {
+    if (socket.url().includes("/secret/connect")) secretSockets.push(socket.url());
+  });
   await visit.goto(page.url());
   const toggle = visit.getByRole("button", { name: "Secret layer" });
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   const field = visit.getByRole("combobox", { name: "Search the board" });
   const options = visit.getByRole("listbox", { name: "Results" }).getByRole("option");
-  await openSheet(visit, "Search");
-  await field.fill("ambush");
-  await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u]);
+  // WARNING: The list is read when search opens, so reopen it until the other tab's note is saved.
+  await expect(async () => {
+    if (await sheet(visit, "Search").isVisible()) await closeSheet(visit, "Search");
+    await openSheet(visit, "Search");
+    await field.fill("ambush");
+    await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u], {
+      timeout: 2000,
+    });
+  }).toPass();
+  expect(secretSockets).toHaveLength(0);
   await options.first().click();
   await expect(sheet(visit, "Search")).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");

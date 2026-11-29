@@ -2,15 +2,13 @@ import type { BoxLike, Editor, IndexKey, TLPageId, TLShape, TLShapeId } from "tl
 
 import { useCallback, useState } from "react";
 
-const PLACE_KEY = "place";
+import { PLACE_KEY, placeNameOf } from "../../src/search-list";
+
 export const MAX_PLACE_NAME = 60;
 
 export type Place = { id: TLShapeId; name: string; page: TLPageId; pageIndex: IndexKey };
 
-export const placeName = (shape: TLShape): string | null => {
-  const name = shape.meta[PLACE_KEY];
-  return typeof name === "string" && name.length > 0 ? name : null;
-};
+export const placeName = (shape: TLShape): string | null => placeNameOf(shape.meta);
 
 export function placesOn(editor: Editor): Place[] {
   return editor.getPages().flatMap((page) =>
