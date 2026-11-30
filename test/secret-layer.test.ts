@@ -1,4 +1,6 @@
-import { createTLSchema } from "@tldraw/tlschema";
+import type { IndexKey } from "@tldraw/utils";
+
+import { createTLSchema, type TLPageId } from "@tldraw/tlschema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { decodeJwt } from "jose";
 import { describe, expect, it } from "vitest";
@@ -6,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { fileKey, textKey } from "../src/file-store";
 import { FILE_COOKIE } from "../src/files";
 import { handle } from "../src/index";
+import { noteRecord, toRichText, toShapeId } from "../src/ops/records";
 import { secretLayerOf } from "../src/secret-layer";
 import { Browser, openSocket, ORIGIN, roomCall, standaloneEnv } from "./standalone-support";
 import { TLSYNC_PROTOCOL_VERSION, until } from "./support";
@@ -114,6 +117,50 @@ describe("the secret layer", () => {
       );
       expect((await roomCall(`/rooms/${board.id}/files/${hash}`, pass)).status).toBe(404);
     }
+  });
+
+  it("lists what search can find on the layer, for the owner alone", async () => {
+    const { board, secret, secretPass, sharedPass } = await accountBoard();
+    const writer = await readSecretLayer(secret, secretPass);
+    const page = { id: "page:crypt", index: "a2", meta: {}, name: "Crypt", typeName: "page" };
+    const note = noteRecord(
+      {
+        id: toShapeId("ambush"),
+        index: "a1" as IndexKey,
+        meta: { place: "Ambush site" },
+        parentId: page.id as TLPageId,
+        x: 0,
+        y: 0,
+      },
+      {
+        color: "yellow",
+        font: "draw",
+        fontSizeAdjustment: 0,
+        growY: 0,
+        richText: toRichText("An ambush past the bridge"),
+        size: "m",
+      },
+    );
+    const blank = { ...note, id: toShapeId("blank"), meta: {}, props: { ...note.props } };
+    Object.assign(blank.props, { richText: toRichText("") });
+    writer.send({
+      clientClock: 1,
+      diff: { [blank.id]: ["put", blank], [note.id]: ["put", note], [page.id]: ["put", page] },
+      type: "push",
+    });
+    await until(() => writer.received.some((message) => message.includes("push_result")));
+
+    const listed = await roomCall(`/rooms/${secret}/search`, secretPass);
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("Cache-Control")).toBe("no-store");
+    const list = (await listed.json()) as { entries: object[]; pages: object[] };
+    expect(list.entries).toEqual([
+      { id: note.id, page: page.id, place: "Ambush site", text: "An ambush past the bridge" },
+    ]);
+    expect(list.pages).toContainEqual({ id: page.id, index: page.index, name: page.name });
+
+    expect((await roomCall(`/rooms/${secret}/search`, sharedPass)).status).toBe(403);
+    expect((await roomCall(`/rooms/${board.id}/search`, sharedPass)).status).toBe(404);
   });
 
   it("keeps the layer after a link reset and removes it with the board", async () => {

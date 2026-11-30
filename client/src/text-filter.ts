@@ -1,7 +1,7 @@
 import type { Box, EngineName, Quad, TextLine, TextResult, TextWord } from "../../src/text-result";
 import type { Point } from "./search-index";
 
-import { fold } from "./search-text";
+import { fold } from "../../src/search-text";
 
 export const MIN_CONFIDENCE = 0.5;
 export const SURE = 0.8;

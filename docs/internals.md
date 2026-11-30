@@ -10,6 +10,27 @@ editable overlay above the live shared canvas. The overlay opens at the
 same page, zoom and position, and the selected tool follows the owner
 between layers. Shared edits from other participants remain visible.
 
+Search reads both layers wherever the owner is, and the layers stay in
+separate rooms. While the secret layer is not open, opening search fetches
+`GET /rooms/<board>/secret/search` with the secret pass. The room answers
+from its records alone with each shape's text, place name and page, and the
+hash of each image, whose stored readings the browser then fetches. The room
+and the browser's live index read a shape's text by one rule
+(`findableOf` in `src/search-list.ts`) and fill the same kind of index
+(`client/src/layer-index.ts`), so a layer gives the same results open or
+not. Nothing connects and no editor mounts until the owner chooses a secret result or
+place; that opens the layer as the toggle does and goes there. The list is
+as fresh as the moment search opened. Once the layer is open, search reads
+its live index instead. A result or place on the secret layer says so, and
+choosing a shared one from the secret layer returns to the shared board. Each
+layer has one loader for the text stored for its images
+(`client/src/stored-text.ts`), which the list, the live index and the reader
+share, so text loaded while the layer was only listed is still there when it
+opens. Only the layer in front reads new images
+(`client/src/image-text.ts`). The search sheet's notice counts, over all
+layers, the images whose stored text has not arrived or that someone is
+reading, and for the layer in front also the images this browser will read.
+
 The standalone bootstrap issues a separate signed `secretPass` only when
 the account owns the board. The pass is tied to the issuing account session.
 Signing out revokes its private access and closes its secret-layer sockets.

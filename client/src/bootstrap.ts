@@ -119,6 +119,14 @@ export class PassKeeper {
     throw new Error("board: secret layer is no longer available");
   }
 
+  /** Asks the board's room for something with a current pass. */
+  async request(path: string, init: RequestInit = {}) {
+    return fetch(`${this.room}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${await this.pass()}`, ...init.headers },
+    });
+  }
+
   async socketUri(): Promise<string> {
     const pass = await this.pass();
     const origin = location.origin.replace(/^http/u, "ws");

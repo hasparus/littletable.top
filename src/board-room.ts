@@ -24,6 +24,7 @@ import type {
   DocumentScope,
   DocumentSnapshot,
 } from "./room-contract";
+import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
@@ -739,6 +740,11 @@ export class BoardRoom extends DurableObject<Env> {
     for (const session of this.room.getSessions()) {
       this.room.sendCustomMessage(session.sessionId, { readings, state, type: "image-text" });
     }
+  }
+
+  /** Lists what the owner's search can find on this layer without opening it. */
+  searchList(pass: Pass): "link-reset" | SearchList {
+    return this.admit(pass) ?? this.document.searchList();
   }
 
   textListing(pass: Pass): "link-reset" | TextListing {
