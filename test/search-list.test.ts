@@ -59,17 +59,11 @@ describe("what search finds in a document's records", () => {
     expect(found[toShapeId("gold")]).toMatchObject({ page: PAGE, text: "Gold under the altar" });
   });
 
-  it("finds a bookmark by its address and by its page's title and description", () => {
+  const bookmarkOf = (title: string, description: string) => {
     const asset = {
       id: "asset:rules",
       meta: {},
-      props: {
-        description: "Core rulebook",
-        favicon: "",
-        image: "",
-        src: "https://rules.example/srd",
-        title: "System Reference",
-      },
+      props: { description, favicon: "", image: "", src: "https://rules.example/srd", title },
       type: "bookmark",
       typeName: "asset",
     } as TLRecord;
@@ -78,20 +72,28 @@ describe("what search finds in a document's records", () => {
       props: { assetId: "asset:rules", h: 320, url: "https://rules.example/srd", w: 300 },
       type: "bookmark",
     } as TLRecord;
-    expect(texts([asset, bookmark])[toShapeId("rules")]?.text).toBe(
+    return texts([asset, bookmark])[toShapeId("rules")]?.text;
+  };
+
+  it("finds a bookmark by its address and by its page's title and description", () => {
+    expect(bookmarkOf("System Reference", "Core rulebook")).toBe(
       "System Reference, Core rulebook\nhttps://rules.example/srd",
     );
   });
 
-  it("gives an image its description and the hash its read text is kept under, not its link", () => {
+  it("finds a bookmark whose page has no title by its address alone", () => {
+    expect(bookmarkOf("", "Core rulebook")).toBe("https://rules.example/srd");
+  });
+
+  const imageOf = (mimeType: string) => {
     const asset = {
       id: "asset:map",
       meta: {},
       props: {
         h: 10,
         isAnimated: false,
-        mimeType: "image/png",
-        name: "map.png",
+        mimeType,
+        name: "map",
         src: `/rooms/b/files/${HASH}`,
         w: 10,
       },
@@ -113,9 +115,21 @@ describe("what search finds in a document's records", () => {
       },
       type: "image",
     } as TLRecord;
-    expect(texts([asset, image])[toShapeId("map")]).toEqual({
+    return texts([asset, image])[toShapeId("map")];
+  };
+
+  it("gives an image its description and the hash its read text is kept under, not its link", () => {
+    expect(imageOf("image/png")).toEqual({
       id: toShapeId("map"),
       image: HASH,
+      page: PAGE,
+      text: "Harbour map",
+    });
+  });
+
+  it("gives a vector image no hash, as nothing reads its text", () => {
+    expect(imageOf("image/svg+xml")).toEqual({
+      id: toShapeId("map"),
       page: PAGE,
       text: "Harbour map",
     });

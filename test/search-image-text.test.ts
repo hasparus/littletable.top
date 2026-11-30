@@ -2,8 +2,7 @@ import type { TLPageId, TLShapeId } from "tldraw";
 
 import { describe, expect, it } from "vitest";
 
-import { BoardIndex, type SearchDoc } from "../client/src/search-index";
-import { linesToIndex } from "../client/src/text-filter";
+import { BoardIndex, readDocs } from "../client/src/search-index";
 import {
   type EngineKey,
   TEXT_ENGINES,
@@ -33,16 +32,7 @@ function reading(engine: EngineKey, words: [string, number[]][]): TextResult {
   };
 }
 
-const docs = (readings: TextResult[]): SearchDoc[] =>
-  linesToIndex(readings).map((line, at) => ({
-    id: `${MAP}#ocr:${at}`,
-    kind: "ocr",
-    page: PAGE,
-    region: line.region,
-    shape: MAP,
-    text: line.text,
-    words: line.words,
-  }));
+const docs = (readings: TextResult[]) => readDocs(MAP, PAGE, readings);
 
 function indexWith(...readings: TextResult[][]): BoardIndex {
   const index = new BoardIndex();

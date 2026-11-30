@@ -1,6 +1,6 @@
 import type { Editor } from "tldraw";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 import { boardAt, STANDALONE } from "../ports";
@@ -154,16 +154,6 @@ test("switching layers stops the rest of an in-progress file drop", async ({ pag
   expect(shared).toEqual({ pages: 1, shapes: 0 });
 });
 
-async function paste(page: Page, text: string, y: number) {
-  await reachEditor(page);
-  await page.evaluate(
-    ({ text, y }) =>
-      globalThis.__editor.putExternalContent({ point: { x: 240, y }, text, type: "text" }),
-    { text, y },
-  );
-  await expect(onBoard(page, text)).toBeVisible();
-}
-
 test("the owner's search finds both layers and opens the one a result is on", async ({ page }) => {
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
@@ -174,11 +164,11 @@ test("the owner's search finds both layers and opens the one a result is on", as
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
   const sharedText = "The road lies ahead";
   const privateText = "An ambush just past the bridge";
-  await paste(page, sharedText, 160);
+  await putNote(page, { at: { x: 110, y: 230 }, text: sharedText });
   const entered = page.getByRole("button", { name: "Secret layer" });
   await entered.click();
   await expect(entered).toHaveAttribute("aria-pressed", "true");
-  await paste(page, privateText, 360);
+  await putNote(page, { at: { x: 110, y: 380 }, text: privateText });
 
   const visit = await page.context().newPage();
   const secretSockets: string[] = [];
