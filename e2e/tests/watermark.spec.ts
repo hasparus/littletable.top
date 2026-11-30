@@ -132,18 +132,16 @@ for (const [name, device] of SCREENS) {
     }
     await reviewShot(page, `watermark-${name}`);
 
+    const tools = (await page.getByRole("toolbar", { exact: true, name: "Tools" }).boundingBox())!;
+    const actions = (await page.locator("[data-board-toolbar-actions]").boundingBox())!;
     for (const sheet of ["Search", "People"]) {
       const dialog = await openSheet(page, sheet);
       await expectClearOf(page, dialog, `the ${sheet} sheet`);
       if (phone) {
         const dialogBounds = (await dialog.boundingBox())!;
-        const tools = (await page
-          .getByRole("toolbar", { exact: true, name: "Tools" })
-          .boundingBox())!;
-        const actions = (await page.locator("[data-board-toolbar-actions]").boundingBox())!;
         expect(dialogBounds.x).toBeCloseTo(tools.x, 0);
         expect(dialogBounds.x + dialogBounds.width).toBeCloseTo(actions.x + actions.width, 0);
-        expect(actions.y - dialogBounds.y - dialogBounds.height).toBeCloseTo(8, 0);
+        expect(dialogBounds.y + dialogBounds.height).toBeCloseTo(height, 0);
       }
       await closeSheet(page, sheet);
     }

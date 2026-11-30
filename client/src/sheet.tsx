@@ -167,7 +167,7 @@ function FloatingSheet({
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-x-0 top-0 bottom-[max(var(--board-sheet-bottom),calc(max(4px,env(safe-area-inset-bottom))+52px))] z-40 bg-ink/20 sm:hidden"
+        className={`${SCRIM} sm:hidden`}
         data-sheet-scrim
         onClick={() => open(null)}
       />
@@ -227,9 +227,13 @@ function useFocusOnOpen(sheet: RefObject<HTMLElement | null>) {
   }, [sheet]);
 }
 
+// WARNING: tldraw's licence needs its mark in the toolbar row visible and clickable, so the scrim stops above that row.
+const SCRIM =
+  "fixed inset-x-0 top-0 bottom-[max(var(--board-sheet-bottom),calc(max(4px,env(safe-area-inset-bottom))+52px))] z-40 bg-ink/20";
+
 // WARNING: Vaul fixes the drawer's height when the keyboard opens, which would clip results that arrive later.
 const PHONE_SHEET =
-  "fixed inset-x-0 bottom-0 z-50 flex h-auto! max-h-[85dvh] flex-col rounded-t-2xl bg-bg-secondary pb-[env(safe-area-inset-bottom)] text-foreground shadow-sheet ring-1 ring-border outline-none [&_button:enabled]:cursor-pointer";
+  "fixed right-(--board-toolbar-right) bottom-0 left-(--board-left) z-50 flex h-auto! max-h-[85dvh] flex-col rounded-t-2xl bg-bg-secondary pb-[env(safe-area-inset-bottom)] text-foreground shadow-sheet ring-1 ring-border outline-none [&_button:enabled]:cursor-pointer";
 
 // WARNING: Safari pans the page under a fixed sheet when its field takes focus; Vaul stops that and keeps the drawer above the keyboard.
 function PhoneSheet({
@@ -256,7 +260,7 @@ function PhoneSheet({
       }}
       open
     >
-      <Drawer.Overlay className="fixed inset-0 z-40 bg-ink/20" />
+      <Drawer.Overlay className={SCRIM} />
       <Drawer.Content
         aria-describedby={undefined}
         className={`${PHONE_SHEET} ${hasField ? "gap-2 px-2" : ""}`}
