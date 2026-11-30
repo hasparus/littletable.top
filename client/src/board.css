@@ -287,6 +287,10 @@
   pointer-events: all;
 }
 
+[data-board-style-toggle] + .tlui-style-panel__wrapper {
+  margin: 8px var(--board-right) 0 0;
+}
+
 [data-board-style-toggle] .tlui-button {
   width: var(--board-top-control-size);
   height: var(--board-top-control-size);

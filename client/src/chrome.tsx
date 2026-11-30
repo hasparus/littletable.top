@@ -1,9 +1,9 @@
-import type { CSSProperties } from "react";
-
+import { type CSSProperties, useState } from "react";
 import {
   ArrowToolbarItem,
   AssetToolbarItem,
   DefaultActionsMenu,
+  DefaultColorStyle,
   DefaultContextMenu,
   DefaultContextMenuContent,
   DefaultMainMenu,
@@ -15,11 +15,11 @@ import {
   EllipseToolbarItem,
   EraserToolbarItem,
   FrameToolbarItem,
+  getColorValue,
   HandToolbarItem,
   HighlightToolbarItem,
   LaserToolbarItem,
   LineToolbarItem,
-  MobileStylePanel,
   NoteToolbarItem,
   PORTRAIT_BREAKPOINT,
   RectangleToolbarItem,
@@ -28,6 +28,7 @@ import {
   TextToolbarItem,
   type TLComponents,
   TldrawUiButton,
+  TldrawUiButtonIcon,
   TldrawUiMenuActionItem,
   TldrawUiMenuGroup,
   TldrawUiMenuItem,
@@ -37,6 +38,8 @@ import {
   UndoRedoGroup,
   useBreakpoint,
   useEditor,
+  useRelevantStyles,
+  useTranslation,
   useValue,
 } from "tldraw";
 
@@ -90,6 +93,7 @@ function PanelButton({
     <TldrawUiButton
       aria-controls={expanded ? PANEL_ID[panel] : undefined}
       aria-expanded={expanded}
+      data-board-panel={panel}
       isActive={expanded}
       onClick={() => ui.open(expanded ? null : panel)}
       title={label}
@@ -99,7 +103,7 @@ function PanelButton({
       {badge !== undefined && badge > 1 && (
         <span
           aria-hidden="true"
-          className="absolute! top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-secondary px-1 text-[0.625rem] leading-none font-bold text-white tabular-nums"
+          className="absolute! top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-foreground-muted px-1 text-[0.625rem] leading-none font-bold text-white tabular-nums dark:bg-foreground-secondary dark:text-background"
         >
           {badge}
         </span>
@@ -124,6 +128,8 @@ const PHONE_TOOLBAR_FIT = { ...TOOLBAR_FIT, maxItems: 4, minItems: 4 };
 
 const usePhone = () => useBreakpoint() < PORTRAIT_BREAKPOINT.TABLET_SM;
 
+const UNSTYLED_TOOLS = ["hand", "zoom", "eraser", "laser"];
+
 function BoardQuickActions() {
   const editor = useEditor();
   const phone = usePhone();
@@ -139,14 +145,43 @@ function BoardQuickActions() {
   );
 }
 
+// WARNING: A popover closes on any click outside it, so on a desktop the styles fold and unfold in place instead.
+function DesktopStyles(props: TLUiStylePanelProps) {
+  const editor = useEditor();
+  const msg = useTranslation();
+  const [unfolded, setUnfolded] = useState(false);
+  const color = useRelevantStyles()?.get(DefaultColorStyle);
+  const ink = useValue(
+    "ink of the next stroke",
+    () => {
+      const colors = editor.getCurrentTheme().colors[editor.getColorMode()];
+      return getColorValue(colors, color?.type === "shared" ? color.value : "black", "solid");
+    },
+    [color, editor],
+  );
+  const idle = useValue("tool without styles", () => editor.isInAny(...UNSTYLED_TOOLS), [editor]);
+  return (
+    <>
+      <div data-board-style-toggle>
+        <TldrawUiButton
+          aria-expanded={unfolded}
+          disabled={idle}
+          onClick={() => setUnfolded((was) => !was)}
+          style={{ color: idle ? "var(--tl-color-muted-1)" : ink }}
+          title={msg("style-panel.title")}
+          type="tool"
+        >
+          <TldrawUiButtonIcon icon={!idle && color?.type === "mixed" ? "mixed" : "blob"} />
+        </TldrawUiButton>
+      </div>
+      {unfolded && <DefaultStylePanel {...props} />}
+    </>
+  );
+}
+
 // WARNING: tldraw's phone button renders this again with isMobile; without that branch it nests itself.
 function BoardStylePanel(props: TLUiStylePanelProps) {
-  if (props.isMobile) return <DefaultStylePanel {...props} />;
-  return (
-    <div data-board-style-toggle>
-      <MobileStylePanel />
-    </div>
-  );
+  return props.isMobile ? <DefaultStylePanel {...props} /> : <DesktopStyles {...props} />;
 }
 
 function BoardActionsMenu() {

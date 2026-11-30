@@ -121,7 +121,8 @@ async function newLinkOf(request: Request, verifier: Verifier | null, board: str
 
 const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
-const ACTION = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|rolls?|summon)$/u;
+const ACTION =
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|rolls?|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -252,6 +253,9 @@ async function rooms(
     return room.fetch(forwarded);
   }
   if (action === "rolls" && request.method === "GET") return answer(await room.rolls(pass));
+  if (action === "search" && secret && request.method === "GET") {
+    return answer(await room.searchList(pass));
+  }
   if (action === "roll" && request.method === "POST") {
     const body = await request.json().catch(() => null);
     if (typeof body === "object" && body !== null && "expression" in body) {
