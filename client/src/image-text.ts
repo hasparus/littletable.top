@@ -31,6 +31,7 @@ const FALLBACK_MS = 5 * 60_000;
 const RECOVERY_POLL_MS = 5000;
 const SETTLE_MS = 500;
 const BACKOFF_MS = { first: 30_000, most: 10 * 60_000 };
+const RETRY_MS = { first: 2000, most: 60_000 };
 
 type Pair = string;
 const pair = (hash: string, engine: EngineKey): Pair => `${hash} ${engine}`;
@@ -49,7 +50,8 @@ const INPUT = ["pointerdown", "keydown", "wheel"] as const;
 
 export class ImageText {
   /**
-   * How many of the board's images are being read, or will be: the
+   * How many of the board's images search cannot fully find yet: being
+   * read, waiting to be, or read with the text still on its way here. The
    * search sheet says so while there are any.
    */
   readonly pending = atom("images being read", 0);
@@ -74,6 +76,9 @@ export class ImageText {
   #settle: ReturnType<typeof setTimeout> | null = null;
   #disposed = false;
   #reads = true;
+  #listed = false;
+  #loadFailures = 0;
+  #retryTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #stops: (() => void)[] = [];
 
   constructor({
@@ -103,11 +108,17 @@ export class ImageText {
     };
     for (const type of INPUT)
       document.addEventListener(type, input, { capture: true, passive: true });
-    const shown = () => this.#schedule(0);
+    const shown = () => {
+      this.#schedule(0);
+      this.#retryNow();
+    };
+    const online = () => this.#retryNow();
     document.addEventListener("visibilitychange", shown);
+    globalThis.addEventListener("online", online);
     this.#stops.push(() => {
       for (const type of INPUT) document.removeEventListener(type, input, { capture: true });
       document.removeEventListener("visibilitychange", shown);
+      globalThis.removeEventListener("online", online);
     });
     this.#files.onUploaded = (hash) => {
       this.#own.add(hash);
@@ -115,6 +126,7 @@ export class ImageText {
     };
     this.#files.onTextNotice = (message) => this.receive(message);
     this.#images = this.#boardImages();
+    this.#count();
     void this.#refresh();
   }
 
@@ -133,6 +145,7 @@ export class ImageText {
     for (const stop of this.#stops) stop();
     if (this.#timer !== null) clearTimeout(this.#timer);
     if (this.#recoveryTimer !== null) clearTimeout(this.#recoveryTimer);
+    if (this.#retryTimer !== null) clearTimeout(this.#retryTimer);
     if (this.#settle !== null) clearTimeout(this.#settle);
     this.#files.onUploaded = null;
     this.#files.onTextNotice = null;
@@ -172,6 +185,21 @@ export class ImageText {
     });
   }
 
+  // WARNING: A failed list or text request has no later event to redo it, so each failure books one retry.
+  #retryLater() {
+    if (this.#disposed || this.#retryTimer !== null) return;
+    const wait = Math.min(RETRY_MS.most, RETRY_MS.first * 2 ** this.#loadFailures);
+    this.#loadFailures++;
+    this.#retryTimer = setTimeout(() => this.#retryNow(), wait);
+  }
+
+  #retryNow() {
+    if (this.#retryTimer === null) return;
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    void this.#refresh(false);
+  }
+
   async #refresh(thenRead = true): Promise<void> {
     try {
       const response = await this.#request("/text");
@@ -181,8 +209,10 @@ export class ImageText {
       for (const key of ["failed", "reading", "stored"] as const) {
         this.#listing[key] = new Set(listing[key].map(({ engine, hash }) => pair(hash, engine)));
       }
+      this.#listed = true;
     } catch (error) {
       console.warn("board: could not list the images' text", error);
+      this.#retryLater();
     }
     if (this.#disposed) return;
     if (this.#recoveryDelay !== undefined && this.#recoveryTimer === null) {
@@ -209,8 +239,12 @@ export class ImageText {
         .then(async (response) => {
           if (!response.ok) throw new Error(`status ${response.status}`);
           this.#keep(hash, key, (await response.json()) as TextResult);
+          this.#loadFailures = 0;
         })
-        .catch((error: unknown) => console.warn("board: could not load an image's text", error))
+        .catch((error: unknown) => {
+          console.warn("board: could not load an image's text", error);
+          this.#retryLater();
+        })
         .finally(() => this.#fetching.delete(id));
     }
   }
@@ -256,7 +290,12 @@ export class ImageText {
     for (const hash of this.#images) {
       const reading = hash === this.#reading || keys.some((key) => this.#has(hash, key, "reading"));
       const unread = !keys.some((key) => this.#has(hash, key, "stored"));
-      if (reading || (unread && this.#missing(hash).length > 0)) pending++;
+      const loading =
+        !this.#listed ||
+        keys.some(
+          (key) => this.#has(hash, key, "stored") && this.#results.get(hash)?.has(key) !== true,
+        );
+      if (reading || loading || (unread && this.#missing(hash).length > 0)) pending++;
     }
     this.pending.set(pending);
   }

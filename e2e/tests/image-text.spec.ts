@@ -521,3 +521,43 @@ test("a sideways photo's text is found where the board shows it upright", async 
     await each.page.context().close();
   }
 });
+
+test("text read before a visit is announced while it loads, and arrives after a failed download", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const ada = await member(browser, "Ada");
+  await ada.page.getByRole("button", { name: "New board" }).click();
+  await expect(ada.page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
+  await uploadImage(ada.page, MAP);
+  await openSheet(ada.page, "Search");
+  await field(ada.page).fill("Śledziowa");
+  await expect(options(ada.page).filter({ hasText: "Zatoka Śledziowa" }).first()).toBeVisible({
+    timeout: READ_MS,
+  });
+  await expect(reading(ada.page)).toHaveCount(0, { timeout: READ_MS });
+
+  const context = await browser.newContext(DESKTOP);
+  const held = Promise.withResolvers<null>();
+  let failing = true;
+  await context.route(/\/files\/[0-9a-f]{64}\/text\//u, async (route) => {
+    if (!failing) return route.continue();
+    await held.promise;
+    return route.abort();
+  });
+  const bea = await context.newPage();
+  await bea.goto(ada.page.url());
+  await joinAs(bea, "Bea");
+  await openSheet(bea, "Search");
+  await field(bea).fill("Śledziowa");
+  await expect(reading(bea)).toBeVisible();
+  await expect(options(bea)).toHaveCount(0);
+
+  failing = false;
+  held.resolve(null);
+  await expect(options(bea).filter({ hasText: "Zatoka Śledziowa" }).first()).toContainText(
+    "In image",
+  );
+  await expect(reading(bea)).toHaveCount(0);
+  await context.close();
+});
