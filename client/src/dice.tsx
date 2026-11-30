@@ -96,7 +96,7 @@ function RollLog() {
       </div>
       <dialog
         aria-labelledby={heading}
-        className={`${BOARD_DIALOG} top-auto m-0 w-auto max-w-none overflow-y-auto overscroll-contain backdrop:bg-ink/20 sm:w-88`}
+        className={`${BOARD_DIALOG} top-auto m-0 w-auto max-w-none overflow-y-auto overscroll-contain backdrop:bg-ink/20 max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[85dvh] max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] sm:w-88`}
         data-roll-log
         ref={dialog}
       >

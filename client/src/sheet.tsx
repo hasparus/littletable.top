@@ -1,12 +1,15 @@
 import {
   type CSSProperties,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import { Drawer } from "vaul";
 
 import { ChatResize, type ChatSize, useChatMove } from "./chat-resize";
 import {
@@ -55,14 +58,56 @@ function useAboveKeyboard() {
   return area;
 }
 
+// WARNING: Keep this aligned with Tailwind's sm breakpoint, where the sheets stop being drawers.
+const phoneQuery = "(width < 40rem)";
+function subscribeToPhone(listener: () => void) {
+  const phone = matchMedia(phoneQuery);
+  phone.addEventListener("change", listener);
+  return () => phone.removeEventListener("change", listener);
+}
+const usePhone = () =>
+  useSyncExternalStore(
+    subscribeToPhone,
+    () => matchMedia(phoneQuery).matches,
+    () => false,
+  );
+
 /**
- * One panel at a time, floating just above the toolbar it came from. The
- * bar stays in view, so on a phone the three controls switch between their
- * sheets like tabs; on a wider screen tldraw's menus keep the corners.
- * A sheet with a `field` shows it where the title would be, and keeps the
- * title as its name.
+ * One panel at a time. On a phone it is a drawer on the bottom edge, over
+ * the toolbar, that a swipe down closes; chat still floats above the bar.
+ * On a wider screen it floats above the toolbar it came from, and tldraw's
+ * menus keep the corners. A sheet with a `field` shows it where the title
+ * would be, and keeps the title as its name.
  */
 export function Sheet({
+  chatResize,
+  children,
+  field,
+  panel,
+  title,
+}: {
+  chatResize?: { change: (size: ChatSize) => void; size: ChatSize };
+  children: ReactNode;
+  field?: ReactNode;
+  panel: Panel;
+  title: string;
+}) {
+  const phone = usePhone();
+  if (phone && chatResize === undefined) {
+    return (
+      <PhoneSheet field={field} panel={panel} title={title}>
+        {children}
+      </PhoneSheet>
+    );
+  }
+  return (
+    <FloatingSheet chatResize={chatResize} field={field} panel={panel} title={title}>
+      {children}
+    </FloatingSheet>
+  );
+}
+
+function FloatingSheet({
   chatResize,
   children,
   field,
@@ -103,16 +148,7 @@ export function Sheet({
     enterSurface(surface, trigger ?? null);
   }, [panel]);
 
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const first = sheet.current?.querySelector<HTMLElement>("[data-autofocus]");
-    (first ?? sheet.current?.querySelector<HTMLElement>("h2") ?? sheet.current)?.focus({
-      preventScroll: true,
-    });
-    return () => {
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, []);
+  useFocusOnOpen(sheet);
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -175,5 +211,92 @@ export function Sheet({
         </div>
       </section>
     </>
+  );
+}
+
+function useFocusOnOpen(sheet: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const first = sheet.current?.querySelector<HTMLElement>("[data-autofocus]");
+    (first ?? sheet.current?.querySelector<HTMLElement>("h2") ?? sheet.current)?.focus({
+      preventScroll: true,
+    });
+    return () => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [sheet]);
+}
+
+// WARNING: Vaul fixes the drawer's height when the keyboard opens, which would clip results that arrive later.
+const PHONE_SHEET =
+  "fixed inset-x-0 bottom-0 z-50 flex h-auto! max-h-[85dvh] flex-col rounded-t-2xl bg-bg-secondary pb-[env(safe-area-inset-bottom)] text-foreground shadow-sheet ring-1 ring-border outline-none [&_button:enabled]:cursor-pointer";
+
+// WARNING: Safari pans the page under a fixed sheet when its field takes focus; Vaul stops that and keeps the drawer above the keyboard.
+function PhoneSheet({
+  children,
+  field,
+  panel,
+  title,
+}: {
+  children: ReactNode;
+  field?: ReactNode;
+  panel: Panel;
+  title: string;
+}) {
+  const { copy, open } = useBoardUi();
+  const sheet = useRef<HTMLDivElement>(null);
+  const keyboardArea = useAboveKeyboard();
+  const hasField = field !== undefined;
+  useFocusOnOpen(sheet);
+
+  return (
+    <Drawer.Root
+      onOpenChange={(next) => {
+        if (!next) open(null);
+      }}
+      open
+    >
+      <Drawer.Overlay className="fixed inset-0 z-40 bg-ink/20" />
+      <Drawer.Content
+        aria-describedby={undefined}
+        className={`${PHONE_SHEET} ${hasField ? "gap-2 px-2" : ""}`}
+        id={PANEL_ID[panel]}
+        onEscapeKeyDown={(event) => {
+          const inner = document.querySelector<HTMLDialogElement>("dialog:modal");
+          if (inner === null) return;
+          event.preventDefault();
+          inner.close();
+        }}
+        ref={sheet}
+        style={{ maxHeight: pixels(keyboardArea?.height) }}
+      >
+        <Drawer.Handle className="my-2 shrink-0" />
+        <header className={`${BOARD_DIALOG_HEADER} shrink-0 ${hasField ? "" : "pr-1 pl-4"}`}>
+          {hasField ? (
+            <>
+              <Drawer.Title className="sr-only">{title}</Drawer.Title>
+              {field}
+            </>
+          ) : (
+            <Drawer.Title className={BOARD_DIALOG_TITLE} tabIndex={-1}>
+              {title}
+            </Drawer.Title>
+          )}
+          <button
+            aria-label={copy.close}
+            className={BOARD_DIALOG_CLOSE}
+            onClick={() => open(null)}
+            type="button"
+          >
+            <Icon name="Close" />
+          </button>
+        </header>
+        <div
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${hasField ? "pb-2" : "px-4 pb-4"}`}
+        >
+          {children}
+        </div>
+      </Drawer.Content>
+    </Drawer.Root>
   );
 }

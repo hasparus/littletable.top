@@ -214,7 +214,7 @@ const KEYBOARD_PX = 340;
 
 const below = (box: { height: number; y: number }) => box.y + box.height;
 
-test("phone search fits a panned keyboard viewport and restores the board controls when closed", async ({
+test("phone search is a drawer that stands on the keyboard and gives the board controls back", async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -230,23 +230,17 @@ test("phone search fits a panned keyboard viewport and restores the board contro
     await expect(toolbar).toBeVisible();
     const original = await toolbar.boundingBox();
     const search = await openSheet(page, "Search");
+    await expect.poll(async () => below((await search.boundingBox())!)).toBe(740);
+
     await field(page).tap();
-    await withKeyboard(page, 340, 260);
+    await withKeyboard(page, KEYBOARD_PX);
+    await expect.poll(async () => below((await search.boundingBox())!)).toBe(740 - KEYBOARD_PX);
+    expect((await search.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+    await expect(field(page)).toBeInViewport();
 
-    await expect.poll(async () => below((await search.boundingBox())!)).toBe(652);
-    const active = await search.boundingBox();
-    expect(active?.y).toBeGreaterThanOrEqual(268);
-
-    // WARNING: Simulate Safari scrolling the layout viewport while an input is focused.
-    await page.evaluate(() => {
-      document.body.style.minHeight = "calc(100vh + 300px)";
-      window.scrollTo(0, 90);
-    });
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(90);
-    await search.getByRole("button", { name: "Close" }).dispatchEvent("click");
+    await search.getByRole("button", { name: "Close" }).tap();
     await expect(search).toBeHidden();
     await withKeyboard(page, 0);
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await expect.poll(() => toolbar.boundingBox()).toEqual(original);
   } finally {
     await context.close();
