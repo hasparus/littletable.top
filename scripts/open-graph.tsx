@@ -244,10 +244,32 @@ function BrandLockup() {
   );
 }
 
+function CompactLockup() {
+  return (
+    <>
+      <Logo size={64} x={40} y={196} />
+      <g fontFamily="Google Sans Flex, sans-serif">
+        <text fill="#252220" fontSize="56" fontWeight="748" letterSpacing="-2" x="48" y="326">
+          little table
+        </text>
+        <text fill="#000" fillOpacity={0.66} fontSize="21" fontWeight="430" x="48" y="368">
+          <tspan>draw, roll dice, chat,</tspan>
+          <tspan x="48" dy="27">
+            find text in images,
+          </tspan>
+          <tspan x="48" dy="27">
+            pretend to be an elf
+          </tspan>
+        </text>
+      </g>
+    </>
+  );
+}
+
 function LinkPreview() {
   return (
     <Card name="Little Table with space for a shared drawing">
-      <BrandLockup />
+      <CompactLockup />
     </Card>
   );
 }
