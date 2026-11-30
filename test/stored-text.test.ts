@@ -70,11 +70,11 @@ describe("the text stored for a layer's images", () => {
       "/files/text": [listing([{ engine: ENGINE, hash: SHA }])],
       [text]: [() => served.promise],
     });
-    const texts = new StoredText({ request });
+    const texts = new StoredText({ request }, []);
     const heard: string[] = [];
     texts.listen((hash) => heard.push(hash));
     const stop = texts.start();
-    texts.watch(new Set([SHA]));
+    texts.want(new Set([SHA]));
     expect(texts.pending.get()).toBe(1);
     await vi.waitFor(() => expect(texts.listed).toBe(true));
     expect(texts.pending.get()).toBe(1);
@@ -93,9 +93,9 @@ describe("the text stored for a layer's images", () => {
       "/files/text": [listing([{ engine: ENGINE, hash: SHA }])],
       [text]: [() => new Response("Busy", { status: 503 }), () => Response.json(reading)],
     });
-    const texts = new StoredText({ request });
+    const texts = new StoredText({ request }, []);
     const stop = texts.start();
-    texts.watch(new Set([SHA]));
+    texts.want(new Set([SHA]));
     await vi.waitFor(() => expect(asked.filter((path) => path === text)).toHaveLength(1));
     expect(texts.pending.get()).toBe(1);
 
@@ -108,9 +108,9 @@ describe("the text stored for a layer's images", () => {
   it("gives up on a reading the room listed but no longer has", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { asked, request } = room({ "/files/text": [listing([{ engine: ENGINE, hash: SHA }])] });
-    const texts = new StoredText({ request });
+    const texts = new StoredText({ request }, []);
     const stop = texts.start();
-    texts.watch(new Set([SHA]));
+    texts.want(new Set([SHA]));
     await vi.waitFor(() => expect(asked).toContain(text));
     await vi.waitFor(() => expect(texts.pending.get()).toBe(0));
 
@@ -123,9 +123,9 @@ describe("the text stored for a layer's images", () => {
     const { asked, request } = room({
       "/files/text": [listing([{ engine: "engine-from-the-future", hash: SHA }])],
     });
-    const texts = new StoredText({ request });
+    const texts = new StoredText({ request }, []);
     const stop = texts.start();
-    texts.watch(new Set([SHA]));
+    texts.want(new Set([SHA]));
     await vi.waitFor(() => expect(texts.listed).toBe(true));
     expect(texts.pending.get()).toBe(0);
     expect(asked).toEqual(["/files/text"]);
@@ -137,9 +137,9 @@ describe("the text stored for a layer's images", () => {
     const reading = () =>
       Response.json({ failed: [], reading: [{ engine: ENGINE, hash: SHA }], stored: [] });
     const { request } = room({ "/files/text": [reading, listing([])] });
-    const texts = new StoredText({ request });
+    const texts = new StoredText({ request }, []);
     const stop = texts.start();
-    texts.watch(new Set([SHA]));
+    texts.want(new Set([SHA]));
     await vi.waitFor(() => expect(texts.listed).toBe(true));
     expect(texts.pending.get()).toBe(1);
 
@@ -148,14 +148,58 @@ describe("the text stored for a layer's images", () => {
     stop();
   });
 
+  it("counts an unread image only while this browser's reader is attached", async () => {
+    const { request } = room({ "/files/text": [listing([])] });
+    const texts = new StoredText({ request }, [ENGINE]);
+    const stop = texts.start();
+    texts.want(new Set([SHA]));
+    await vi.waitFor(() => expect(texts.listed).toBe(true));
+    expect(texts.missing(SHA)).toEqual([ENGINE]);
+    expect(texts.pending.get()).toBe(0);
+
+    const detach = texts.attach({ othersRead: () => undefined, work: () => undefined });
+    expect(texts.pending.get()).toBe(1);
+    detach();
+    expect(texts.pending.get()).toBe(0);
+    stop();
+  });
+
+  it("follows the room's notices as an image is read, stored and released", async () => {
+    const { request } = room({
+      "/files/text": [listing([])],
+      [text]: [() => Response.json(reading)],
+    });
+    const texts = new StoredText({ request }, []);
+    const told: string[] = [];
+    texts.attach({ othersRead: () => told.push("others read"), work: () => told.push("work") });
+    const stop = texts.start();
+    texts.want(new Set([SHA]));
+    await vi.waitFor(() => expect(texts.listed).toBe(true));
+    expect(texts.pending.get()).toBe(0);
+    const notice = (state: "idle" | "reading" | "stored") =>
+      texts.note({ readings: [{ engine: ENGINE, hash: SHA }], state, type: "image-text" });
+
+    notice("reading");
+    expect(texts.pending.get()).toBe(1);
+    expect(told.at(-1)).toBe("others read");
+
+    notice("stored");
+    await vi.waitFor(() => expect(texts.readings(SHA)).toEqual([reading]));
+    expect(texts.pending.get()).toBe(0);
+
+    notice("idle");
+    expect(told.at(-1)).toBe("work");
+    stop();
+  });
+
   it("lists the room again when the list itself could not be fetched", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { request } = room({
       "/files/text": [() => new Response("Busy", { status: 503 }), listing([])],
     });
-    const texts = new StoredText({ request });
+    const texts = new StoredText({ request }, []);
     const stop = texts.start();
-    texts.watch(new Set([SHA]));
+    texts.want(new Set([SHA]));
     await vi.advanceTimersByTimeAsync(0);
     expect(texts.listed).toBe(false);
     expect(texts.pending.get()).toBe(1);
@@ -188,7 +232,7 @@ describe("the secret layer read from its room's list", () => {
       "/search": [() => Response.json(list)],
       [text]: [() => served.promise],
     });
-    const secret = new SecretList({ request }, new StoredText({ request }));
+    const secret = new SecretList({ request }, new StoredText({ request }, []));
     const stop = secret.watch();
     await vi.waitFor(() => expect(secret.state.get()).toBe("ready"));
     expect(secret.search("ambush").map((hit) => hit.doc.kind)).toEqual(["place"]);
@@ -207,7 +251,7 @@ describe("the secret layer read from its room's list", () => {
 
   it("says the layer could not be searched when its list cannot be fetched, not when a download fails", async () => {
     const down = room({ "/search": [() => new Response("Busy", { status: 503 })] });
-    const failed = new SecretList(down, new StoredText(down));
+    const failed = new SecretList(down, new StoredText(down, []));
     const stopFailed = failed.watch();
     await vi.waitFor(() => expect(failed.state.get()).toBe("failed"));
     stopFailed();
@@ -217,7 +261,7 @@ describe("the secret layer read from its room's list", () => {
       "/search": [() => Response.json(list)],
       [text]: [() => new Response("Busy", { status: 503 })],
     });
-    const listed = new SecretList(flaky, new StoredText(flaky));
+    const listed = new SecretList(flaky, new StoredText(flaky, []));
     const stop = listed.watch();
     await vi.waitFor(() => expect(flaky.asked).toContain(text));
     expect(listed.state.get()).toBe("ready");

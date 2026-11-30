@@ -57,22 +57,23 @@ function samePlace(a: readonly Point[], b: readonly Point[]): boolean {
 
 const typos = (term: string) => (term.length <= 3 ? false : term.length <= 5 ? 1 : 2);
 
+/** A search document before the index files it under its drawing's page. */
+export type DocDraft = Omit<SearchDoc, "page">;
+
 /** Builds the search documents for a drawing's place name and its own text. */
-export function docsFor({ id, page, place, text }: Findable) {
-  const docs: SearchDoc[] = [];
-  if (place !== undefined)
-    docs.push({ id: `${id}#place`, kind: "place", page, shape: id, text: place });
-  if (text !== undefined) docs.push({ id: `${id}#text`, kind: "native", page, shape: id, text });
+export function docsFor({ id, place, text }: Findable) {
+  const docs: DocDraft[] = [];
+  if (place !== undefined) docs.push({ id: `${id}#place`, kind: "place", shape: id, text: place });
+  if (text !== undefined) docs.push({ id: `${id}#text`, kind: "native", shape: id, text });
   return docs;
 }
 
 /** Turns the readings of one image into a search document per line, for one drawing showing it. */
-export function readDocs(id: SearchDoc["shape"], page: TLPageId, readings: readonly TextResult[]) {
+export function readDocs(id: SearchDoc["shape"], readings: readonly TextResult[]) {
   return linesToIndex(readings).map((line, at) => {
-    const doc: SearchDoc = {
+    const doc: DocDraft = {
       id: `${id}#ocr:${at}`,
       kind: "ocr",
-      page,
       region: line.region,
       shape: id,
       text: line.text,
@@ -110,7 +111,7 @@ export class BoardIndex {
     }
   }
 
-  #add(docs: readonly SearchDoc[], page: TLPageId): string[] {
+  #add(docs: readonly DocDraft[], page: TLPageId): string[] {
     const seen = new Set<string>();
     const kept: string[] = [];
     for (const doc of docs) {
@@ -130,7 +131,7 @@ export class BoardIndex {
   }
 
   /** Moves existing OCR lines to the new page and retains the first copy of duplicate non-OCR text. */
-  setText(shape: TLShapeId, page: TLPageId, docs: readonly SearchDoc[]): void {
+  setText(shape: TLShapeId, page: TLPageId, docs: readonly DocDraft[]): void {
     const entry = this.#shapes.get(shape);
     if (entry !== undefined) {
       this.#drop(entry.own);
@@ -141,7 +142,7 @@ export class BoardIndex {
   }
 
   /** Replaces one image’s OCR reading in full. Ignores shapes that are not indexed. */
-  setImageText(shape: TLShapeId, docs: readonly SearchDoc[]): void {
+  setImageText(shape: TLShapeId, docs: readonly DocDraft[]): void {
     const entry = this.#shapes.get(shape);
     if (entry === undefined) return;
     this.#drop(entry.read);

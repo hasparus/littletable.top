@@ -93,6 +93,7 @@ function PanelButton({
     <TldrawUiButton
       aria-controls={expanded ? PANEL_ID[panel] : undefined}
       aria-expanded={expanded}
+      data-board-panel={panel}
       isActive={expanded}
       onClick={() => ui.open(expanded ? null : panel)}
       title={label}

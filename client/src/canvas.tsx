@@ -190,9 +190,7 @@ export function BoardCanvas({
   useSearchJumps({ active, copy, highlight, search });
   useEffect(() => {
     if (search === null || !usable) return;
-    const reader = new ImageText({ files, keeper, texts });
-    reader.start();
-    return () => reader.dispose();
+    return new ImageText({ files, keeper, texts }).start();
   }, [files, keeper, search, texts, usable]);
   const ui = useMemo<BoardUi>(
     () => ({

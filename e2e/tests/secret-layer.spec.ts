@@ -85,6 +85,7 @@ test("the owner can write over the shared board without sharing the note, and se
   await expect(sheet(secondTab, "Search")).toBeHidden();
   await expect(secondToggle).toHaveAttribute("aria-pressed", "true");
   await expect(secondTab.getByRole("img", { name: `Found: ${privateText}` })).toBeVisible();
+  await expect(secondTab.getByRole("button", { exact: true, name: "Search" })).toBeFocused();
   await expect(onBoard(secondTab, privateText)).toBeVisible();
   await openSheet(secondTab, "Search");
   await field.fill("road");
@@ -92,6 +93,7 @@ test("the owner can write over the shared board without sharing the note, and se
   await options.first().click();
   await expect(secondToggle).toHaveAttribute("aria-pressed", "false");
   await expect(secondTab.getByRole("img", { name: `Found: ${sharedText}` })).toBeVisible();
+  await expect(secondTab.getByRole("button", { exact: true, name: "Search" })).toBeFocused();
   await expect(onBoard(secondTab, privateText)).not.toBeVisible();
 
   const hand = owner.getByTestId("tools.hand");

@@ -32,7 +32,7 @@ function reading(engine: EngineKey, words: [string, number[]][]): TextResult {
   };
 }
 
-const docs = (readings: TextResult[]) => readDocs(MAP, PAGE, readings);
+const docs = (readings: TextResult[]) => readDocs(MAP, readings);
 
 function indexWith(...readings: TextResult[][]): BoardIndex {
   const index = new BoardIndex();

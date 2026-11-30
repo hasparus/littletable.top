@@ -127,7 +127,6 @@ function PlacesList({
       <ul className="space-y-0.5">
         {list.map(({ layer, page, place }) => {
           const starred = place.id === mine;
-          const { editor } = layer;
           return (
             <li
               className="flex items-center rounded-lg hover:bg-bg-tertiary"
@@ -160,11 +159,11 @@ function PlacesList({
               >
                 <Icon name={starred ? "Star" : "StarOutline"} />
               </button>
-              {editor !== null && (
+              {layer.open && (
                 <button
                   aria-label={`${copy.removePlace}: ${place.name}`}
                   className={ROW_BUTTON}
-                  onClick={() => removePlace(editor, place.id)}
+                  onClick={() => removePlace(layer.editor, place.id)}
                   type="button"
                 >
                   <Icon name="Trash" />
@@ -254,25 +253,29 @@ export function useSearchJumps({
   const { jump } = useSearchLayers();
   useEffect(() => {
     if (search === null || !active) return;
-    return react("show what search chose", () => {
-      const next = jump.get();
-      if (next === null || next.secret !== search.secret) return;
-      jump.set(null);
-      if ("place" in next) {
-        goTo(search.editor, next.place);
-        return;
-      }
-      const region = search.regionOf(next.hit);
+    const show = (hit: Hit) => {
+      const region = search.regionOf(hit);
       if (region === null) return;
-      const { doc, excerpt } = next.hit;
-      const page = search.editor.getAncestorPageId(doc.shape) ?? doc.page;
+      const page = search.editor.getAncestorPageId(hit.doc.shape) ?? hit.doc.page;
       goToBounds(search.editor, page, boundsOf(region.polygon));
       flash(highlight, {
-        label: excerpt.map((part) => part.text).join(""),
+        label: hit.excerpt.map((part) => part.text).join(""),
         note: region.hidden ? copy.searchHiddenByCrop : null,
         page,
         polygon: region.polygon,
       });
+    };
+    return react("show what search chose", () => {
+      const next = jump.get();
+      if (next === null || next.secret !== search.secret) return;
+      jump.set(null);
+      if ("place" in next) goTo(search.editor, next.place);
+      else show(next.hit);
+      // WARNING: The sheet returns focus to the button that opened it, which is inert after a change of layer. Give it to this layer's button.
+      search.editor
+        .getContainer()
+        .querySelector<HTMLElement>('[data-board-panel="search"]')
+        ?.focus({ preventScroll: true });
     });
   }, [active, copy, highlight, jump, search]);
 }
@@ -295,7 +298,7 @@ export function SearchSheet() {
   const listing = useValue(
     "search layers state",
     () => {
-      const states = layers.map((layer) => layer.state?.get());
+      const states = layers.flatMap((layer) => (layer.open ? [] : [layer.state.get()]));
       return (
         states.find((state) => state === "failed") ?? states.find((state) => state === "loading")
       );

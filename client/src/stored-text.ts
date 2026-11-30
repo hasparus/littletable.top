@@ -5,13 +5,11 @@ import type { PassKeeper } from "./bootstrap";
 import {
   ENGINE_KEYS,
   type EngineKey,
-  KEY_OF,
   knownReadings,
   textListing,
   type TextNotice,
   type TextResult,
 } from "../../src/text-result";
-import { textEngines } from "./text-support";
 
 const RECOVERY_POLL_MS = 5000;
 const READING_POLL_MS = 40_000;
@@ -22,12 +20,8 @@ const pair = (hash: string, engine: EngineKey) => `${hash} ${engine}`;
 const pairs = (readings: readonly { engine: string; hash: string }[]) =>
   new Set(knownReadings(readings).map(({ engine, hash }) => pair(hash, engine)));
 
-/**
- * Why there may be reading to do: the room's list arrived or was polled
- * again, new images are watched, or the room said an image was released
- * or is being read.
- */
-export type TextNews = "idle" | "images" | "listed" | "reading";
+/** What this browser's reader is told: there may be an image to read, or others began reading one. */
+export type TextReading = { othersRead: () => void; work: () => void };
 
 /**
  * The text already read from one layer's images, kept in step with the
@@ -37,13 +31,13 @@ export type TextNews = "idle" | "images" | "listed" | "reading";
  */
 export class StoredText {
   /** The engines this browser can read with. */
-  readonly engines: readonly EngineKey[] = textEngines().map((name) => KEY_OF[name]);
+  readonly engines: readonly EngineKey[];
   readonly #keeper: Pick<PassKeeper, "request">;
   readonly #version = atom("stored text version", 0);
   readonly #results = new Map<string, Map<EngineKey, TextResult>>();
   readonly #fetching = new Set<string>();
   readonly #heard = new Set<(hash: string) => void>();
-  #reader: ((news: TextNews) => void) | null = null;
+  #reader: TextReading | null = null;
   #lists = { failed: new Set<string>(), reading: new Set<string>(), stored: new Set<string>() };
   #images: ReadonlySet<string> = new Set();
   #listed = false;
@@ -63,8 +57,9 @@ export class StoredText {
     return [...this.#images].filter((hash) => this.#unfound(hash)).length;
   });
 
-  constructor(keeper: Pick<PassKeeper, "request">) {
+  constructor(keeper: Pick<PassKeeper, "request">, engines: readonly EngineKey[]) {
     this.#keeper = keeper;
+    this.engines = engines;
   }
 
   get images() {
@@ -106,6 +101,7 @@ export class StoredText {
   start() {
     this.#starts++;
     if (this.#starts === 1) {
+      // WARNING: Listen on globalThis, where the event bubbles to, so the class loads where there is no document.
       globalThis.addEventListener("visibilitychange", this.#shown);
       globalThis.addEventListener("online", this.#retryNow);
       void this.refresh();
@@ -137,7 +133,7 @@ export class StoredText {
    * Attaches this browser's reader. It is told of work, and unread images
    * count as pending while it is attached, since it will read them.
    */
-  attach(reader: (news: TextNews) => void) {
+  attach(reader: TextReading) {
     this.#reader = reader;
     this.#changed();
     return () => {
@@ -146,13 +142,13 @@ export class StoredText {
     };
   }
 
-  /** Sets which images' text to keep loaded. */
-  watch(images: ReadonlySet<string>) {
+  /** Sets which images' text is wanted here and loads what the room has stored for them. */
+  want(images: ReadonlySet<string>) {
     const added = [...images].some((hash) => !this.#images.has(hash));
     this.#images = images;
     void this.#load();
     this.#changed();
-    if (added) this.#reader?.("images");
+    if (added) this.#reader?.work();
   }
 
   /** Fetches the room's list again and loads the stored text it names. */
@@ -162,7 +158,7 @@ export class StoredText {
     if (this.#starts === 0) return;
     this.#pollLater();
     this.#changed();
-    if (first && this.#listed) this.#reader?.("listed");
+    if (first && this.#listed) this.#reader?.work();
     void this.#load().then((loaded) => {
       if (listed && loaded) this.#failures = 0;
     });
@@ -179,7 +175,8 @@ export class StoredText {
     void this.#load();
     this.#pollLater();
     this.#changed();
-    if (notice.state !== "stored") this.#reader?.(notice.state);
+    if (notice.state === "idle") this.#reader?.work();
+    if (notice.state === "reading") this.#reader?.othersRead();
   }
 
   /** Keeps a reading, loaded from the room or just made here, and tells the listeners. */
@@ -207,7 +204,7 @@ export class StoredText {
         : Math.max(RECOVERY_POLL_MS, this.#recoveryDelay);
     this.#recoveryTimer = setTimeout(() => {
       this.#recoveryTimer = null;
-      void this.refresh().then(() => this.#reader?.("listed"));
+      void this.refresh().then(() => this.#reader?.work());
     }, wait);
   }
 

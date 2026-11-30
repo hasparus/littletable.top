@@ -63,7 +63,7 @@ export type ShapeMatch = {
 };
 
 // NOTE: the same folding, ranking and excerpts as the board's own search
-// sheet (client/src/search-text.ts, pure text code), so "zolw" finds "żółw"
+// sheet (src/search-text.ts, pure text code), so "zolw" finds "żółw"
 // here as it does there. The sheet's index (typos, prefixes) is not used.
 export function searchShapes(doc: Doc, query: string, pageId: string | null): ShapeMatch[] {
   const words = fold(oneLine(query)).split(" ").filter(Boolean);

@@ -57,7 +57,9 @@ export class ImageText {
     this.#texts = texts;
   }
 
-  start(): void {
+  /** Starts reading. The returned function stops it and releases an image it was reading. */
+  start() {
+    this.#stops.push(this.#texts.start());
     const input = () => {
       this.#lastInput = performance.now();
     };
@@ -74,15 +76,18 @@ export class ImageText {
       this.#schedule(0);
     };
     this.#stops.push(
-      this.#texts.attach((news) => {
-        if (news !== "reading") this.#schedule(0);
-        else if (this.#reading === null) this.#wait();
+      this.#texts.attach({
+        othersRead: () => {
+          if (this.#reading === null) this.#wait();
+        },
+        work: () => this.#schedule(0),
       }),
     );
     this.#schedule(0);
+    return () => this.#dispose();
   }
 
-  dispose(): void {
+  #dispose() {
     this.#disposed = true;
     for (const stop of this.#stops) stop();
     if (this.#timer !== null) clearTimeout(this.#timer);

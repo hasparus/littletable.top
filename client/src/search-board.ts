@@ -1,22 +1,23 @@
-import {
-  atom,
-  type Editor,
-  type RecordsDiff,
-  type TLAssetId,
-  type TLPageId,
-  type TLRecord,
-  type TLShape,
-  type TLShapeId,
+import type { Signal } from "@tldraw/state";
+import type {
+  Editor,
+  RecordsDiff,
+  TLAssetId,
+  TLPageId,
+  TLRecord,
+  TLShape,
+  TLShapeId,
 } from "tldraw";
 
-import type { SearchLayer } from "./search-layer";
+import type { Hit, Point } from "./search-index";
+import type { OpenLayer } from "./search-layer";
 import type { StoredText } from "./stored-text";
 
 import { fileHash, findableOf, linkedAsset } from "../../src/search-list";
 import { fold } from "../../src/search-text";
 import { imageQuadToPage } from "./image-quad";
+import { LayerIndex } from "./layer-index";
 import { placesOn } from "./places";
-import { BoardIndex, docsFor, type Hit, type Point, readDocs } from "./search-index";
 
 const SETTLE_MS = 250;
 
@@ -45,20 +46,17 @@ function whenIdle(run: (left: () => number) => void): () => void {
 const MIN_SLICE = 25;
 
 /** Maintains a browser-local search index for every page of the board. */
-export class BoardSearch implements SearchLayer {
-  /** Advances whenever the index catches up, so an open result list can refresh. */
-  readonly version = atom("board search version", 0);
+export class BoardSearch implements OpenLayer {
   readonly editor: Editor;
-  readonly pending;
+  readonly open = true;
+  readonly pending: Signal<number>;
   readonly secret: boolean;
-  readonly #texts: StoredText;
-  readonly #index = new BoardIndex();
+  readonly #layer: LayerIndex;
   readonly #changed = new Set<TLShapeId>();
   readonly #moved = new Set<TLShapeId>();
   readonly #gonePages = new Set<TLPageId>();
   readonly #changedAssets = new Set<TLAssetId>();
   readonly #shapesOfAsset = new Map<TLAssetId, Set<TLShapeId>>();
-  readonly #imageOf = new Map<TLShapeId, string>();
   #watching = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #cancelIdle: (() => void) | null = null;
@@ -66,20 +64,21 @@ export class BoardSearch implements SearchLayer {
   constructor(editor: Editor, { secret, texts }: { secret: boolean; texts: StoredText }) {
     this.editor = editor;
     this.secret = secret;
-    this.#texts = texts;
-    this.pending = texts.pending;
+    this.#layer = new LayerIndex(texts);
+    this.pending = this.#layer.pending;
   }
 
   /** Starts following the board and loading its images' text. The returned function stops both. */
   start() {
     const stops = [
       this.editor.store.listen(({ changes }) => this.#note(changes), { scope: "document" }),
-      this.#texts.listen((hash) => this.#read(hash)),
-      this.#texts.start(),
+      this.#layer.start(),
     ];
     for (const page of this.editor.getPages()) {
       for (const id of this.editor.getPageShapeIds(page)) this.#changed.add(id);
     }
+    // WARNING: An empty board has nothing to catch up on, and must still drop what the layer's list asked for.
+    if (this.#changed.size === 0) this.#layer.settle();
     this.#warm();
     return () => {
       for (const stop of stops) stop();
@@ -127,38 +126,18 @@ export class BoardSearch implements SearchLayer {
     }, SETTLE_MS);
   }
 
-  #put(index: BoardIndex, shape: TLShape): void {
+  #put(shape: TLShape): void {
     const page = this.editor.getAncestorPageId(shape);
     if (page === undefined) {
-      this.#forget(index, shape.id);
+      this.#layer.remove(shape.id);
       return;
     }
-    const found = findableOf(shape, page, (id) => this.editor.getAsset(id));
-    index.setText(shape.id, page, docsFor(found));
+    this.#layer.put(findableOf(shape, page, (id) => this.editor.getAsset(id)));
     const asset = linkedAsset(shape);
-    if (asset !== null) {
-      const shapes = this.#shapesOfAsset.get(asset) ?? new Set();
-      shapes.add(shape.id);
-      this.#shapesOfAsset.set(asset, shapes);
-    }
-    if (found.image === undefined) this.#imageOf.delete(shape.id);
-    else this.#imageOf.set(shape.id, found.image);
-    const readings = this.#texts.readings(found.image ?? "");
-    index.setImageText(shape.id, readDocs(shape.id, page, readings));
-  }
-
-  #forget(index: BoardIndex, id: TLShapeId) {
-    index.remove(id);
-    this.#imageOf.delete(id);
-  }
-
-  #read(hash: string) {
-    for (const [id, image] of this.#imageOf) {
-      const page = image === hash ? this.editor.getAncestorPageId(id) : undefined;
-      if (page === undefined) continue;
-      this.#index.setImageText(id, readDocs(id, page, this.#texts.readings(hash)));
-    }
-    this.version.update((version) => version + 1);
+    if (asset === null) return;
+    const shapes = this.#shapesOfAsset.get(asset) ?? new Set();
+    shapes.add(shape.id);
+    this.#shapesOfAsset.set(asset, shapes);
   }
 
   #descendants(id: TLShapeId): TLShapeId[] {
@@ -168,11 +147,10 @@ export class BoardSearch implements SearchLayer {
   }
 
   #catchUp(left: () => number = () => Infinity): void {
-    const index = this.#index;
     const work = this.#changed.size + this.#moved.size + this.#gonePages.size;
     if (work + this.#changedAssets.size === 0) return;
     const started = performance.now();
-    for (const page of this.#gonePages) index.removePage(page);
+    for (const page of this.#gonePages) this.#layer.removePage(page);
     for (const id of this.#moved) {
       this.#changed.add(id);
       for (const child of this.#descendants(id)) this.#changed.add(child);
@@ -186,15 +164,14 @@ export class BoardSearch implements SearchLayer {
     for (const id of this.#changed) {
       if (done >= MIN_SLICE && left() <= 1) break;
       const shape = this.editor.getShape(id);
-      if (shape === undefined) this.#forget(index, id);
-      else this.#put(index, shape);
+      if (shape === undefined) this.#layer.remove(id);
+      else this.#put(shape);
       this.#changed.delete(id);
       done++;
     }
     this.#gonePages.clear();
-    this.#texts.watch(new Set(this.#imageOf.values()));
+    this.#layer.settle();
     performance.measure("board-search:update", { start: started });
-    this.version.update((version) => version + 1);
   }
 
   /** Finishes indexing immediately and keeps the index current until the returned function is called. */
@@ -207,8 +184,7 @@ export class BoardSearch implements SearchLayer {
   }
 
   search(query: string): Hit[] {
-    this.version.get();
-    return this.#index.search(query);
+    return this.#layer.search(query);
   }
 
   places() {
@@ -235,7 +211,7 @@ export class BoardSearch implements SearchLayer {
     );
     const regions = matched.length > 0 ? matched.map((word) => word.region) : [doc.region];
     // WARNING: tldraw can round asset dimensions. Use the decoded size to project OCR coordinates.
-    const read = this.#texts.readings(fileHash(asset.props.src) ?? "")[0]?.image;
+    const read = this.#layer.readings(fileHash(asset.props.src) ?? "")[0]?.image;
     const size =
       read === undefined
         ? { h: asset.props.h, w: asset.props.w }

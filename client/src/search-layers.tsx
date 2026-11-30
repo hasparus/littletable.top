@@ -3,7 +3,7 @@ import type { Atom } from "@tldraw/state";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 
 import type { PassKeeper } from "./bootstrap";
-import type { Jump, SearchLayer } from "./search-layer";
+import type { Jump, OpenLayer, SearchLayer } from "./search-layer";
 import type { StoredText } from "./stored-text";
 
 import { SecretList } from "./search-secret";
@@ -16,7 +16,7 @@ export type SearchLayers = {
   jump: Atom<Jump | null>;
   layers: SearchLayer[];
   /** Takes a canvas's live index while its editor is up, and null when it goes. */
-  put: (secret: boolean, layer: SearchLayer | null) => void;
+  put: (secret: boolean, layer: OpenLayer | null) => void;
   /** Shows a result or place, bringing its layer to the front and opening it first if needed. */
   reveal: (jump: Jump) => void;
 };
@@ -50,7 +50,7 @@ export function SearchLayersProvider({
   secret: { keeper: PassKeeper; texts: StoredText } | null;
   secretInFront: boolean;
 }) {
-  const [open, setOpen] = useState<{ secret: SearchLayer | null; shared: SearchLayer | null }>({
+  const [open, setOpen] = useState<{ secret: OpenLayer | null; shared: OpenLayer | null }>({
     secret: null,
     shared: null,
   });

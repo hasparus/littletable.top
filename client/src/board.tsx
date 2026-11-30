@@ -6,6 +6,7 @@ import type { Language } from "../settings";
 import type { PublicLanding } from "./public-landing";
 import type { Jump } from "./search-layer";
 
+import { KEY_OF } from "../../src/text-result";
 import { BoardLoading } from "./board-loading";
 import { BoardNameProvider } from "./board-name";
 import { BoardShare } from "./board-share";
@@ -28,6 +29,7 @@ import { Notice } from "./notice";
 import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 import { StoredText } from "./stored-text";
+import { textEngines } from "./text-support";
 
 type Stage =
   | { ending: Ending; exit: Exit; kind: "ended" }
@@ -102,12 +104,13 @@ function ReadyBoard({
     setLayer("unavailable");
   }, []);
   const hasSecret = layer !== "unavailable" && keeper.bootstrap.secretPass !== undefined;
-  const texts = useMemo(() => new StoredText(keeper), [keeper]);
+  const engines = useMemo(() => textEngines().map((name) => KEY_OF[name]), []);
+  const texts = useMemo(() => new StoredText(keeper, engines), [engines, keeper]);
   const secret = useMemo(() => {
     if (!hasSecret) return null;
     const secretKeeper = keeper.forSecret(closeSecret);
-    return { keeper: secretKeeper, texts: new StoredText(secretKeeper) };
-  }, [closeSecret, hasSecret, keeper]);
+    return { keeper: secretKeeper, texts: new StoredText(secretKeeper, engines) };
+  }, [closeSecret, engines, hasSecret, keeper]);
   const jump = useMemo(() => atom<Jump | null>("what search chose", null), []);
   // WARNING: "unavailable" is final. Leaving it would ask again for a secret pass that is gone.
   const move = useCallback(

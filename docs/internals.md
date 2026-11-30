@@ -16,9 +16,9 @@ separate rooms. While the secret layer is not open, opening search fetches
 from its records alone with each shape's text, place name and page, and the
 hash of each image, whose stored readings the browser then fetches. The room
 and the browser's live index read a shape's text by one rule
-(`findableOf` in `src/search-list.ts`), so a layer gives the same results
-open or not. Nothing
-connects and no editor mounts until the owner chooses a secret result or
+(`findableOf` in `src/search-list.ts`) and fill the same kind of index
+(`client/src/layer-index.ts`), so a layer gives the same results open or
+not. Nothing connects and no editor mounts until the owner chooses a secret result or
 place; that opens the layer as the toggle does and goes there. The list is
 as fresh as the moment search opened. Once the layer is open, search reads
 its live index instead. A result or place on the secret layer says so, and
