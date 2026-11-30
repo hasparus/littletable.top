@@ -8,6 +8,7 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 
 import { type SummonView, summonMessage } from "../../src/summon";
+import { textNotice } from "../../src/text-result";
 
 export type Refusal = "full" | "gone" | "link-reset";
 
@@ -59,7 +60,7 @@ export function useBoardStore({
         receive(message);
         receiveChat(message);
         if (summonMessage.isValid(message)) receiveSummon(message);
-        files.onTextNotice?.(message);
+        if (textNotice.isValid(message)) files.onTextNotice?.(message);
       },
       uri: async () => keeper.socketUri(),
       users,

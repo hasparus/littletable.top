@@ -10,7 +10,9 @@ import {
   type TLShapeId,
 } from "tldraw";
 
-import type { TextResult } from "../../src/text-result";
+import type { EngineKey, TextResult } from "../../src/text-result";
+import type { BoardFiles } from "./assets";
+import type { PassKeeper } from "./bootstrap";
 import type { Flash } from "./highlight";
 import type { SearchLayer } from "./search-layers";
 
@@ -19,6 +21,7 @@ import { imageQuadToPage } from "./image-quad";
 import { placesOn } from "./places";
 import { BoardIndex, type Hit, type Point, type SearchDoc } from "./search-index";
 import { fold } from "./search-text";
+import { StoredText } from "./stored-text";
 import { linesToIndex } from "./text-filter";
 
 const SETTLE_MS = 250;
@@ -41,6 +44,18 @@ const assetOf = (shape: TLShape): TLAssetId | null => {
 export function imageHash(editor: Editor, asset: TLAssetId): string | null {
   const record = editor.getAsset(asset);
   return record?.type === "image" ? fileHash(record.props.src) : null;
+}
+
+function boardImages(editor: Editor) {
+  const hashes = new Set<string>();
+  for (const record of editor.store.allRecords()) {
+    if (record.typeName !== "shape" || record.type !== "image") continue;
+    const asset = record.props.assetId === null ? undefined : editor.getAsset(record.props.assetId);
+    if (asset?.type !== "image" || asset.props.mimeType === "image/svg+xml") continue;
+    const hash = fileHash(asset.props.src);
+    if (hash !== null) hashes.add(hash);
+  }
+  return hashes;
 }
 
 /** Turns the readings of one image into a search document per line, for one shape showing it. */
@@ -89,13 +104,15 @@ export class BoardSearch implements SearchLayer {
   /** Advances whenever the index catches up, so an open result list can refresh. */
   readonly version = atom("board search version", 0);
   readonly open = this;
-  /** Counts images being read, waiting to be, or read with the text still on its way here. */
-  readonly pending = atom("images search cannot find yet", 0);
+  /** The text already read from the board's images, which the index takes in as it loads. */
+  readonly texts: StoredText;
+  readonly pending;
   readonly state = atom<"failed" | "loading" | "ready">("board search state", "ready");
   readonly editor: Editor;
   /** What a result chosen on this layer flashes. */
   readonly highlight: Atom<Flash | null>;
   readonly secret: boolean;
+  readonly #files: BoardFiles;
   readonly #index = new BoardIndex();
   readonly #changed = new Set<TLShapeId>();
   readonly #moved = new Set<TLShapeId>();
@@ -110,11 +127,31 @@ export class BoardSearch implements SearchLayer {
 
   constructor(
     editor: Editor,
-    { highlight, secret }: { highlight: Atom<Flash | null>; secret: boolean },
+    {
+      engines,
+      files,
+      highlight,
+      keeper,
+    }: {
+      engines: readonly EngineKey[];
+      files: BoardFiles;
+      highlight: Atom<Flash | null>;
+      keeper: PassKeeper;
+    },
   ) {
+    this.#files = files;
     this.editor = editor;
     this.highlight = highlight;
-    this.secret = secret;
+    this.secret = keeper.secret;
+    this.texts = new StoredText({
+      engines,
+      found: (hash, readings) => this.#keepReadings(hash, readings),
+      request: (path) => keeper.request(`/files${path}`),
+    });
+    this.pending = this.texts.pending;
+    files.onTextNotice = (notice) => this.texts.note(notice);
+    this.texts.watch(boardImages(editor));
+    this.texts.start();
     this.#stop = editor.store.listen(({ changes }) => this.#note(changes), { scope: "document" });
     for (const page of editor.getPages()) {
       for (const id of editor.getPageShapeIds(page)) this.#changed.add(id);
@@ -124,6 +161,8 @@ export class BoardSearch implements SearchLayer {
 
   dispose(): void {
     this.#stop();
+    this.#files.onTextNotice = null;
+    this.texts.stop();
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#cancelIdle?.();
   }
@@ -160,6 +199,7 @@ export class BoardSearch implements SearchLayer {
     if (this.#timer !== null) return;
     this.#timer = setTimeout(() => {
       this.#timer = null;
+      this.texts.watch(boardImages(this.editor));
       if (this.#watching > 0) this.#catchUp();
       else if (this.#cancelIdle === null) this.#warm();
     }, SETTLE_MS);
@@ -183,8 +223,8 @@ export class BoardSearch implements SearchLayer {
     if (readings !== undefined) index.setImageText(shape.id, readDocs(shape.id, page, readings));
   }
 
-  /** Replaces readings for every shape using these bytes, including shapes added later. */
-  setImageReadings(hash: string, readings: readonly TextResult[]): void {
+  // WARNING: Readings can arrive before their image is indexed, so keep them for shapes added later.
+  #keepReadings(hash: string, readings: readonly TextResult[]): void {
     this.#readings.set(hash, [...readings]);
     for (const [asset, shapes] of this.#shapesOfAsset) {
       if (imageHash(this.editor, asset) !== hash) continue;

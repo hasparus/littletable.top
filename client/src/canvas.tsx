@@ -12,6 +12,7 @@ import type { Copy } from "./copy";
 import type { PublicLanding } from "./public-landing";
 
 import { secretLayerOf } from "../../src/secret-layer";
+import { KEY_OF } from "../../src/text-result";
 import { BoardFiles } from "./assets";
 import { BoardEditors } from "./board-editors";
 import { BoardStatus } from "./board-files";
@@ -122,8 +123,7 @@ export function BoardCanvas({
     receiveSummon,
     rolls,
   });
-  const synced = store.status === "synced-remote";
-  const usable = active && synced;
+  const usable = active && store.status === "synced-remote";
   const online = usable && store.connectionStatus === "online";
   useEffect(() => (usable ? warmUpDice() : undefined), [usable]);
   // WARNING: Fetch the files cookie before any panel needs to display authenticated images.
@@ -173,25 +173,22 @@ export function BoardCanvas({
   const { layers, put } = useSearchLayers();
   useEffect(() => {
     if (editor === null) return;
-    const made = new BoardSearch(editor, { highlight, secret: keeper.secret });
+    const engines = textEngines().map((name) => KEY_OF[name]);
+    const made = new BoardSearch(editor, { engines, files, highlight, keeper });
     put(keeper.secret, made);
     return () => {
       put(keeper.secret, null);
       made.dispose();
     };
-  }, [editor, highlight, keeper.secret, put]);
+  }, [editor, files, highlight, keeper, put]);
   const own = layers.find((layer) => layer.secret === keeper.secret)?.open ?? null;
   const search = own?.editor === editor ? own : null;
-  const [imageText, setImageText] = useState<ImageText | null>(null);
   useEffect(() => {
-    if (editor === null || search === null || !synced) return;
-    const made = new ImageText({ editor, engines: textEngines(), files, keeper, search });
-    made.start();
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish the OCR resource only after it starts listening to the active editor.
-    setImageText(made);
-    return () => made.dispose();
-  }, [editor, files, keeper, search, synced]);
-  useEffect(() => imageText?.setReading(active), [active, imageText]);
+    if (search === null || !usable) return;
+    const reader = new ImageText({ files, keeper, texts: search.texts });
+    reader.start();
+    return () => reader.dispose();
+  }, [files, keeper, search, usable]);
   const ui = useMemo<BoardUi>(
     () => ({
       board,
