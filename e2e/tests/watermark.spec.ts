@@ -55,7 +55,7 @@ async function expectPhoneToolbar(page: Page, inlineStyles: boolean) {
   }
   expect(toolBounds.x + toolBounds.width).toBeLessThan(actionBounds.x);
 
-  const styles = (await page.getByTestId("mobile-styles.button").boundingBox())!;
+  const styles = (await page.getByRole("button", { exact: true, name: "Styles" }).boundingBox())!;
   if (inlineStyles) {
     const search = (await page.getByRole("button", { exact: true, name: "Search" }).boundingBox())!;
     expect(styles.y + styles.height / 2).toBeCloseTo(search.y + search.height / 2, 0);

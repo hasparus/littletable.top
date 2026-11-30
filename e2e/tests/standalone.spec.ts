@@ -283,18 +283,26 @@ test("the board menu and right-hand controls share guides on public and private 
   await landing.context().close();
 });
 
-test("a desktop shows and hides the styles from one button, as a phone does", async ({ page }) => {
+test("a desktop folds and unfolds the styles from one button, and they stay open while drawing", async ({
+  page,
+}) => {
   await page.setViewportSize({ height: 900, width: 1200 });
   await page.goto(`${STANDALONE}/`);
   const styles = page.getByRole("button", { exact: true, name: "Styles" });
   const red = page.getByRole("radio", { name: /Red/u });
   await expect(styles).toBeVisible();
+  await expect(styles).toHaveAttribute("aria-expanded", "false");
   await expect(red).toBeHidden();
 
   await styles.click();
   await red.click();
   await expect(red).toBeChecked();
   await reviewShot(page, "styles-desktop-open");
+  await page.mouse.click(700, 620);
+  await page.keyboard.press("Escape");
+  await expect(red).toBeVisible();
+  await expect(styles).toHaveAttribute("aria-expanded", "true");
+
   await styles.click();
   await expect(red).toBeHidden();
 });
