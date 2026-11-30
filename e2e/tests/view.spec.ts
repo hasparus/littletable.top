@@ -11,7 +11,12 @@ async function placeOf(note: Locator) {
   return { x: Math.round(x), y: Math.round(y) };
 }
 
-test("a board reopens where this browser last looked, and a new visitor starts at the default view", async ({
+async function zoomIn(page: Page) {
+  await zoomButton(page).click();
+  await page.getByRole("menuitem", { name: "Zoom in" }).click();
+}
+
+test("a board reopens where this browser last looked, for a member and a guest, and a new visitor starts at the default view", async ({
   browser,
   page,
 }) => {
@@ -27,8 +32,7 @@ test("a board reopens where this browser last looked, and a new visitor starts a
   await page.mouse.down({ button: "middle" });
   await page.mouse.move(850, 450, { steps: 5 });
   await page.mouse.up({ button: "middle" });
-  await zoomButton(page).click();
-  await page.getByRole("menuitem", { name: "Zoom in" }).click();
+  await zoomIn(page);
   await expect(zoomButton(page)).toHaveText("200%");
   const moved = await placeOf(note);
   expect(moved).not.toEqual(before);
@@ -42,6 +46,10 @@ test("a board reopens where this browser last looked, and a new visitor starts a
     await guest.goto(page.url());
     await joinAs(guest, "Bea");
     await expect(zoomButton(guest)).toHaveText("100%");
+    await zoomIn(guest);
+    await expect(zoomButton(guest)).toHaveText("200%");
+    await guest.reload();
+    await expect(zoomButton(guest)).toHaveText("200%");
   } finally {
     await guest.close();
   }
