@@ -14,6 +14,7 @@ import {
 import { textEngines } from "./text-support";
 
 const RECOVERY_POLL_MS = 5000;
+const READING_POLL_MS = 40_000;
 const RETRY_MS = { first: 2000, most: 60_000 };
 
 const pair = (hash: string, engine: EngineKey) => `${hash} ${engine}`;
@@ -159,16 +160,7 @@ export class StoredText {
     const first = !this.#listed;
     const listed = await this.#list();
     if (this.#starts === 0) return;
-    if (this.#recoveryDelay !== undefined && this.#recoveryTimer === null) {
-      this.#recoveryTimer = setTimeout(
-        () => {
-          this.#recoveryTimer = null;
-          if (this.#recoveryDelay === undefined) return;
-          void this.refresh().then(() => this.#reader?.("listed"));
-        },
-        Math.max(RECOVERY_POLL_MS, this.#recoveryDelay),
-      );
-    }
+    this.#pollLater();
     this.#changed();
     if (first && this.#listed) this.#reader?.("listed");
     void this.#load().then((loaded) => {
@@ -185,6 +177,7 @@ export class StoredText {
       if (notice.state === "stored") this.#lists.stored.add(id);
     }
     void this.#load();
+    this.#pollLater();
     this.#changed();
     if (notice.state !== "stored") this.#reader?.(notice.state);
   }
@@ -201,6 +194,21 @@ export class StoredText {
 
   #changed() {
     this.#version.update((version) => version + 1);
+  }
+
+  // WARNING: A lease that runs out sends no notice. With no reader here to take the image over, only the list shows it ended.
+  #pollLater() {
+    if (this.#starts === 0 || this.#recoveryTimer !== null) return;
+    const unwatched = this.#reader === null && this.#lists.reading.size > 0;
+    if (this.#recoveryDelay === undefined && !unwatched) return;
+    const wait =
+      this.#recoveryDelay === undefined
+        ? READING_POLL_MS
+        : Math.max(RECOVERY_POLL_MS, this.#recoveryDelay);
+    this.#recoveryTimer = setTimeout(() => {
+      this.#recoveryTimer = null;
+      void this.refresh().then(() => this.#reader?.("listed"));
+    }, wait);
   }
 
   async #list() {

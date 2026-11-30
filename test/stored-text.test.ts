@@ -132,6 +132,22 @@ describe("the text stored for a layer's images", () => {
     stop();
   });
 
+  it("asks the room again while an image is being read and nothing here reads", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const reading = () =>
+      Response.json({ failed: [], reading: [{ engine: ENGINE, hash: SHA }], stored: [] });
+    const { request } = room({ "/files/text": [reading, listing([])] });
+    const texts = new StoredText({ request });
+    const stop = texts.start();
+    texts.watch(new Set([SHA]));
+    await vi.waitFor(() => expect(texts.listed).toBe(true));
+    expect(texts.pending.get()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(40_000);
+    await vi.waitFor(() => expect(texts.pending.get()).toBe(0));
+    stop();
+  });
+
   it("lists the room again when the list itself could not be fetched", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { request } = room({
