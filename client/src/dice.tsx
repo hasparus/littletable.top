@@ -12,11 +12,13 @@ import {
   BOARD_DIALOG_CLOSE,
   BOARD_DIALOG_HEADER,
   BOARD_DIALOG_TITLE,
+  BOARD_DRAWER,
   useDialogBackdrop,
 } from "./dialog";
 import { modifierLabel, notationLabel, notationMessage, poolLabel, rollLabel } from "./dice-labels";
 import { DieShape } from "./die-shape";
 import { Icon } from "./icons";
+import { usePhone } from "./phone";
 import { Sheet } from "./sheet";
 import { enterSurface } from "./surface-entry";
 import { useBoardUi } from "./ui";
@@ -72,6 +74,7 @@ function RollLog() {
   const { copy, locale, rolls } = useBoardUi();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const phone = usePhone();
   useDialogBackdrop(dialog);
 
   return (
@@ -96,7 +99,7 @@ function RollLog() {
       </div>
       <dialog
         aria-labelledby={heading}
-        className={`${BOARD_DIALOG} top-auto m-0 w-auto max-w-none overflow-y-auto overscroll-contain backdrop:bg-ink/20 sm:w-88`}
+        className={`${phone ? BOARD_DRAWER : `${BOARD_DIALOG} sm:w-88`} top-auto m-0 w-auto max-w-none overflow-y-auto overscroll-contain backdrop:bg-ink/20`}
         data-roll-log
         ref={dialog}
       >

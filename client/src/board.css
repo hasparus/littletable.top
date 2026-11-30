@@ -558,3 +558,10 @@
     cursor: nwse-resize;
   }
 }
+
+/* Vaul slides its drawer in even when motion should be reduced. */
+@media (prefers-reduced-motion: reduce) {
+  [data-board-layout] :is([data-vaul-drawer], [data-vaul-overlay]) {
+    animation: none;
+  }
+}

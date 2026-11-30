@@ -6,10 +6,10 @@ import type { ChatSize } from "./chat-resize";
 import { CHAT_HISTORY_LENGTH, type ChatMessage, MAX_CHAT_LENGTH } from "../../src/chat";
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { Avatar } from "./avatar";
+import { ChatWindow } from "./chat-window";
 import { colorFor } from "./colors";
 import { notationMessage } from "./dice-labels";
 import { Icon } from "./icons";
-import { Sheet } from "./sheet";
 import { PANEL_ID, useBoardUi } from "./ui";
 
 type Refusal = "failed" | "too-fast" | ExpressionError;
@@ -220,7 +220,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
           : notationMessage(copy, submission);
 
   return (
-    <Sheet chatResize={{ change: resize, size }} panel="chat" title={copy.chat}>
+    <ChatWindow layout={{ change: resize, size }} title={copy.chat}>
       <div
         aria-label={copy.chat}
         className={`min-h-0 overflow-y-auto overscroll-contain px-4 py-3 mask-[linear-gradient(to_top,transparent,black_8px)] [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus ${size.height === undefined ? "max-h-[min(52dvh,23rem)]" : "flex-1"}`}
@@ -349,6 +349,6 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
           </button>
         </div>
       </form>
-    </Sheet>
+    </ChatWindow>
   );
 }
