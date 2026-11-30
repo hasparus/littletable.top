@@ -24,6 +24,7 @@ import type {
   DocumentScope,
   DocumentSnapshot,
 } from "./room-contract";
+import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
@@ -64,7 +65,6 @@ import {
 import { openRoomAllowances } from "./room-allowance";
 import { RoomDocument } from "./room-document";
 import { closeRoomSessions } from "./room-sessions";
-import { type SearchList, searchListOf } from "./search-list";
 import { isSecretLayer } from "./secret-layer";
 import {
   readSocketAttachment,
@@ -744,7 +744,7 @@ export class BoardRoom extends DurableObject<Env> {
 
   /** Lists what the owner's search can find on this layer without opening it. */
   searchList(pass: Pass): "link-reset" | SearchList {
-    return this.admit(pass) ?? searchListOf(this.document.read("document").records);
+    return this.admit(pass) ?? this.document.searchList();
   }
 
   textListing(pass: Pass): "link-reset" | TextListing {

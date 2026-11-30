@@ -11,47 +11,21 @@ import {
 
 import type { TextResult } from "../../src/text-result";
 
-import { fileHash } from "../../src/search-list";
+import { fileHash, type Findable, findableOf } from "../../src/search-list";
 import { imageQuadToPage } from "./image-quad";
-import { placeName } from "./places";
 import { BoardIndex, type Hit, type Point, type SearchDoc } from "./search-index";
-import { fold, richTextWords } from "./search-text";
+import { fold } from "./search-text";
 import { linesToIndex } from "./text-filter";
 
 const SETTLE_MS = 250;
 
-function textsOf(editor: Editor, shape: TLShape): string[] {
-  const util = editor.getShapeUtil(shape);
-  const { richText } = shape.props as { richText?: unknown };
-  const own = richText === undefined ? util.getText(shape) : richTextWords(richText);
-  const texts: string[] = [];
-  for (const text of [util.getAriaDescriptor(shape), own]) {
-    if (text === undefined || text.trim().length === 0) continue;
-    if (texts.some((kept) => fold(kept) === fold(text))) continue;
-    texts.push(text);
-  }
-  return texts;
-}
-
-/** Builds the search documents of one drawing from its place name and its own text. */
-export function docsFor(
-  id: TLShapeId,
-  page: TLPageId,
-  { place, text }: { place?: string; text?: string },
-) {
+/** Builds the search documents for a drawing's place name and its own text. */
+export function docsFor({ id, page, place, text }: Findable) {
   const docs: SearchDoc[] = [];
   if (place !== undefined)
     docs.push({ id: `${id}#place`, kind: "place", page, shape: id, text: place });
   if (text !== undefined) docs.push({ id: `${id}#text`, kind: "native", page, shape: id, text });
   return docs;
-}
-
-function docsOf(editor: Editor, shape: TLShape, page: TLPageId): SearchDoc[] {
-  const texts = textsOf(editor, shape);
-  return docsFor(shape.id, page, {
-    place: placeName(shape) ?? undefined,
-    text: texts.length > 0 ? texts.join("\n") : undefined,
-  });
 }
 
 const assetOf = (shape: TLShape): TLAssetId | null => {
@@ -181,16 +155,16 @@ export class BoardSearch {
       index.removeShape(shape.id);
       return;
     }
-    index.setShape(shape.id, page, docsOf(this.#editor, shape, page));
+    const found = findableOf(shape, page, (id) => this.#editor.getAsset(id));
+    index.setShape(shape.id, page, docsFor(found));
     const asset = assetOf(shape);
     if (asset !== null) {
       const shapes = this.#shapesOfAsset.get(asset) ?? new Set();
       shapes.add(shape.id);
       this.#shapesOfAsset.set(asset, shapes);
-      const hash = shape.type === "image" ? imageHash(this.#editor, asset) : null;
-      const readings = hash === null ? undefined : this.#readings.get(hash);
-      if (readings !== undefined) index.setImageText(shape.id, readDocs(shape.id, page, readings));
     }
+    const readings = found.image === undefined ? undefined : this.#readings.get(found.image);
+    if (readings !== undefined) index.setImageText(shape.id, readDocs(shape.id, page, readings));
   }
 
   /** Replaces readings for every shape using these bytes, including shapes added later. */

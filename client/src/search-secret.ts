@@ -1,10 +1,10 @@
 import { atom, type TLPageId } from "tldraw";
 
-import type { SearchList } from "../../src/search-list";
 import type { TextListing, TextResult } from "../../src/text-result";
 import type { PassKeeper } from "./bootstrap";
 import type { Place } from "./places";
 
+import { type SearchList, searchList } from "../../src/search-list";
 import { docsFor, readDocs } from "./search-board";
 import { BoardIndex } from "./search-index";
 
@@ -55,7 +55,7 @@ export class SecretList {
     const index = new BoardIndex();
     index.load(
       list.entries.flatMap((entry) => [
-        ...docsFor(entry.id, entry.page, entry),
+        ...docsFor(entry),
         ...readDocs(entry.id, entry.page, [
           ...(this.#readings.get(entry.image ?? "")?.values() ?? []),
         ]),
@@ -71,7 +71,7 @@ export class SecretList {
     const run = ++this.#run;
     this.state.set("loading");
     try {
-      const list: SearchList = await this.#get("/search");
+      const list = searchList.validate(await this.#get("/search"));
       if (run !== this.#run) return;
       this.#show(list);
       await this.#readImages(list);
