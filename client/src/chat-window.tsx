@@ -2,14 +2,8 @@ import { type ReactNode, useId, useRef } from "react";
 
 import { ChatResize, type ChatSize, useChatMove } from "./chat-resize";
 import { BOARD_DIALOG, BOARD_DIALOG_TITLE } from "./dialog";
-import {
-  keyboardStyle,
-  pixels,
-  SheetHeader,
-  type SheetStyle,
-  useAboveKeyboard,
-  useFloatingSurface,
-} from "./sheet";
+import { keyboardStyle, pixels, type SheetStyle, useAboveKeyboard } from "./keyboard-area";
+import { SheetHeader, useFloatingSurface } from "./sheet";
 import { PANEL_ID, useBoardUi } from "./ui";
 
 /**
@@ -27,7 +21,7 @@ export function ChatWindow({
 }) {
   const { open } = useBoardUi();
   const heading = useId();
-  const sheet = useRef<HTMLElement>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
   const keyboardArea = useAboveKeyboard();
   const move = useChatMove(sheet, layout, keyboardArea);
   const { height, width, left, bottom } = layout.size;
@@ -48,13 +42,13 @@ export function ChatWindow({
         data-sheet-scrim
         onClick={() => open(null)}
       />
-      <section
+      <dialog
         aria-labelledby={heading}
-        className={`${BOARD_DIALOG} z-50 flex flex-col`}
+        className={`${BOARD_DIALOG} z-50 flex size-auto flex-col`}
         data-chat-size={height === undefined ? "natural" : "fixed"}
         id={PANEL_ID.chat}
+        open
         ref={sheet}
-        role="dialog"
         style={style}
         tabIndex={-1}
       >
@@ -65,7 +59,7 @@ export function ChatWindow({
           </h2>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      </section>
+      </dialog>
     </>
   );
 }
