@@ -14,14 +14,19 @@ Search reads both layers wherever the owner is, and the layers stay in
 separate rooms. While the secret layer is not open, opening search fetches
 `GET /rooms/<board>/secret/search` with the secret pass. The room answers
 from its records alone with each shape's text, place name and page, and the
-hash of each image, whose stored readings the browser then fetches. Nothing
+hash of each image, whose stored readings the browser then fetches. The room
+and the browser's live index read a shape's text by one rule
+(`findableOf` in `src/search-list.ts`), so a layer gives the same results
+open or not. Nothing
 connects and no editor mounts until the owner chooses a secret result or
 place; that opens the layer as the toggle does and goes there. The list is
 as fresh as the moment search opened. Once the layer is open, search reads
 its live index instead. A result or place on the secret layer says so, and
-choosing a shared one from the secret layer returns to the shared board. A
-hidden layer keeps the text already read from its images, but only the layer
-in front reads new images.
+choosing a shared one from the secret layer returns to the shared board. Every
+open layer, hidden or in front, keeps loading the text stored for its images
+(`client/src/stored-text.ts`); only the layer in front reads new images
+(`client/src/image-text.ts`). The search sheet's notice counts the images
+of all layers whose text is not searchable yet.
 
 The standalone bootstrap issues a separate signed `secretPass` only when
 the account owns the board. The pass is tied to the issuing account session.
