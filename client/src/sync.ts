@@ -8,7 +8,7 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
-import { type SummonView, summonMessage } from "../../src/summon";
+import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
 export type Refusal = "full" | "gone" | "link-reset";
@@ -40,7 +40,7 @@ export function useBoardStore({
   files: BoardFiles;
   keeper: PassKeeper;
   receiveChat: (message: unknown) => void;
-  receiveSummon: (view: SummonView) => void;
+  receiveSummon: (view: BoardView) => void;
   rolls: Rolls;
   texts: StoredText;
 }) {
