@@ -46,7 +46,7 @@ const docs = (readings: TextResult[]): SearchDoc[] =>
 
 function indexWith(...readings: TextResult[][]): BoardIndex {
   const index = new BoardIndex();
-  index.setShape(MAP, PAGE, []);
+  index.setText(MAP, PAGE, []);
   for (const read of readings) index.setImageText(MAP, docs(read));
   return index;
 }
@@ -84,7 +84,7 @@ describe("an image's text in the board's index", () => {
 
   it("goes with its image's shape", () => {
     const index = indexWith([tesseract]);
-    index.removeShape(MAP);
+    index.remove(MAP);
     expect(texts(index, "grod")).toEqual([]);
   });
 

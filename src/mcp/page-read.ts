@@ -2,9 +2,9 @@ import type { TLArrowBinding, TLArrowShape, TLPage, TLShape } from "@tldraw/tlsc
 
 import type { Doc } from "../ops/doc";
 
-import { closeness, excerpt, fold, oneLine } from "../../client/src/search-text";
 import { apply, arrowPath, localBounds, pageBounds, pageTransform } from "../ops/geometry";
 import { textOf } from "../ops/records";
+import { closeness, excerpt, fold, oneLine } from "../search-text";
 import { type McpPageRead, readMcpPage, toShapeMeasurements } from "./upstream/shared/mcpPageRead";
 import { type ThumbnailShapeMeasurement } from "./upstream/shared/types";
 

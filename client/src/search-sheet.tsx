@@ -3,6 +3,7 @@ import { type Editor, type TLShapeId, useValue } from "tldraw";
 
 import type { SearchLayer } from "./search-layers";
 
+import { oneLine } from "../../src/search-text";
 import { type Copy, fill } from "./copy";
 import { flash } from "./highlight";
 import { Icon, type IconName } from "./icons";
@@ -21,7 +22,6 @@ import {
 } from "./places";
 import { byRelevance, type Hit, MAX_HITS, type SearchKind } from "./search-index";
 import { useSearchLayers } from "./search-layers";
-import { oneLine } from "./search-text";
 import { Sheet } from "./sheet";
 import { useBoardUi } from "./ui";
 

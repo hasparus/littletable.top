@@ -6,8 +6,7 @@ import type { Place } from "./places";
 import type { SearchLayer } from "./search-layers";
 
 import { type SearchList, searchList } from "../../src/search-list";
-import { docsFor, readDocs } from "./search-board";
-import { BoardIndex } from "./search-index";
+import { BoardIndex, docsFor, readDocs } from "./search-index";
 import { StoredText } from "./stored-text";
 
 const EMPTY: SearchList = { entries: [], pages: [] };
@@ -49,14 +48,13 @@ export class SecretList implements SearchLayer {
 
   #show(list: SearchList) {
     const index = new BoardIndex();
-    index.load(
-      list.entries.map((entry) => ({
-        id: entry.id,
-        own: docsFor(entry),
-        page: entry.page,
-        read: readDocs(entry.id, entry.page, this.#readings.get(entry.image ?? "") ?? []),
-      })),
-    );
+    for (const entry of list.entries) {
+      index.setText(entry.id, entry.page, docsFor(entry));
+      index.setImageText(
+        entry.id,
+        readDocs(entry.id, entry.page, this.#readings.get(entry.image ?? "") ?? []),
+      );
+    }
     this.#index = index;
     this.#list = list;
     this.#version.update((version) => version + 1);

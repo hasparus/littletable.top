@@ -10,7 +10,7 @@ import {
 } from "@tldraw/tlschema";
 import { T } from "@tldraw/validate";
 
-import { fold, richTextWords } from "../client/src/search-text";
+import { fold, richTextWords } from "./search-text";
 
 type Drawn = Extract<TLRecord, { typeName: "shape" }>;
 

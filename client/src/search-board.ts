@@ -16,24 +16,14 @@ import type { PassKeeper } from "./bootstrap";
 import type { Flash } from "./highlight";
 import type { SearchLayer } from "./search-layers";
 
-import { fileHash, type Findable, findableOf } from "../../src/search-list";
+import { fileHash, findableOf } from "../../src/search-list";
+import { fold } from "../../src/search-text";
 import { imageQuadToPage } from "./image-quad";
 import { placesOn } from "./places";
-import { BoardIndex, type Hit, type Point, type SearchDoc } from "./search-index";
-import { fold } from "./search-text";
+import { BoardIndex, docsFor, type Hit, type Point, readDocs } from "./search-index";
 import { StoredText } from "./stored-text";
-import { linesToIndex } from "./text-filter";
 
 const SETTLE_MS = 250;
-
-/** Builds the search documents for a drawing's place name and its own text. */
-export function docsFor({ id, page, place, text }: Findable) {
-  const docs: SearchDoc[] = [];
-  if (place !== undefined)
-    docs.push({ id: `${id}#place`, kind: "place", page, shape: id, text: place });
-  if (text !== undefined) docs.push({ id: `${id}#text`, kind: "native", page, shape: id, text });
-  return docs;
-}
 
 const assetOf = (shape: TLShape): TLAssetId | null => {
   const { assetId } = shape.props as { assetId?: unknown };
@@ -56,23 +46,6 @@ function boardImages(editor: Editor) {
     if (hash !== null) hashes.add(hash);
   }
   return hashes;
-}
-
-/** Turns the readings of one image into a search document per line, for one shape showing it. */
-export function readDocs(
-  shape: TLShapeId,
-  page: TLPageId,
-  readings: readonly TextResult[],
-): SearchDoc[] {
-  return linesToIndex(readings).map((line, at) => ({
-    id: `${shape}#ocr:${at}`,
-    kind: "ocr",
-    page,
-    region: line.region,
-    shape,
-    text: line.text,
-    words: line.words,
-  }));
 }
 
 const tokens = (text: string) =>
@@ -208,11 +181,11 @@ export class BoardSearch implements SearchLayer {
   #put(index: BoardIndex, shape: TLShape): void {
     const page = this.editor.getAncestorPageId(shape);
     if (page === undefined) {
-      index.removeShape(shape.id);
+      index.remove(shape.id);
       return;
     }
     const found = findableOf(shape, page, (id) => this.editor.getAsset(id));
-    index.setShape(shape.id, page, docsFor(found));
+    index.setText(shape.id, page, docsFor(found));
     const asset = assetOf(shape);
     if (asset !== null) {
       const shapes = this.#shapesOfAsset.get(asset) ?? new Set();
@@ -262,7 +235,7 @@ export class BoardSearch implements SearchLayer {
     for (const id of this.#changed) {
       if (done >= MIN_SLICE && left() <= 1) break;
       const shape = this.editor.getShape(id);
-      if (shape === undefined) index.removeShape(id);
+      if (shape === undefined) index.remove(id);
       else this.#put(index, shape);
       this.#changed.delete(id);
       done++;
