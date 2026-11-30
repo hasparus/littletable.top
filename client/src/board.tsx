@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type Editor, useValue } from "tldraw";
 
 import type { Language } from "../settings";
 import type { PublicLanding } from "./public-landing";
-import type { BoardUi, SearchLayer } from "./ui";
 
 import { BoardLoading } from "./board-loading";
 import { BoardNameProvider } from "./board-name";
@@ -26,7 +24,7 @@ import { Icon } from "./icons";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { NameForm } from "./name-form";
 import { Notice } from "./notice";
-import { SecretList } from "./search-secret";
+import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 
 type Stage =
@@ -76,7 +74,7 @@ function ReadyBoard({
 }) {
   useBoardViewport();
   const [shared, setShared] = useState<Editor | null>(null);
-  const [secret, setSecret] = useState<PassKeeper>();
+  const [secretOpen, setSecretOpen] = useState(false);
   const [privateEditor, setPrivateEditor] = useState<Editor | null>(null);
   const [layer, setLayer] = useState<Layer>("shared");
   const [sharing, setSharing] = useState<HTMLDivElement | null>(null);
@@ -97,154 +95,109 @@ function ReadyBoard({
     },
     [layer, privateEditor, shared],
   );
-  const canEnterSecret = layer !== "unavailable" && keeper.bootstrap.secretPass !== undefined;
   const closeSecret = useCallback(() => {
-    setSecret(undefined);
+    setSecretOpen(false);
     setLayer("unavailable");
   }, []);
+  const hasSecret = layer !== "unavailable" && keeper.bootstrap.secretPass !== undefined;
+  const secretKeeper = useMemo(
+    () => (hasSecret ? keeper.forSecret(closeSecret) : null),
+    [closeSecret, hasSecret, keeper],
+  );
   useLayoutEffect(() => {
     if (layer === "overlay" && shared && privateEditor) return alignLayers(shared, privateEditor);
   }, [layer, privateEditor, shared]);
-  const [sharedSearch, setSharedSearch] = useState<SearchLayer | null>(null);
-  const [secretSearch, setSecretSearch] = useState<SearchLayer | null>(null);
-  const searchLayers = useMemo(
-    () => [sharedSearch, secretSearch].filter((found) => found !== null),
-    [secretSearch, sharedSearch],
-  );
-  const secretList = useMemo(
-    () => (canEnterSecret ? new SecretList(keeper.forSecret(closeSecret)) : null),
-    [canEnterSecret, closeSecret, keeper],
-  );
-  const awaited = useRef<((layer: SearchLayer) => void) | null>(null);
-  const receiveSecretSearch = useCallback((found: SearchLayer | null) => {
-    setSecretSearch(found);
-    const then = awaited.current;
-    if (found === null || then === null) return;
-    awaited.current = null;
-    setLayer("overlay");
-    then(found);
-  }, []);
-  const showLayer = useCallback<BoardUi["showLayer"]>(
-    (toSecret, then) => {
-      const target = toSecret ? secretSearch : sharedSearch;
-      if (target === null) {
-        if (!toSecret || !canEnterSecret) return;
-        awaited.current = then;
-        setSecret((current) => current ?? keeper.forSecret(closeSecret));
+  const front = useCallback(
+    (toSecret: boolean) => {
+      if (!shared) return;
+      if (!toSecret) {
+        if (privateEditor) carryTool(privateEditor, shared);
+        setLayer("shared");
+      } else if (privateEditor) {
+        setLayer(openOverlay(shared, privateEditor) ? "overlay" : "full");
+      } else {
+        setSecretOpen(true);
         setLayer("overlay");
-        return;
       }
-      if (toSecret !== editingSecret && shared && privateEditor) {
-        // WARNING: Commit the switch before the caller moves the camera, or the overlay alignment moves it back.
-        flushSync(() => {
-          if (toSecret) carryTool(shared, privateEditor);
-          else carryTool(privateEditor, shared);
-          setLayer(toSecret ? "overlay" : "shared");
-        });
-      }
-      then(target);
     },
-    [
-      canEnterSecret,
-      closeSecret,
-      editingSecret,
-      keeper,
-      privateEditor,
-      secretSearch,
-      shared,
-      sharedSearch,
-    ],
+    [privateEditor, shared],
   );
-
-  function enterOverlay(editor: Editor) {
-    if (shared) setLayer(openOverlay(shared, editor) ? "overlay" : "full");
-  }
 
   return (
-    <div data-board-layout>
-      <BoardCanvas
-        active={!editingSecret}
-        backdrop={layer === "overlay"}
-        chatSlot={chatSlot}
-        waiting={editingSecret && privateEditor === null}
-        copy={copy}
-        exit={exit}
-        keeper={keeper}
-        landing={landing}
-        language={language}
-        licenseKey={licenseKey}
-        onEditor={landing === undefined ? setShared : undefined}
-        onSearchLayer={setSharedSearch}
-        searchLayers={searchLayers}
-        secretList={secretSearch === null ? secretList : null}
-        showLayer={showLayer}
-      />
-      {secret !== undefined && (
+    <SearchLayersProvider
+      front={front}
+      keeper={keeper}
+      secretInFront={editingSecret}
+      secretKeeper={secretKeeper}
+    >
+      <div data-board-layout>
         <BoardCanvas
-          active={editingSecret}
-          overlay={layer === "overlay"}
+          active={!editingSecret}
+          backdrop={layer === "overlay"}
+          chatSlot={chatSlot}
+          waiting={editingSecret && privateEditor === null}
           copy={copy}
           exit={exit}
-          keeper={secret}
+          keeper={keeper}
+          landing={landing}
           language={language}
           licenseKey={licenseKey}
-          onEditor={(editor) => {
-            if (editor && layer === "overlay") enterOverlay(editor);
-            setPrivateEditor(editor);
-          }}
-          onSearchLayer={receiveSecretSearch}
-          searchLayers={searchLayers}
-          secretList={null}
-          showLayer={showLayer}
+          onEditor={landing === undefined ? setShared : undefined}
         />
-      )}
-      {landing === undefined && (
-        <div data-board-sharing ref={setSharing}>
-          {canEnterSecret && (
+        {secretOpen && secretKeeper !== null && (
+          <BoardCanvas
+            active={editingSecret}
+            overlay={layer === "overlay"}
+            copy={copy}
+            exit={exit}
+            keeper={secretKeeper}
+            language={language}
+            licenseKey={licenseKey}
+            onEditor={(editor) => {
+              if (editor && shared && layer === "overlay") {
+                setLayer(openOverlay(shared, editor) ? "overlay" : "full");
+              }
+              setPrivateEditor(editor);
+            }}
+          />
+        )}
+        {landing === undefined && (
+          <div data-board-sharing ref={setSharing}>
+            {secretKeeper !== null && (
+              <button
+                aria-busy={editingSecret && privateEditor === null}
+                aria-label={copy.secretLayer}
+                aria-pressed={editingSecret && privateEditor !== null}
+                data-secret-layer-toggle
+                disabled={shared === null}
+                onClick={() => front(!editingSecret)}
+                title={copy.secretLayer}
+                type="button"
+              >
+                <Icon name="Incognito" />
+              </button>
+            )}
+            <div className="contents" ref={setChatSlot} />
+            <BoardShare copy={copy} editor={visibleSharedEditor} keeper={keeper} />
+          </div>
+        )}
+        {layer === "full" && (
+          <div className="fixed top-16 left-1/2 z-60 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl bg-bg-secondary px-4 py-2 text-sm shadow-toast">
+            <p role="status">{copy.secretLayerFull}</p>
             <button
-              aria-busy={editingSecret && privateEditor === null}
-              aria-label={copy.secretLayer}
-              aria-pressed={editingSecret && privateEditor !== null}
-              data-secret-layer-toggle
-              disabled={shared === null}
+              className="underline"
               onClick={() => {
-                if (!shared) return;
-                if (editingSecret) {
-                  if (privateEditor) carryTool(privateEditor, shared);
-                  setLayer("shared");
-                } else if (privateEditor) {
-                  enterOverlay(privateEditor);
-                } else {
-                  if (!secret) setSecret(keeper.forSecret(closeSecret));
-                  setLayer("overlay");
-                }
+                if (shared && privateEditor) carryTool(shared, privateEditor);
+                setLayer("manage");
               }}
-              title={copy.secretLayer}
               type="button"
             >
-              <Icon name="Incognito" />
+              {copy.manageSecretPages}
             </button>
-          )}
-          <div className="contents" ref={setChatSlot} />
-          <BoardShare copy={copy} editor={visibleSharedEditor} keeper={keeper} />
-        </div>
-      )}
-      {layer === "full" && (
-        <div className="fixed top-16 left-1/2 z-60 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl bg-bg-secondary px-4 py-2 text-sm shadow-toast">
-          <p role="status">{copy.secretLayerFull}</p>
-          <button
-            className="underline"
-            onClick={() => {
-              if (shared && privateEditor) carryTool(shared, privateEditor);
-              setLayer("manage");
-            }}
-            type="button"
-          >
-            {copy.manageSecretPages}
-          </button>
-        </div>
-      )}
-    </div>
+          </div>
+        )}
+      </div>
+    </SearchLayersProvider>
   );
 }
 

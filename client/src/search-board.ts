@@ -1,4 +1,5 @@
 import {
+  type Atom,
   atom,
   type Editor,
   type RecordsDiff,
@@ -10,9 +11,12 @@ import {
 } from "tldraw";
 
 import type { TextResult } from "../../src/text-result";
+import type { Flash } from "./highlight";
+import type { SearchLayer } from "./search-layers";
 
 import { fileHash, type Findable, findableOf } from "../../src/search-list";
 import { imageQuadToPage } from "./image-quad";
+import { placesOn } from "./places";
 import { BoardIndex, type Hit, type Point, type SearchDoc } from "./search-index";
 import { fold } from "./search-text";
 import { linesToIndex } from "./text-filter";
@@ -81,10 +85,17 @@ function whenIdle(run: (left: () => number) => void): () => void {
 const MIN_SLICE = 25;
 
 /** Maintains a browser-local search index for every page of the board. */
-export class BoardSearch {
+export class BoardSearch implements SearchLayer {
   /** Advances whenever the index catches up, so an open result list can refresh. */
   readonly version = atom("board search version", 0);
-  readonly #editor: Editor;
+  readonly open = this;
+  /** Counts images being read, waiting to be, or read with the text still on its way here. */
+  readonly pending = atom("images search cannot find yet", 0);
+  readonly state = atom<"failed" | "loading" | "ready">("board search state", "ready");
+  readonly editor: Editor;
+  /** What a result chosen on this layer flashes. */
+  readonly highlight: Atom<Flash | null>;
+  readonly secret: boolean;
   readonly #index = new BoardIndex();
   readonly #changed = new Set<TLShapeId>();
   readonly #moved = new Set<TLShapeId>();
@@ -97,8 +108,13 @@ export class BoardSearch {
   #cancelIdle: (() => void) | null = null;
   readonly #stop: () => void;
 
-  constructor(editor: Editor) {
-    this.#editor = editor;
+  constructor(
+    editor: Editor,
+    { highlight, secret }: { highlight: Atom<Flash | null>; secret: boolean },
+  ) {
+    this.editor = editor;
+    this.highlight = highlight;
+    this.secret = secret;
     this.#stop = editor.store.listen(({ changes }) => this.#note(changes), { scope: "document" });
     for (const page of editor.getPages()) {
       for (const id of editor.getPageShapeIds(page)) this.#changed.add(id);
@@ -150,12 +166,12 @@ export class BoardSearch {
   }
 
   #put(index: BoardIndex, shape: TLShape): void {
-    const page = this.#editor.getAncestorPageId(shape);
+    const page = this.editor.getAncestorPageId(shape);
     if (page === undefined) {
       index.removeShape(shape.id);
       return;
     }
-    const found = findableOf(shape, page, (id) => this.#editor.getAsset(id));
+    const found = findableOf(shape, page, (id) => this.editor.getAsset(id));
     index.setShape(shape.id, page, docsFor(found));
     const asset = assetOf(shape);
     if (asset !== null) {
@@ -171,10 +187,10 @@ export class BoardSearch {
   setImageReadings(hash: string, readings: readonly TextResult[]): void {
     this.#readings.set(hash, [...readings]);
     for (const [asset, shapes] of this.#shapesOfAsset) {
-      if (imageHash(this.#editor, asset) !== hash) continue;
+      if (imageHash(this.editor, asset) !== hash) continue;
       for (const id of shapes) {
-        const shape = this.#editor.getShape(id);
-        const page = shape === undefined ? undefined : this.#editor.getAncestorPageId(shape);
+        const shape = this.editor.getShape(id);
+        const page = shape === undefined ? undefined : this.editor.getAncestorPageId(shape);
         if (page !== undefined) this.#index.setImageText(id, readDocs(id, page, readings));
       }
     }
@@ -182,7 +198,7 @@ export class BoardSearch {
   }
 
   #descendants(id: TLShapeId): TLShapeId[] {
-    return this.#editor
+    return this.editor
       .getSortedChildIdsForParent(id)
       .flatMap((child) => [child, ...this.#descendants(child)]);
   }
@@ -205,7 +221,7 @@ export class BoardSearch {
     let done = 0;
     for (const id of this.#changed) {
       if (done >= MIN_SLICE && left() <= 1) break;
-      const shape = this.#editor.getShape(id);
+      const shape = this.editor.getShape(id);
       if (shape === undefined) index.removeShape(id);
       else this.#put(index, shape);
       this.#changed.delete(id);
@@ -226,26 +242,35 @@ export class BoardSearch {
   }
 
   search(query: string): Hit[] {
+    this.version.get();
     return this.#index.search(query);
+  }
+
+  places() {
+    return placesOn(this.editor);
+  }
+
+  pageName(page: TLPageId) {
+    return this.editor.getPages().length > 1 ? (this.editor.getPage(page)?.name ?? null) : null;
   }
 
   /** Returns the current outline of the matched shape or OCR words, or null if the shape is gone. */
   regionOf(hit: Pick<Hit, "doc" | "terms">): Found | null {
     const { doc } = hit;
-    const shape = this.#editor.getShape(doc.shape);
+    const shape = this.editor.getShape(doc.shape);
     if (shape === undefined) return null;
-    const transform = this.#editor.getShapePageTransform(shape);
-    const outline = transform.applyToPoints(this.#editor.getShapeGeometry(shape).bounds.corners);
+    const transform = this.editor.getShapePageTransform(shape);
+    const outline = transform.applyToPoints(this.editor.getShapeGeometry(shape).bounds.corners);
     if (doc.region === undefined || shape.type !== "image")
       return { hidden: false, polygon: outline };
-    const asset = this.#editor.getAsset(shape.props.assetId ?? ("" as TLAssetId));
+    const asset = this.editor.getAsset(shape.props.assetId ?? ("" as TLAssetId));
     if (asset?.type !== "image") return { hidden: false, polygon: outline };
     const matched = (doc.words ?? []).filter((word) =>
       tokens(word.text).some((token) => hit.terms.includes(token)),
     );
     const regions = matched.length > 0 ? matched.map((word) => word.region) : [doc.region];
     // WARNING: tldraw can round asset dimensions. Use the decoded size to project OCR coordinates.
-    const read = this.#readings.get(imageHash(this.#editor, asset.id) ?? "")?.[0]?.image;
+    const read = this.#readings.get(imageHash(this.editor, asset.id) ?? "")?.[0]?.image;
     const size =
       read === undefined
         ? { h: asset.props.h, w: asset.props.w }

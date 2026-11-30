@@ -10,7 +10,6 @@ import type { Exit } from "./board";
 import type { PassKeeper } from "./bootstrap";
 import type { Copy } from "./copy";
 import type { PublicLanding } from "./public-landing";
-import type { SecretList } from "./search-secret";
 
 import { secretLayerOf } from "../../src/secret-layer";
 import { BoardFiles } from "./assets";
@@ -30,11 +29,12 @@ import { Notice } from "./notice";
 import { PeopleSheet } from "./people";
 import { useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
+import { useSearchLayers } from "./search-layers";
 import { SEARCH_FIELD_ID, SearchSheet } from "./search-sheet";
 import { useSummon } from "./summon";
 import { useBoardStore } from "./sync";
 import { textEngines } from "./text-support";
-import { type BoardUi, BoardUiContext, type Panel, type SearchLayer } from "./ui";
+import { type BoardUi, BoardUiContext, type Panel } from "./ui";
 
 const DiceStage = lazy(async () => {
   const { DiceStage: Stage } = await import("./dice-stage");
@@ -90,10 +90,6 @@ export function BoardCanvas({
   language,
   licenseKey,
   onEditor,
-  onSearchLayer,
-  searchLayers,
-  secretList,
-  showLayer,
 }: {
   active: boolean;
   backdrop?: boolean;
@@ -108,12 +104,6 @@ export function BoardCanvas({
   language: string;
   licenseKey: string;
   onEditor?: (editor: Editor | null) => void;
-  /** Hands up this canvas's own layer once its index is up, and null when it goes. */
-  onSearchLayer: (layer: SearchLayer | null) => void;
-  /** Every layer the search sheet reads, this canvas's own among them. */
-  searchLayers: SearchLayer[];
-  secretList: SecretList | null;
-  showLayer: BoardUi["showLayer"];
 }) {
   const { person } = keeper.bootstrap;
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
@@ -180,27 +170,18 @@ export function BoardCanvas({
   const [naming, setNaming] = useState<BoardUi["naming"]>(null);
   const [rollDraft, setRollDraft] = useState<BoardUi["rollDraft"]>({ expression: "", pool: [] });
   const highlight = useMemo(() => makeHighlight(), []);
-  const [indexed, setIndexed] = useState<{ editor: Editor; search: BoardSearch } | null>(null);
+  const { layers, put } = useSearchLayers();
   useEffect(() => {
     if (editor === null) return;
-    const made = new BoardSearch(editor);
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish the editor-bound index after its subscriptions are installed.
-    setIndexed({ editor, search: made });
-    return () => made.dispose();
-  }, [editor]);
-  const search = indexed?.editor === editor ? indexed.search : null;
-  const ownLayer = useMemo(
-    () =>
-      editor === null || search === null
-        ? null
-        : { editor, highlight, search, secret: keeper.secret },
-    [editor, highlight, keeper.secret, search],
-  );
-  useEffect(() => {
-    if (ownLayer === null) return;
-    onSearchLayer(ownLayer);
-    return () => onSearchLayer(null);
-  }, [onSearchLayer, ownLayer]);
+    const made = new BoardSearch(editor, { highlight, secret: keeper.secret });
+    put(keeper.secret, made);
+    return () => {
+      put(keeper.secret, null);
+      made.dispose();
+    };
+  }, [editor, highlight, keeper.secret, put]);
+  const own = layers.find((layer) => layer.secret === keeper.secret)?.open ?? null;
+  const search = own?.editor === editor ? own : null;
   const [imageText, setImageText] = useState<ImageText | null>(null);
   useEffect(() => {
     if (editor === null || search === null || !synced) return;
@@ -224,7 +205,6 @@ export function BoardCanvas({
       exit,
       files,
       highlight,
-      imageText,
       locale: language,
       naming,
       open: (next, options) => {
@@ -238,12 +218,8 @@ export function BoardCanvas({
       person,
       rollDraft,
       rolls,
-      searchLayers,
-      secretList,
       setNaming,
       setRollDraft,
-      sharedBoard: keeper.bootstrap.board,
-      showLayer,
       summon,
       typing,
     }),
@@ -256,17 +232,12 @@ export function BoardCanvas({
       exit,
       files,
       highlight,
-      imageText,
       language,
       naming,
       panel,
       person,
       rollDraft,
-      keeper.bootstrap.board,
       rolls,
-      searchLayers,
-      secretList,
-      showLayer,
       summon,
       typing,
     ],

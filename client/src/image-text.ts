@@ -1,4 +1,4 @@
-import { atom, type Editor, type TLAssetId } from "tldraw";
+import type { Editor, TLAssetId } from "tldraw";
 
 import type { BoardFiles } from "./assets";
 import type { PassKeeper } from "./bootstrap";
@@ -49,12 +49,6 @@ const isNotice = (message: unknown): message is Notice =>
 const INPUT = ["pointerdown", "keydown", "wheel"] as const;
 
 export class ImageText {
-  /**
-   * How many of the board's images search cannot fully find yet: being
-   * read, waiting to be, or read with the text still on its way here. The
-   * search sheet says so while there are any.
-   */
-  readonly pending = atom("images being read", 0);
   readonly #editor: Editor;
   readonly #files: BoardFiles;
   readonly #keeper: PassKeeper;
@@ -297,7 +291,7 @@ export class ImageText {
         );
       if (reading || loading || (unread && this.#missing(hash).length > 0)) pending++;
     }
-    this.pending.set(pending);
+    this.#search.pending.set(pending);
   }
 
   #candidates(): string[] {

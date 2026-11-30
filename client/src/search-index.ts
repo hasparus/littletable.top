@@ -46,6 +46,9 @@ function samePlace(a: readonly Point[], b: readonly Point[]): boolean {
 
 const typos = (term: string) => (term.length <= 3 ? false : term.length <= 5 ? 1 : 2);
 
+/** Orders hits from one index or several: the closest spelling first, then the better score. */
+export const byRelevance = (a: Hit, b: Hit) => b.closeness - a.closeness || b.score - a.score;
+
 const PLACE_BOOST = 3;
 export const MAX_HITS = 50;
 
@@ -120,21 +123,18 @@ export class BoardIndex {
     for (const [id, entry] of this.#shapes) if (entry.page === page) this.removeShape(id);
   }
 
-  /** Adds a whole layer's documents at once, each line read off an image after its image. */
-  load(docs: readonly SearchDoc[]) {
-    const grouped = new Map<SearchDoc["shape"], SearchDoc[]>();
-    for (const doc of docs) {
-      const owner = doc.shape;
-      grouped.set(owner, [...(grouped.get(owner) ?? []), doc]);
-    }
-    for (const [owner, all] of grouped) {
-      const read = all.filter((doc) => doc.kind === "ocr");
-      this.setShape(
-        owner,
-        all[0]!.page,
-        all.filter((doc) => doc.kind !== "ocr"),
-      );
-      this.setImageText(owner, read);
+  /** Adds a whole layer at once: each entry's own documents, then the lines read off its image. */
+  load(
+    entries: readonly {
+      id: SearchDoc["shape"];
+      own: SearchDoc[];
+      page: TLPageId;
+      read: SearchDoc[];
+    }[],
+  ) {
+    for (const { id, own, page, read } of entries) {
+      this.setShape(id, page, own);
+      this.setImageText(id, read);
     }
   }
 
@@ -167,7 +167,7 @@ export class BoardIndex {
         },
       ];
     });
-    hits.sort((a, b) => b.closeness - a.closeness || b.score - a.score);
+    hits.sort(byRelevance);
     const shown = new Set<TLShapeId>();
     const places: SearchDoc[] = [];
     return hits

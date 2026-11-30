@@ -3,6 +3,7 @@ import { atom, type TLPageId } from "tldraw";
 import type { TextListing, TextResult } from "../../src/text-result";
 import type { PassKeeper } from "./bootstrap";
 import type { Place } from "./places";
+import type { SearchLayer } from "./search-layers";
 
 import { type SearchList, searchList } from "../../src/search-list";
 import { docsFor, readDocs } from "./search-board";
@@ -14,9 +15,12 @@ const EMPTY: SearchList = { entries: [], pages: [] };
  * The secret layer as search reads it while that layer is not open: its
  * text and places, fetched when asked, with no socket and no editor.
  */
-export class SecretList {
+export class SecretList implements SearchLayer {
   /** Advances whenever the results or places may have changed. */
   readonly version = atom("secret search version", 0);
+  readonly open = null;
+  readonly pending = atom("secret images search cannot find yet", 0);
+  readonly secret = true;
   readonly state = atom<"failed" | "loading" | "ready">("secret search state", "loading");
   readonly #keeper: PassKeeper;
   readonly #readings = new Map<string, Map<string, TextResult>>();
@@ -54,12 +58,14 @@ export class SecretList {
   #show(list: SearchList) {
     const index = new BoardIndex();
     index.load(
-      list.entries.flatMap((entry) => [
-        ...docsFor(entry),
-        ...readDocs(entry.id, entry.page, [
+      list.entries.map((entry) => ({
+        id: entry.id,
+        own: docsFor(entry),
+        page: entry.page,
+        read: readDocs(entry.id, entry.page, [
           ...(this.#readings.get(entry.image ?? "")?.values() ?? []),
         ]),
-      ]),
+      })),
     );
     this.#index = index;
     this.#list = list;
@@ -82,6 +88,14 @@ export class SecretList {
       console.warn("board: could not search the secret layer", error);
       if (run === this.#run) this.state.set("failed");
     }
+  }
+
+  /** Fetches the list afresh, as it is only as current as its last fetch; stopping drops a fetch still under way. */
+  watch() {
+    void this.refresh();
+    return () => {
+      this.#run++;
+    };
   }
 
   search(query: string) {
