@@ -214,7 +214,7 @@ const KEYBOARD_PX = 340;
 
 const below = (box: { height: number; y: number }) => box.y + box.height;
 
-test("phone search is a drawer that stands on the keyboard and gives the board controls back", async ({
+test("phone search stands on the keyboard, also when Safari pans the page, and gives the board controls back", async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -226,21 +226,37 @@ test("phone search is a drawer that stands on the keyboard and gives the board c
     await installKeyboard(context);
     const page = await context.newPage();
     await page.goto(STANDALONE);
+    const { height } = page.viewportSize()!;
     const toolbar = page.locator("[data-board-toolbar]");
     await expect(toolbar).toBeVisible();
     const original = await toolbar.boundingBox();
     const search = await openSheet(page, "Search");
-    await expect.poll(async () => below((await search.boundingBox())!)).toBe(740);
+    const drawer = async () => (await search.boundingBox())!;
+    await expect.poll(async () => below(await drawer())).toBe(height);
 
     await field(page).tap();
     await withKeyboard(page, KEYBOARD_PX);
-    await expect.poll(async () => below((await search.boundingBox())!)).toBe(740 - KEYBOARD_PX);
-    expect((await search.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+    await expect.poll(async () => below(await drawer())).toBe(height - KEYBOARD_PX);
+    const onKeyboard = await drawer();
+    expect(onKeyboard.y).toBeGreaterThanOrEqual(0);
     await expect(field(page)).toBeInViewport();
 
-    await search.getByRole("button", { name: "Close" }).tap();
+    const PAN_PX = 260;
+    await withKeyboard(page, KEYBOARD_PX, PAN_PX);
+    await expect.poll(async () => below(await drawer())).toBe(height - KEYBOARD_PX + PAN_PX);
+    const panned = await drawer();
+    expect(panned.y).toBeGreaterThanOrEqual(PAN_PX);
+
+    // WARNING: Simulate Safari scrolling the layout viewport while an input is focused.
+    await page.evaluate(() => {
+      document.body.style.minHeight = "calc(100vh + 300px)";
+      window.scrollTo(0, 90);
+    });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(90);
+    await search.getByRole("button", { name: "Close" }).dispatchEvent("click");
     await expect(search).toBeHidden();
     await withKeyboard(page, 0);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await expect.poll(() => toolbar.boundingBox()).toEqual(original);
   } finally {
     await context.close();

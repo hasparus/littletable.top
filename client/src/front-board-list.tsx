@@ -8,6 +8,7 @@ import { fill } from "./copy";
 import { BoardCollection, BoardRow, EmptyList, LIST } from "./front-list";
 import { FrontMenu, MENU_BUTTON } from "./front-menu";
 import { Icon } from "./icons";
+import { usePhone } from "./phone";
 
 export type Owned = {
   createdAt: number;
@@ -233,15 +234,6 @@ function OwnedRow({
   );
 }
 
-// WARNING: Keep this aligned with Tailwind's sm breakpoint so DOM order follows the visible layout.
-const phoneQuery = "(width < 640px)";
-const isPhone = () => matchMedia(phoneQuery).matches;
-function subscribeToPhone(listener: () => void) {
-  const phoneViewport = matchMedia(phoneQuery);
-  phoneViewport.addEventListener("change", listener);
-  return () => phoneViewport.removeEventListener("change", listener);
-}
-
 export function BoardList({
   copy,
   editing,
@@ -264,7 +256,7 @@ export function BoardList({
     browserDateFormats,
     serverDateFormats,
   )[locale];
-  const phone = useSyncExternalStore(subscribeToPhone, isPhone, () => false);
+  const phone = usePhone();
   const hasVisited = lists.visited.length > 0;
   const pendingDeletions = lists.pendingDeletions ?? [];
   const collapsible = phone && lists.owned.length > 2 && lists.visited.length > 2;
