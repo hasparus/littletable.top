@@ -99,7 +99,7 @@ function PanelButton({
       {badge !== undefined && badge > 1 && (
         <span
           aria-hidden="true"
-          className="absolute! top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-secondary px-1 text-[0.625rem] leading-none font-bold text-white tabular-nums dark:bg-foreground-secondary dark:text-background"
+          className="absolute! top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-foreground-muted px-1 text-[0.625rem] leading-none font-bold text-white tabular-nums dark:bg-foreground-secondary dark:text-background"
         >
           {badge}
         </span>
