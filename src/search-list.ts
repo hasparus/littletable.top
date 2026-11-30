@@ -59,7 +59,20 @@ function described(drawn: Drawn, asset: TLAsset | undefined) {
   if (drawn.type === "image" || drawn.type === "video") return drawn.props.altText;
   if (drawn.type !== "bookmark" || asset?.type !== "bookmark") return "";
   const { description, title } = asset.props;
-  return description === "" ? title : `${title}, ${description}`;
+  return title === "" || description === "" ? title : `${title}, ${description}`;
+}
+
+/** Returns the asset a drawing shows, if it shows one. */
+export const linkedAsset = (drawn: Drawn) =>
+  "assetId" in drawn.props ? drawn.props.assetId : null;
+
+/**
+ * Returns the SHA-256 of the image a drawing shows when its text can be
+ * read, or null. A vector image is not read.
+ */
+export function readableImage(drawn: Drawn, asset: TLAsset | undefined) {
+  if (drawn.type !== "image" || asset?.type !== "image") return null;
+  return asset.props.mimeType === "image/svg+xml" ? null : fileHash(asset.props.src);
 }
 
 /**
@@ -72,7 +85,7 @@ export function findableOf(
   page: TLPageId,
   assetOf: (id: TLAssetId) => TLAsset | undefined,
 ) {
-  const linked = "assetId" in drawn.props ? drawn.props.assetId : null;
+  const linked = linkedAsset(drawn);
   const asset = linked === null ? undefined : assetOf(linked);
   const texts: string[] = [];
   for (const text of [described(drawn, asset), written(drawn)]) {
@@ -83,8 +96,7 @@ export function findableOf(
   if (texts.length > 0) found.text = texts.join("\n");
   const place = placeNameOf(drawn.meta);
   if (place !== null) found.place = place;
-  const image =
-    drawn.type === "image" && asset?.type === "image" ? fileHash(asset.props.src) : null;
+  const image = readableImage(drawn, asset);
   if (image !== null) found.image = image;
   return found;
 }

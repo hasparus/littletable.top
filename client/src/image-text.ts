@@ -73,10 +73,12 @@ export class ImageText {
       this.#own.add(hash);
       this.#schedule(0);
     };
-    this.#texts.onNews = (news) => {
-      if (news !== "reading") this.#schedule(0);
-      else if (this.#reading === null) this.#wait();
-    };
+    this.#stops.push(
+      this.#texts.attach((news) => {
+        if (news !== "reading") this.#schedule(0);
+        else if (this.#reading === null) this.#wait();
+      }),
+    );
     this.#schedule(0);
   }
 
@@ -85,7 +87,6 @@ export class ImageText {
     for (const stop of this.#stops) stop();
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#files.onUploaded = null;
-    this.#texts.onNews = null;
     this.#reader.stop();
   }
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type Editor, useValue } from "tldraw";
+import { atom, type Editor, useValue } from "tldraw";
 
 import type { Language } from "../settings";
 import type { PublicLanding } from "./public-landing";
+import type { Jump } from "./search-layer";
 
 import { BoardLoading } from "./board-loading";
 import { BoardNameProvider } from "./board-name";
@@ -26,6 +27,7 @@ import { NameForm } from "./name-form";
 import { Notice } from "./notice";
 import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
+import { StoredText } from "./stored-text";
 
 type Stage =
   | { ending: Ending; exit: Exit; kind: "ended" }
@@ -100,35 +102,50 @@ function ReadyBoard({
     setLayer("unavailable");
   }, []);
   const hasSecret = layer !== "unavailable" && keeper.bootstrap.secretPass !== undefined;
-  const secretKeeper = useMemo(
-    () => (hasSecret ? keeper.forSecret(closeSecret) : null),
-    [closeSecret, hasSecret, keeper],
+  const texts = useMemo(() => new StoredText(keeper), [keeper]);
+  const secret = useMemo(() => {
+    if (!hasSecret) return null;
+    const secretKeeper = keeper.forSecret(closeSecret);
+    return { keeper: secretKeeper, texts: new StoredText(secretKeeper) };
+  }, [closeSecret, hasSecret, keeper]);
+  const jump = useMemo(() => atom<Jump | null>("what search chose", null), []);
+  // WARNING: "unavailable" is final. Leaving it would ask again for a secret pass that is gone.
+  const move = useCallback(
+    (next: Layer) => setLayer((current) => (current === "unavailable" ? current : next)),
+    [],
+  );
+  const enterOverlay = useCallback(
+    (editor: Editor) => {
+      if (!shared) return false;
+      const entered = openOverlay(shared, editor);
+      move(entered ? "overlay" : "full");
+      return entered;
+    },
+    [move, shared],
   );
   useLayoutEffect(() => {
     if (layer === "overlay" && shared && privateEditor) return alignLayers(shared, privateEditor);
   }, [layer, privateEditor, shared]);
   const front = useCallback(
     (toSecret: boolean) => {
-      if (!shared) return;
-      if (!toSecret) {
-        if (privateEditor) carryTool(privateEditor, shared);
-        setLayer("shared");
-      } else if (privateEditor) {
-        setLayer(openOverlay(shared, privateEditor) ? "overlay" : "full");
-      } else {
-        setSecretOpen(true);
-        setLayer("overlay");
-      }
+      jump.set(null);
+      if (!shared) return false;
+      if (toSecret && privateEditor) return enterOverlay(privateEditor);
+      if (toSecret) setSecretOpen(true);
+      else if (privateEditor) carryTool(privateEditor, shared);
+      move(toSecret ? "overlay" : "shared");
+      return true;
     },
-    [privateEditor, shared],
+    [enterOverlay, jump, move, privateEditor, shared],
   );
 
   return (
     <SearchLayersProvider
       front={front}
+      jump={jump}
       keeper={keeper}
+      secret={secret}
       secretInFront={editingSecret}
-      secretKeeper={secretKeeper}
     >
       <div data-board-layout>
         <BoardCanvas
@@ -143,27 +160,27 @@ function ReadyBoard({
           language={language}
           licenseKey={licenseKey}
           onEditor={landing === undefined ? setShared : undefined}
+          texts={texts}
         />
-        {secretOpen && secretKeeper !== null && (
+        {secretOpen && secret !== null && (
           <BoardCanvas
             active={editingSecret}
             overlay={layer === "overlay"}
             copy={copy}
             exit={exit}
-            keeper={secretKeeper}
+            keeper={secret.keeper}
             language={language}
             licenseKey={licenseKey}
             onEditor={(editor) => {
-              if (editor && shared && layer === "overlay") {
-                setLayer(openOverlay(shared, editor) ? "overlay" : "full");
-              }
+              if (editor && layer === "overlay" && !enterOverlay(editor)) jump.set(null);
               setPrivateEditor(editor);
             }}
+            texts={secret.texts}
           />
         )}
         {landing === undefined && (
           <div data-board-sharing ref={setSharing}>
-            {secretKeeper !== null && (
+            {secret !== null && (
               <button
                 aria-busy={editingSecret && privateEditor === null}
                 aria-label={copy.secretLayer}
@@ -188,7 +205,7 @@ function ReadyBoard({
               className="underline"
               onClick={() => {
                 if (shared && privateEditor) carryTool(shared, privateEditor);
-                setLayer("manage");
+                move("manage");
               }}
               type="button"
             >

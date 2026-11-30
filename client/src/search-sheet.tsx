@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { type Editor, type TLShapeId, useValue } from "tldraw";
+import { type Atom, type Editor, react, type TLShapeId, useValue } from "tldraw";
 
-import type { SearchLayer } from "./search-layers";
+import type { BoardSearch } from "./search-board";
+import type { SearchLayer } from "./search-layer";
 
 import { oneLine } from "../../src/search-text";
 import { type Copy, fill } from "./copy";
-import { flash } from "./highlight";
+import { type Flash, flash } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { boundsOf } from "./image-quad";
 import {
@@ -119,14 +120,14 @@ function PlacesList({
   setMine: (id: TLShapeId | null) => void;
 }) {
   const { copy, open } = useBoardUi();
-  const { show } = useSearchLayers();
+  const { reveal } = useSearchLayers();
   return (
     <>
       <h3 className="my-1 px-3 text-sm font-medium text-foreground-secondary">{copy.places}</h3>
       <ul className="space-y-0.5">
         {list.map(({ layer, page, place }) => {
           const starred = place.id === mine;
-          const shown = layer.open;
+          const { editor } = layer;
           return (
             <li
               className="flex items-center rounded-lg hover:bg-bg-tertiary"
@@ -136,7 +137,7 @@ function PlacesList({
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus"
                 onClick={() => {
                   open(null);
-                  show(layer.secret, ({ editor }) => goTo(editor, place.id));
+                  reveal({ place: place.id, secret: layer.secret });
                 }}
                 type="button"
               >
@@ -159,11 +160,11 @@ function PlacesList({
               >
                 <Icon name={starred ? "Star" : "StarOutline"} />
               </button>
-              {shown !== null && (
+              {editor !== null && (
                 <button
                   aria-label={`${copy.removePlace}: ${place.name}`}
                   className={ROW_BUTTON}
-                  onClick={() => removePlace(shown.editor, place.id)}
+                  onClick={() => removePlace(editor, place.id)}
                   type="button"
                 >
                   <Icon name="Trash" />
@@ -238,9 +239,47 @@ function Results({
 
 const finePointer = () => globalThis.matchMedia("(pointer: fine)").matches;
 
+/** Shows on this canvas what search chose on its layer, once the canvas is in front. */
+export function useSearchJumps({
+  active,
+  copy,
+  highlight,
+  search,
+}: {
+  active: boolean;
+  copy: Copy;
+  highlight: Atom<Flash | null>;
+  search: BoardSearch | null;
+}) {
+  const { jump } = useSearchLayers();
+  useEffect(() => {
+    if (search === null || !active) return;
+    return react("show what search chose", () => {
+      const next = jump.get();
+      if (next === null || next.secret !== search.secret) return;
+      jump.set(null);
+      if ("place" in next) {
+        goTo(search.editor, next.place);
+        return;
+      }
+      const region = search.regionOf(next.hit);
+      if (region === null) return;
+      const { doc, excerpt } = next.hit;
+      const page = search.editor.getAncestorPageId(doc.shape) ?? doc.page;
+      goToBounds(search.editor, page, boundsOf(region.polygon));
+      flash(highlight, {
+        label: excerpt.map((part) => part.text).join(""),
+        note: region.hidden ? copy.searchHiddenByCrop : null,
+        page,
+        polygon: region.polygon,
+      });
+    });
+  }, [active, copy, highlight, jump, search]);
+}
+
 export function SearchSheet() {
   const { copy, editor, locale, naming, open, setNaming, typing } = useBoardUi();
-  const { board, layers, show } = useSearchLayers();
+  const { board, layers, reveal } = useSearchLayers();
   const [mine, setMine] = useMyPlace(board);
   useEffect(() => {
     const stops = layers.map((layer) => layer.watch());
@@ -256,9 +295,9 @@ export function SearchSheet() {
   const listing = useValue(
     "search layers state",
     () => {
-      const states = layers.map((layer) => layer.state.get());
+      const states = layers.map((layer) => layer.state?.get());
       return (
-        states.find((state) => state === "failed") ?? states.find((state) => state !== "ready")
+        states.find((state) => state === "failed") ?? states.find((state) => state === "loading")
       );
     },
     [layers],
@@ -302,22 +341,9 @@ export function SearchSheet() {
   const current = hits === null ? -1 : Math.min(active, hits.length - 1);
 
   const choose = ({ hit, layer }: Found) => {
-    if (layer.open?.regionOf(hit) === null) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     open(null);
-    show(layer.secret, (shown) => {
-      const region = shown.regionOf(hit);
-      if (region === null) return;
-      const { hidden, polygon } = region;
-      const page = shown.editor.getAncestorPageId(hit.doc.shape) ?? hit.doc.page;
-      goToBounds(shown.editor, page, boundsOf(polygon));
-      flash(shown.highlight, {
-        label: hit.excerpt.map((part) => part.text).join(""),
-        note: hidden ? copy.searchHiddenByCrop : null,
-        page,
-        polygon,
-      });
-    });
+    reveal({ hit, secret: layer.secret });
   };
 
   const field = (

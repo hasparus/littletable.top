@@ -6,6 +6,7 @@ import { atom, createUserId, type TLUserStore, UserRecordType } from "tldraw";
 import type { BoardFiles } from "./assets";
 import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
+import type { StoredText } from "./stored-text";
 
 import { type SummonView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
@@ -32,6 +33,7 @@ export function useBoardStore({
   receiveChat,
   receiveSummon,
   rolls,
+  texts,
 }: {
   active: boolean;
   color: string;
@@ -40,6 +42,7 @@ export function useBoardStore({
   receiveChat: (message: unknown) => void;
   receiveSummon: (view: SummonView) => void;
   rolls: Rolls;
+  texts: StoredText;
 }) {
   const { person } = keeper.bootstrap;
   const [attempt, setAttempt] = useState(0);
@@ -60,12 +63,12 @@ export function useBoardStore({
         receive(message);
         receiveChat(message);
         if (summonMessage.isValid(message)) receiveSummon(message);
-        if (textNotice.isValid(message)) files.onTextNotice?.(message);
+        if (textNotice.isValid(message)) texts.note(message);
       },
       uri: async () => keeper.socketUri(),
       users,
     };
-  }, [attempt, color, files, keeper, person, receive, receiveChat, receiveSummon]);
+  }, [attempt, color, files, keeper, person, receive, receiveChat, receiveSummon, texts]);
   const store = useSync({
     ...syncOptions,
     getUserPresence: active ? getDefaultUserPresence : () => null,

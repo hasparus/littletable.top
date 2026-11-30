@@ -10,7 +10,6 @@ import {
   type TLShapeId,
 } from "tldraw";
 
-import type { TextNotice } from "../../src/text-result";
 import type { PassKeeper } from "./bootstrap";
 import type { ImportProgress } from "./tldr";
 
@@ -110,8 +109,6 @@ export class BoardFiles {
   onRefused: ((reason: UploadRefusal) => void) | null = null;
   /** Schedules OCR for an image uploaded by this client. */
   onUploaded: ((hash: string) => void) | null = null;
-  /** Receives the room’s OCR notifications. */
-  onTextNotice: ((notice: TextNotice) => void) | null = null;
   private cookiePass: string | null = null;
   private pendingAccess: Promise<void> | null = null;
   private readonly loaded = new Map<number, number>();

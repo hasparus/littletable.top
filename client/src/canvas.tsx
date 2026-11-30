@@ -10,9 +10,9 @@ import type { Exit } from "./board";
 import type { PassKeeper } from "./bootstrap";
 import type { Copy } from "./copy";
 import type { PublicLanding } from "./public-landing";
+import type { StoredText } from "./stored-text";
 
 import { secretLayerOf } from "../../src/secret-layer";
-import { KEY_OF } from "../../src/text-result";
 import { BoardFiles } from "./assets";
 import { BoardEditors } from "./board-editors";
 import { BoardStatus } from "./board-files";
@@ -31,10 +31,9 @@ import { PeopleSheet } from "./people";
 import { useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
 import { useSearchLayers } from "./search-layers";
-import { SEARCH_FIELD_ID, SearchSheet } from "./search-sheet";
+import { SEARCH_FIELD_ID, SearchSheet, useSearchJumps } from "./search-sheet";
 import { useSummon } from "./summon";
 import { useBoardStore } from "./sync";
-import { textEngines } from "./text-support";
 import { type BoardUi, BoardUiContext, type Panel } from "./ui";
 
 const DiceStage = lazy(async () => {
@@ -91,6 +90,7 @@ export function BoardCanvas({
   language,
   licenseKey,
   onEditor,
+  texts,
 }: {
   active: boolean;
   backdrop?: boolean;
@@ -105,6 +105,8 @@ export function BoardCanvas({
   language: string;
   licenseKey: string;
   onEditor?: (editor: Editor | null) => void;
+  /** The text stored for this layer's images, which outlives the canvas. */
+  texts: StoredText;
 }) {
   const { person } = keeper.bootstrap;
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
@@ -122,6 +124,7 @@ export function BoardCanvas({
     receiveChat: chat.receive,
     receiveSummon,
     rolls,
+    texts,
   });
   const usable = active && store.status === "synced-remote";
   const online = usable && store.connectionStatus === "online";
@@ -170,25 +173,27 @@ export function BoardCanvas({
   const [naming, setNaming] = useState<BoardUi["naming"]>(null);
   const [rollDraft, setRollDraft] = useState<BoardUi["rollDraft"]>({ expression: "", pool: [] });
   const highlight = useMemo(() => makeHighlight(), []);
-  const { layers, put } = useSearchLayers();
+  const { put } = useSearchLayers();
+  const search = useMemo(
+    () => (editor === null ? null : new BoardSearch(editor, { secret: keeper.secret, texts })),
+    [editor, keeper.secret, texts],
+  );
   useEffect(() => {
-    if (editor === null) return;
-    const engines = textEngines().map((name) => KEY_OF[name]);
-    const made = new BoardSearch(editor, { engines, files, highlight, keeper });
-    put(keeper.secret, made);
+    if (search === null) return;
+    const stop = search.start();
+    put(search.secret, search);
     return () => {
-      put(keeper.secret, null);
-      made.dispose();
+      put(search.secret, null);
+      stop();
     };
-  }, [editor, files, highlight, keeper, put]);
-  const own = layers.find((layer) => layer.secret === keeper.secret)?.open ?? null;
-  const search = own?.editor === editor ? own : null;
+  }, [put, search]);
+  useSearchJumps({ active, copy, highlight, search });
   useEffect(() => {
     if (search === null || !usable) return;
-    const reader = new ImageText({ files, keeper, texts: search.texts });
+    const reader = new ImageText({ files, keeper, texts });
     reader.start();
     return () => reader.dispose();
-  }, [files, keeper, search, usable]);
+  }, [files, keeper, search, texts, usable]);
   const ui = useMemo<BoardUi>(
     () => ({
       board,

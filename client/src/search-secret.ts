@@ -1,13 +1,14 @@
-import { atom, type TLPageId } from "tldraw";
+import type { TLPageId } from "tldraw";
 
-import type { TextResult } from "../../src/text-result";
+import { atom } from "@tldraw/state";
+
 import type { PassKeeper } from "./bootstrap";
 import type { Place } from "./places";
-import type { SearchLayer } from "./search-layers";
+import type { SearchLayer } from "./search-layer";
+import type { StoredText } from "./stored-text";
 
 import { type SearchList, searchList } from "../../src/search-list";
 import { BoardIndex, docsFor, readDocs } from "./search-index";
-import { StoredText } from "./stored-text";
 
 const EMPTY: SearchList = { entries: [], pages: [] };
 
@@ -16,49 +17,40 @@ const EMPTY: SearchList = { entries: [], pages: [] };
  * text and places, fetched when asked, with no socket and no editor.
  */
 export class SecretList implements SearchLayer {
-  readonly open = null;
+  readonly editor = null;
   readonly pending;
   readonly secret = true;
   readonly state = atom<"failed" | "loading" | "ready">("secret search state", "loading");
-  readonly #keeper: PassKeeper;
+  readonly #keeper: Pick<PassKeeper, "request">;
   readonly #texts: StoredText;
-  readonly #readings = new Map<string, TextResult[]>();
   readonly #version = atom("secret search version", 0);
   #index = new BoardIndex();
   #list = EMPTY;
   #run = 0;
 
-  constructor(keeper: PassKeeper) {
+  constructor(keeper: Pick<PassKeeper, "request">, texts: StoredText) {
     this.#keeper = keeper;
-    this.#texts = new StoredText({
-      engines: [],
-      found: (hash, readings) => this.#read(hash, readings),
-      request: (path) => keeper.request(`/files${path}`),
-    });
-    this.pending = this.#texts.pending;
+    this.#texts = texts;
+    this.pending = texts.pending;
   }
 
-  #read(hash: string, readings: TextResult[]) {
-    this.#readings.set(hash, readings);
+  #read(hash: string) {
     for (const { id, image, page } of this.#list.entries) {
-      if (image === hash) this.#index.setImageText(id, readDocs(id, page, readings));
+      if (image !== hash) continue;
+      this.#index.setImageText(id, readDocs(id, page, this.#texts.readings(hash)));
     }
     this.#version.update((version) => version + 1);
   }
 
   #show(list: SearchList) {
     const index = new BoardIndex();
-    for (const entry of list.entries) {
-      index.setText(entry.id, entry.page, docsFor(entry));
-      index.setImageText(
-        entry.id,
-        readDocs(entry.id, entry.page, this.#readings.get(entry.image ?? "") ?? []),
-      );
-    }
+    for (const entry of list.entries) index.setText(entry.id, entry.page, docsFor(entry));
     this.#index = index;
     this.#list = list;
+    const images = new Set(list.entries.flatMap((entry) => entry.image ?? []));
+    for (const hash of images) this.#read(hash);
+    this.#texts.watch(images);
     this.#version.update((version) => version + 1);
-    this.#texts.watch(new Set(list.entries.flatMap((entry) => entry.image ?? [])));
   }
 
   async #refresh() {
@@ -79,11 +71,11 @@ export class SecretList implements SearchLayer {
 
   /** Fetches the list afresh, as it is only as current as its last fetch, and loads its images' text meanwhile. */
   watch() {
-    this.#texts.start();
+    const stops = [this.#texts.start(), this.#texts.listen((hash) => this.#read(hash))];
     void this.#refresh();
     return () => {
       this.#run++;
-      this.#texts.stop();
+      for (const stop of stops) stop();
     };
   }
 

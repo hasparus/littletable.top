@@ -1,47 +1,24 @@
-import type { Signal, TLPageId } from "tldraw";
+import type { Atom } from "@tldraw/state";
 
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 
 import type { PassKeeper } from "./bootstrap";
-import type { Place } from "./places";
-import type { BoardSearch } from "./search-board";
-import type { Hit } from "./search-index";
+import type { Jump, SearchLayer } from "./search-layer";
+import type { StoredText } from "./stored-text";
 
 import { SecretList } from "./search-secret";
-
-/** One layer of the board as search reads it: open in this browser, or only listed by its room. */
-export type SearchLayer = {
-  /** The layer's live index while its editor is open here; showing a result needs it. */
-  readonly open: BoardSearch | null;
-  /** How many of the layer's images search cannot fully find yet. */
-  readonly pending: Signal<number>;
-  readonly secret: boolean;
-  readonly state: Signal<"failed" | "loading" | "ready">;
-  pageName: (page: TLPageId) => string | null;
-  places: () => Place[];
-  search: (query: string) => Hit[];
-  /** Brings the layer up to date and keeps it so until the returned function is called. */
-  watch: () => () => void;
-};
 
 /** What the board's canvases and its search sheet share about the layers. */
 export type SearchLayers = {
   /** The shared board's ID: both layers keep the places list's star under it. */
   board: string;
+  /** What search chose to show; the canvas of its layer takes it once that layer is in front. */
+  jump: Atom<Jump | null>;
   layers: SearchLayer[];
-  /** Takes a canvas's live index when its editor mounts, and null when it goes. */
-  put: (secret: boolean, open: BoardSearch | null) => void;
-  /** Brings a layer to the front, opening it first if needed, then hands over its live index. */
-  show: (secret: boolean, reveal: (open: BoardSearch) => void) => void;
+  /** Takes a canvas's live index while its editor is up, and null when it goes. */
+  put: (secret: boolean, layer: SearchLayer | null) => void;
+  /** Shows a result or place, bringing its layer to the front and opening it first if needed. */
+  reveal: (jump: Jump) => void;
 };
 
 const SearchLayersContext = createContext<SearchLayers | null>(null);
@@ -59,55 +36,46 @@ export function useSearchLayers() {
 export function SearchLayersProvider({
   children,
   front,
+  jump,
   keeper,
+  secret,
   secretInFront,
-  secretKeeper,
 }: {
   children: ReactNode;
-  /** Brings the shared board or the secret layer to the front, opening the layer if needed. */
-  front: (secret: boolean) => void;
+  /** Brings a layer to the front, opening it if needed. False when the layer cannot come forward. */
+  front: (secret: boolean) => boolean;
+  jump: Atom<Jump | null>;
   keeper: PassKeeper;
+  /** The secret layer's passes and stored text, or null when this person has no secret layer. */
+  secret: { keeper: PassKeeper; texts: StoredText } | null;
   secretInFront: boolean;
-  /** The secret layer's passes, or null when this person has no secret layer. */
-  secretKeeper: PassKeeper | null;
 }) {
-  const [shared, setShared] = useState<BoardSearch | null>(null);
-  const [secret, setSecret] = useState<BoardSearch | null>(null);
+  const [open, setOpen] = useState<{ secret: SearchLayer | null; shared: SearchLayer | null }>({
+    secret: null,
+    shared: null,
+  });
   const listed = useMemo(
-    () => (secretKeeper === null ? null : new SecretList(secretKeeper)),
-    [secretKeeper],
+    () => (secret === null ? null : new SecretList(secret.keeper, secret.texts)),
+    [secret],
   );
   const layers = useMemo(
-    () => [shared, secret ?? listed].filter((layer) => layer !== null),
-    [listed, secret, shared],
-  );
-  const awaited = useRef<{ reveal: (open: BoardSearch) => void; secret: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const jump = awaited.current;
-    const open = jump?.secret === true ? secret : shared;
-    if (jump === null || open === null || jump.secret !== secretInFront) return;
-    awaited.current = null;
-    jump.reveal(open);
-  }, [secret, secretInFront, shared]);
-  const show = useCallback<SearchLayers["show"]>(
-    (toSecret, reveal) => {
-      const open = toSecret ? secret : shared;
-      if (open !== null && toSecret === secretInFront) {
-        reveal(open);
-        return;
-      }
-      awaited.current = { reveal, secret: toSecret };
-      front(toSecret);
-    },
-    [front, secret, secretInFront, shared],
+    () => [open.shared, open.secret ?? listed].filter((layer) => layer !== null),
+    [listed, open],
   );
   const put = useCallback<SearchLayers["put"]>(
-    (ofSecret, open) => (ofSecret ? setSecret : setShared)(open),
+    (ofSecret, layer) =>
+      setOpen((current) => ({ ...current, [ofSecret ? "secret" : "shared"]: layer })),
     [],
   );
+  const reveal = useCallback<SearchLayers["reveal"]>(
+    (next) => {
+      if (next.secret === secretInFront || front(next.secret)) jump.set(next);
+    },
+    [front, jump, secretInFront],
+  );
   const value = useMemo(
-    () => ({ board: keeper.bootstrap.board, layers, put, show }),
-    [keeper, layers, put, show],
+    () => ({ board: keeper.bootstrap.board, jump, layers, put, reveal }),
+    [jump, keeper, layers, put, reveal],
   );
   return <SearchLayersContext.Provider value={value}>{children}</SearchLayersContext.Provider>;
 }
