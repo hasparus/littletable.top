@@ -137,7 +137,9 @@ async function flashAndTruth(page: Page, word: string) {
   return { label, points };
 }
 
-test("text one person's images carry is found by others, there and tilted", async ({ browser }) => {
+test("text one person's images carry is found by others, there and tilted, and by a late visitor after a failed download", async ({
+  browser,
+}) => {
   test.setTimeout(420_000);
   const ada = await member(browser, "Ada");
   await ada.page.getByRole("button", { name: "New board" }).click();
@@ -215,6 +217,29 @@ test("text one person's images carry is found by others, there and tilted", asyn
   await field(cy.page).fill("Kraśnik");
   await shot(cy.page, "results-desktop");
   expect(cy.network.engineFiles()).toEqual([]);
+
+  const late = await browser.newContext(DESKTOP);
+  const held = Promise.withResolvers<null>();
+  let failing = true;
+  await late.route(/\/files\/[0-9a-f]{64}\/text\//u, async (route) => {
+    if (!failing) return route.continue();
+    await held.promise;
+    return route.abort();
+  });
+  const dee = await late.newPage();
+  await dee.goto(boardUrl);
+  await joinAs(dee, "Dee");
+  await openSheet(dee, "Search");
+  await field(dee).fill("Śledziowa");
+  await expect(reading(dee)).toBeVisible();
+  await expect(options(dee)).toHaveCount(0);
+  failing = false;
+  held.resolve(null);
+  await expect(options(dee).filter({ hasText: "Zatoka Śledziowa" }).first()).toContainText(
+    "In image",
+  );
+  await expect(reading(dee)).toHaveCount(0);
+  await late.close();
 
   await bea.page
     .getByTestId("canvas")
@@ -520,44 +545,4 @@ test("a sideways photo's text is found where the board shows it upright", async 
     await expectNoCspViolations(each.page);
     await each.page.context().close();
   }
-});
-
-test("text read before a visit is announced while it loads, and arrives after a failed download", async ({
-  browser,
-}) => {
-  test.setTimeout(300_000);
-  const ada = await member(browser, "Ada");
-  await ada.page.getByRole("button", { name: "New board" }).click();
-  await expect(ada.page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
-  await uploadImage(ada.page, MAP);
-  await openSheet(ada.page, "Search");
-  await field(ada.page).fill("Śledziowa");
-  await expect(options(ada.page).filter({ hasText: "Zatoka Śledziowa" }).first()).toBeVisible({
-    timeout: READ_MS,
-  });
-  await expect(reading(ada.page)).toHaveCount(0, { timeout: READ_MS });
-
-  const context = await browser.newContext(DESKTOP);
-  const held = Promise.withResolvers<null>();
-  let failing = true;
-  await context.route(/\/files\/[0-9a-f]{64}\/text\//u, async (route) => {
-    if (!failing) return route.continue();
-    await held.promise;
-    return route.abort();
-  });
-  const bea = await context.newPage();
-  await bea.goto(ada.page.url());
-  await joinAs(bea, "Bea");
-  await openSheet(bea, "Search");
-  await field(bea).fill("Śledziowa");
-  await expect(reading(bea)).toBeVisible();
-  await expect(options(bea)).toHaveCount(0);
-
-  failing = false;
-  held.resolve(null);
-  await expect(options(bea).filter({ hasText: "Zatoka Śledziowa" }).first()).toContainText(
-    "In image",
-  );
-  await expect(reading(bea)).toHaveCount(0);
-  await context.close();
 });

@@ -18,7 +18,7 @@ import { fixture } from "./tldr";
 
 test.use({ colorScheme: "dark" });
 
-test("the owner can write over the shared board without sharing the note", async ({
+test("the owner can write over the shared board without sharing the note, and search finds it on its layer", async ({
   browser,
   page: owner,
 }) => {
@@ -63,9 +63,36 @@ test("the owner can write over the shared board without sharing the note", async
   await expect(onBoard(guest, privateText)).toHaveCount(0);
 
   const secondTab = await owner.context().newPage();
+  const secretSockets: string[] = [];
+  secondTab.on("websocket", (socket) => {
+    if (socket.url().includes("/secret/connect")) secretSockets.push(socket.url());
+  });
   await secondTab.goto(owner.url());
-  await secondTab.getByRole("button", { name: "Secret layer" }).click();
+  const secondToggle = secondTab.getByRole("button", { name: "Secret layer" });
+  const field = secondTab.getByRole("combobox", { name: "Search the board" });
+  const options = secondTab.getByRole("listbox", { name: "Results" }).getByRole("option");
+  // WARNING: The list is read when search opens, so reopen it until the other tab's note is saved.
+  await expect(async () => {
+    if (await sheet(secondTab, "Search").isVisible()) await closeSheet(secondTab, "Search");
+    await openSheet(secondTab, "Search");
+    await field.fill("ambush");
+    await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u], {
+      timeout: 2000,
+    });
+  }).toPass();
+  expect(secretSockets).toHaveLength(0);
+  await options.first().click();
+  await expect(sheet(secondTab, "Search")).toBeHidden();
+  await expect(secondToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(secondTab.getByRole("img", { name: `Found: ${privateText}` })).toBeVisible();
   await expect(onBoard(secondTab, privateText)).toBeVisible();
+  await openSheet(secondTab, "Search");
+  await field.fill("road");
+  await expect(options).toHaveText([/^The road lies ahead$/u]);
+  await options.first().click();
+  await expect(secondToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(secondTab.getByRole("img", { name: `Found: ${sharedText}` })).toBeVisible();
+  await expect(onBoard(secondTab, privateText)).not.toBeVisible();
 
   const hand = owner.getByTestId("tools.hand");
   await hand.click();
@@ -152,55 +179,4 @@ test("switching layers stops the rest of an in-progress file drop", async ({ pag
     return { pages: editor.getPages().length, shapes: editor.getCurrentPageShapes().length };
   });
   expect(shared).toEqual({ pages: 1, shapes: 0 });
-});
-
-test("the owner's search finds both layers and opens the one a result is on", async ({ page }) => {
-  await page.goto(`${STANDALONE}/boards`);
-  await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Game master");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "New board" }).click();
-  await expect(page).toHaveURL(boardAt(STANDALONE));
-  await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
-  const sharedText = "The road lies ahead";
-  const privateText = "An ambush just past the bridge";
-  await putNote(page, { at: { x: 110, y: 230 }, text: sharedText });
-  const entered = page.getByRole("button", { name: "Secret layer" });
-  await entered.click();
-  await expect(entered).toHaveAttribute("aria-pressed", "true");
-  await putNote(page, { at: { x: 110, y: 380 }, text: privateText });
-
-  const visit = await page.context().newPage();
-  const secretSockets: string[] = [];
-  visit.on("websocket", (socket) => {
-    if (socket.url().includes("/secret/connect")) secretSockets.push(socket.url());
-  });
-  await visit.goto(page.url());
-  const toggle = visit.getByRole("button", { name: "Secret layer" });
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  const field = visit.getByRole("combobox", { name: "Search the board" });
-  const options = visit.getByRole("listbox", { name: "Results" }).getByRole("option");
-  // WARNING: The list is read when search opens, so reopen it until the other tab's note is saved.
-  await expect(async () => {
-    if (await sheet(visit, "Search").isVisible()) await closeSheet(visit, "Search");
-    await openSheet(visit, "Search");
-    await field.fill("ambush");
-    await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u], {
-      timeout: 2000,
-    });
-  }).toPass();
-  expect(secretSockets).toHaveLength(0);
-  await options.first().click();
-  await expect(sheet(visit, "Search")).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(visit.getByRole("img", { name: `Found: ${privateText}` })).toBeVisible();
-
-  await openSheet(visit, "Search");
-  await field.fill("road");
-  await expect(options).toHaveText([/^The road lies ahead$/u]);
-  await options.first().click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(visit.getByRole("img", { name: `Found: ${sharedText}` })).toBeVisible();
-  await expect(onBoard(visit, privateText)).not.toBeVisible();
-  await visit.close();
 });
