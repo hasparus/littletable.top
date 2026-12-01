@@ -1,6 +1,5 @@
-import * as z from "zod/mini";
-
 import type { DiceLaunch } from "./dice-notation";
+import type { Json } from "./json";
 
 import { DIE_SIDES, MAX_DICE, MAX_TRAY_ASPECT, MIN_TRAY_ASPECT } from "./limits";
 
@@ -21,10 +20,15 @@ export function parseLaunch(value: unknown): DiceLaunch | null {
   return fraction(vx) && fraction(vz) && fraction(x) && fraction(z) ? { vx, vz, x, z } : null;
 }
 
-/** The thrower's width-to-height ratio, which shapes the dice tray. */
-export const TrayAspect = z.optional(
-  z.number().check(z.gte(MIN_TRAY_ASPECT), z.lte(MAX_TRAY_ASPECT)),
-);
+/**
+ * Reads the thrower's width-to-height ratio, which shapes the dice tray. Returns nothing when the
+ * ratio is absent and null when it is not a number within bounds.
+ */
+export function parseAspect(value: Json | undefined) {
+  if (value === undefined) return;
+  const aspect = Number.isFinite(value) ? Number(value) : Number.NaN;
+  return aspect >= MIN_TRAY_ASPECT && aspect <= MAX_TRAY_ASPECT ? aspect : null;
+}
 
 // WARNING: A plain modulo would bias rolls toward the low faces.
 export function rollDie(sides: number): number {

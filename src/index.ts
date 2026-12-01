@@ -1,5 +1,3 @@
-import * as z from "zod/mini";
-
 import type { ChatMessage } from "./chat";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll } from "./dice-notation";
@@ -15,10 +13,11 @@ import {
 } from "./board-room";
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES_PER_MINUTE } from "./chat";
 import { type Config, type ConfigEnv, ConfigError, readConfig } from "./config";
-import { parseLaunch, parsePool, TrayAspect } from "./dice";
+import { parseAspect, parseLaunch, parsePool } from "./dice";
 import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
+import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
 import {
   type Pass,
@@ -173,11 +172,9 @@ async function chat(
   const text = new TextDecoder().decode(body).trim();
   if (text === "" || text.length > MAX_CHAT_LENGTH) return new Response(null, { status: 400 });
   const requestedAspect = new URL(request.url).searchParams.get("aspect");
-  const aspect = TrayAspect.safeParse(
-    requestedAspect === null ? undefined : Number(requestedAspect),
-  );
-  if (!aspect.success) return new Response(null, { status: 400 });
-  return answerRoll(await room.sendChat(pass, text, aspect.data));
+  const aspect = parseAspect(requestedAspect === null ? undefined : Number(requestedAspect));
+  if (aspect === null) return new Response(null, { status: 400 });
+  return answerRoll(await room.sendChat(pass, text, aspect));
 }
 
 async function rooms(
@@ -264,10 +261,9 @@ async function rooms(
     return answer(await room.searchList(pass));
   }
   if (action === "roll" && request.method === "POST") {
-    const body = await request.json().catch(() => null);
-    const tray = z.object({ aspect: TrayAspect }).safeParse(body);
-    if (!tray.success) return new Response("Bad request", { status: 400 });
-    const { aspect } = tray.data;
+    const body = await request.json<Json>().catch(() => null);
+    const aspect = parseAspect(fieldOf(body, "aspect"));
+    if (aspect === null) return new Response("Bad request", { status: 400 });
     if (typeof body === "object" && body !== null && "expression" in body) {
       if (typeof body.expression !== "string") return new Response("Bad request", { status: 400 });
       return answerRoll(await room.roll(pass, { aspect, expression: body.expression }));
