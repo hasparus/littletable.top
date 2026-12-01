@@ -17,6 +17,7 @@ import type { RollRefusal, Rolls } from "./rolls";
 import { type RollResult, rollResult } from "../../src/dice-notation";
 import { DIE_SIDES, MAX_DICE } from "../../src/limits";
 import { dieLabel, fill } from "./copy";
+import { DICE_AREA_CLASS } from "./dice-area";
 import { modifierLabel } from "./dice-labels";
 import { dropDice3d, isDice3dDown } from "./dice-stage-fallback";
 import { DieShape } from "./die-shape";
@@ -340,13 +341,19 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
       .then(async (dice) => {
         if (!current) return;
         await dice.roll(roll.dice, {
+          aspect: roll.aspect,
           kept: result.kept,
           launch: roll.launch,
           nameDie: (index) =>
             fill(copy.rollDieAgain, { die: dieLabel(copy, roll.dice[index]!.sides) }),
           reroll: async (index, launch) => {
             setRefusal(null);
-            const reason = await onRoll({ dice: [roll.dice[index]!.sides], launch });
+            // WARNING: Keep a reroll on its roll's tray, or a flicked die jumps away from where it was let go.
+            const reason = await onRoll({
+              aspect: roll.aspect,
+              dice: [roll.dice[index]!.sides],
+              launch,
+            });
             if (reason !== null && current) setRefusal({ id: roll.id, reason });
             return reason === null;
           },
@@ -371,7 +378,7 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
         !unavailable &&
         createPortal(
           <div
-            className="pointer-events-none fixed inset-x-0 top-14 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10"
+            className={DICE_AREA_CLASS}
             ref={setHost}
             style={rowBottom === null ? undefined : { top: rowBottom + GAP }}
           />,

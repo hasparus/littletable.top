@@ -3,7 +3,7 @@ import type { Vec } from "./dice-math";
 import type { Pose } from "./dice-renderer";
 
 import { multiply, normalize, rotationBetween } from "./dice-math";
-import { FLICK_REACH_X, FLICK_REACH_Z, FLICK_SPEED } from "./dice-physics";
+import { flickReach, FLICK_SPEED, type Tray } from "./dice-physics";
 import { diceScreen } from "./dice-renderer";
 
 export type DiceControls = {
@@ -31,10 +31,12 @@ type Grip = {
 export function addDiceControls(
   host: HTMLElement,
   poses: Pose[],
+  tray: Tray,
   redraw: () => void,
   { nameDie, reroll }: DiceControls,
 ) {
-  const screen = () => diceScreen(host.clientWidth, host.clientHeight);
+  const screen = () => diceScreen(host.clientWidth, host.clientHeight, tray);
+  const reach = flickReach(tray);
   let grip: Grip | null = null;
   let pending = false;
   let removed = false;
@@ -65,7 +67,7 @@ export function addDiceControls(
     const origin = view.project(from);
     const pointer = view.atHeight({ x: origin.x + dx, y: origin.y + dy }, from[1] + LIFT);
     const [x, y, z] = pointer;
-    const position: Vec = [clamp(x, FLICK_REACH_X), y, clamp(z, FLICK_REACH_Z)];
+    const position: Vec = [clamp(x, reach.x), y, clamp(z, reach.z)];
     const tilt = rotationBetween(
       [0, 1, 0],
       normalize([-(position[0] - from[0]) * 0.09, 1, -(position[2] - from[2]) * 0.09]),
@@ -96,8 +98,8 @@ export function addDiceControls(
       {
         vx: clamp(speedX / FLICK_SPEED),
         vz: clamp(speedZ / FLICK_SPEED),
-        x: x / FLICK_REACH_X,
-        z: z / FLICK_REACH_Z,
+        x: x / reach.x,
+        z: z / reach.z,
       },
       held.original,
     );

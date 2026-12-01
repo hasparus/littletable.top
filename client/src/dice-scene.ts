@@ -5,10 +5,10 @@ import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { addDiceControls, type DiceControls } from "./dice-controls";
 import { blend, lerp, multiply, type Quat, type Vec } from "./dice-math";
 import { meshOf } from "./dice-mesh";
-import { FPS, FRAME_STRIDE } from "./dice-physics";
+import { BASE_TRAY, FPS, FRAME_STRIDE, trayOf } from "./dice-physics";
 import {
   createRenderer,
-  EYE,
+  eyeOf,
   type Look,
   type Model,
   type Pose,
@@ -18,7 +18,13 @@ import {
 import { solid } from "./dice-solids";
 import { cameraFacingOf, type Die, type Planned, throwDice } from "./dice-throw";
 
-type ThrowOptions = DiceControls & { kept: readonly boolean[]; launch?: DiceLaunch; seed: number };
+type ThrowOptions = DiceControls & {
+  /** The thrower's width-to-height ratio, which shapes the tray. */
+  aspect?: number;
+  kept: readonly boolean[];
+  launch?: DiceLaunch;
+  seed: number;
+};
 
 export type DiceThrow = {
   dispose: () => void;
@@ -137,9 +143,10 @@ export async function createDiceThrow(
   canvas.setAttribute("aria-hidden", "true");
   canvas.className = "pointer-events-none absolute inset-0 size-full";
   let shown: Pose[] = [];
+  let tray = BASE_TRAY;
   let controls: ReturnType<typeof addDiceControls> | null = null;
   function redraw() {
-    renderer.draw(shown, document.querySelector(".tl-theme__dark") !== null);
+    renderer.draw(shown, tray, document.querySelector(".tl-theme__dark") !== null);
     controls?.measure();
   }
   const redrawSafely = () => {
@@ -175,14 +182,15 @@ export async function createDiceThrow(
       renderer.dispose();
       canvas.remove();
     },
-    roll: async (dice, { kept, launch, seed, ...input }) =>
+    roll: async (dice, { aspect, kept, launch, seed, ...input }) =>
       new Promise<void>((resolve, reject) => {
         const focus =
           host.contains(document.activeElement) &&
           document.activeElement?.matches(":focus-visible");
         stop();
         finish = resolve;
-        const run = throwDice(dice, seed, launch);
+        const thrownTray = trayOf(aspect);
+        const run = throwDice(dice, seed, { launch, tray: thrownTray });
         let planned: Planned | null = null;
         let dimming: (number | null)[] = [];
         let facing: (Quat | null)[] = [];
@@ -197,7 +205,7 @@ export async function createDiceThrow(
               }
               planned = run.planned();
               dimming = dimFrom(planned, kept);
-              facing = cameraFacingOf(planned, EYE);
+              facing = cameraFacingOf(planned, eyeOf(thrownTray));
               startedAt = now;
               length = Math.max(
                 planned.thrown.frames[0]!.length / FRAME_STRIDE - 1,
@@ -206,10 +214,11 @@ export async function createDiceThrow(
             }
             const frame = Math.min(((now - startedAt) / 1000) * FPS, length);
             shown = posesAt(planned, dimming, facing, frame);
+            tray = thrownTray;
             redraw();
             if (frame < length) frameRequest = requestAnimationFrame(tick);
             else {
-              controls = addDiceControls(host, shown, redrawSafely, input);
+              controls = addDiceControls(host, shown, tray, redrawSafely, input);
               controls.measure();
               if (focus) controls.focus();
               finish = null;

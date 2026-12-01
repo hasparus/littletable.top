@@ -2,10 +2,11 @@ import { type BrowserType, chromium, expect, firefox, test, webkit } from "@play
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
-import { hashThrow, simulate } from "../../client/src/dice-physics";
+import { hashThrow, simulate, trayOf } from "../../client/src/dice-physics";
 import { bodiesOf } from "../../client/src/dice-throw";
 
 const SIDES = [4, 6, 8, 10, 12, 20, 100];
+const BASE_DESKTOP_AND_PHONE_ASPECTS = [undefined, 1.87, 0.46];
 const THROWS = 200;
 
 // WARNING: Keep these seeds unsigned. Math.imul returns signed 32-bit values.
@@ -18,6 +19,7 @@ const cases = Array.from(seeds, (seed, i) => ({
       value: 1,
     })),
   ).map((body) => body.kind),
+  aspect: BASE_DESKTOP_AND_PHONE_ASPECTS[i % 3],
   seed,
 }));
 
@@ -29,7 +31,9 @@ const ENGINES: [string, BrowserType][] = [
 
 test("every browser engine throws the same dice from the same seed", async () => {
   test.setTimeout(300_000);
-  const expected = cases.map(({ kinds, seed }) => hashThrow(simulate(kinds, seed)));
+  const expected = cases.map(({ aspect, kinds, seed }) =>
+    hashThrow(simulate(kinds, seed, trayOf(aspect))),
+  );
   const bundle = await build({
     build: {
       lib: {
@@ -53,7 +57,7 @@ test("every browser engine throws the same dice from the same seed", async () =>
     await page.setContent("<!doctype html><title>dice</title>");
     await page.addScriptTag({ content: code });
     const hashes = await page.evaluate(
-      (all) => all.map(({ kinds, seed }) => globalThis.dice.hash(kinds, seed)),
+      (all) => all.map(({ aspect, kinds, seed }) => globalThis.dice.hash(kinds, seed, aspect)),
       cases,
     );
     await browser.close();
@@ -65,5 +69,5 @@ test("every browser engine throws the same dice from the same seed", async () =>
 });
 
 declare global {
-  var dice: { hash: (kinds: string[], seed: number) => string };
+  var dice: { hash: (kinds: string[], seed: number, aspect?: number) => string };
 }
