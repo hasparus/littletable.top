@@ -6,6 +6,7 @@ import { addDiceControls, type DiceControls } from "./dice-controls";
 import { blend, lerp, multiply, type Quat, type Vec } from "./dice-math";
 import { meshOf } from "./dice-mesh";
 import { BASE_TRAY, FPS, FRAME_STRIDE, trayOf } from "./dice-physics";
+import { POP_IN, popIn } from "./dice-pop";
 import {
   createRenderer,
   eyeOf,
@@ -104,6 +105,7 @@ function posesAt(
   dimming: (number | null)[],
   facing: (Quat | null)[],
   frame: number,
+  grown: number,
 ): Pose[] {
   return bodies.map((body, index) => {
     const frames = thrown.frames[index]!;
@@ -127,7 +129,7 @@ function posesAt(
       model: modelOf(body.kind),
       position: lerp(position(from), position(to), share),
       rotation: correction == null ? spun : multiply(correction, spun),
-      size: thrown.sizes[index]!,
+      size: thrown.sizes[index]! * grown,
     };
   });
 }
@@ -169,6 +171,7 @@ export async function createDiceThrow(
   let finish: (() => void) | null = null;
   const stop = () => {
     cancelAnimationFrame(frameRequest);
+    canvas.style.filter = "";
     controls?.remove();
     controls = null;
     finish?.();
@@ -223,11 +226,16 @@ export async function createDiceThrow(
             }
             // WARNING: Start the clock in the first drawn frame. An earlier start makes the dice skip as they appear.
             startedAt ??= now;
-            const frame = Math.min(((now - startedAt) / 1000) * FPS, length);
-            shown = posesAt(planned, dimming, facing, frame);
+            const elapsed = now - startedAt;
+            const frame = Math.min((elapsed / 1000) * FPS, length);
+            const pop = popIn(elapsed);
+            shown = posesAt(planned, dimming, facing, frame, pop.scale);
             tray = thrownTray;
+            // WARNING: Keep the blur off the low tier. A filter over the whole screen slows a weak GPU.
+            canvas.style.filter =
+              renderer.tier === "full" && pop.blur > 0.01 ? `blur(${pop.blur}px)` : "";
             redraw();
-            if (frame < length) frameRequest = requestAnimationFrame(tick);
+            if (frame < length || elapsed < POP_IN.ms) frameRequest = requestAnimationFrame(tick);
             else {
               controls = addDiceControls(host, shown, tray, redrawSafely, input);
               controls.measure();
