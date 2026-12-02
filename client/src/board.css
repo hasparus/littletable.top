@@ -391,6 +391,11 @@
   inset: var(--board-top) var(--board-right) auto auto;
 }
 
+/* WARNING: These buttons sit outside tldraw's stacking context, so they would cover the command palette on phones, where it opens at the top. */
+body:has(.tlui-command-palette) [data-board-sharing] {
+  visibility: hidden;
+}
+
 [data-board-sharing] > button,
 [data-board-chat] {
   place-items: center;
