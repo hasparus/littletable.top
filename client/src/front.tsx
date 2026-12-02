@@ -4,7 +4,6 @@ import type { Language } from "../settings";
 import type { Action, Editing, Lists, Owned, PendingDeletion } from "./front-board-list";
 
 import { fill } from "./copy";
-import { useFeedback } from "./feedback";
 import { BoardList } from "./front-board-list";
 import { type FrontCopy } from "./front-copy";
 import {
@@ -17,6 +16,7 @@ import {
 } from "./front-layout";
 import { type Loaded, loadBoards } from "./front-page";
 import { Icon } from "./icons";
+import { SUPPORT_URL, useSupport } from "./support";
 
 export type BoardPage = Lists & { account: Account; csrf: string };
 
@@ -56,7 +56,7 @@ function SignedIn({
   const [editing, setEditing] = useState<Editing>(null);
   const [error, setError] = useState<string | null>(null);
   const post = useApi(me.csrf);
-  const feedback = useFeedback();
+  const support = useSupport();
 
   const create = async () => {
     setError(null);
@@ -100,16 +100,15 @@ function SignedIn({
       <FrontMain
         actions={
           <>
-            {feedback !== null && (
-              <button
+            {support !== null && (
+              <a
                 className="btn btn-secondary min-h-11"
-                onClick={(event) =>
-                  feedback.open({ role: "member", screen: "boards" }, event.currentTarget)
-                }
-                type="button"
+                href={SUPPORT_URL}
+                rel="noreferrer"
+                target="_blank"
               >
-                {feedback.label}
-              </button>
+                {support}
+              </a>
             )}
             <button
               className="btn btn-primary min-h-11 font-semibold"

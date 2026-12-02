@@ -2,16 +2,16 @@ import type { Language } from "../settings";
 import type { FrontCopy } from "./front-copy";
 import type { FrontPage } from "./front-page";
 
-import { FeedbackProvider } from "./feedback";
 import { Front } from "./front";
 import { Assistants } from "./front-assistants";
+import { SupportContext, supportLabel } from "./support";
 
 /** What the Worker renders and serializes for hydration on `/boards` and `/assistants`. */
-export type FrontState = { locale: Language; name: string; page: FrontPage };
+export type FrontState = { locale: Language; name: string; page: FrontPage; support?: boolean };
 
-export function FrontApp({ copy, locale, name, page }: FrontState & { copy: FrontCopy }) {
+export function FrontApp({ copy, locale, name, page, support }: FrontState & { copy: FrontCopy }) {
   return (
-    <FeedbackProvider enabled language={locale}>
+    <SupportContext.Provider value={support ? supportLabel(locale) : null}>
       {page.view === "boards" ? (
         <Front
           copy={copy}
@@ -23,6 +23,6 @@ export function FrontApp({ copy, locale, name, page }: FrontState & { copy: Fron
       ) : (
         <Assistants copy={copy} initialPage={page.initialPage} name={name} />
       )}
-    </FeedbackProvider>
+    </SupportContext.Provider>
   );
 }

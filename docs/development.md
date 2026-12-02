@@ -42,6 +42,53 @@ TABLETOP_MODE=standalone bun run build
 `e2e/standalone.env` configures the local Worker for the test identity provider.
 The public board is at `/` and the account board list is at `/boards`.
 
+## PostHog in production
+
+In the `production` GitHub Actions environment, set the Actions variable
+`POSTHOG_WEB_PROJECT_TOKEN` to the public project token from
+[PostHog project 768580](https://us.posthog.com/project/768580/settings/project).
+In that project, enable Session Replay. Under Support → Settings, enable
+Support and the in-app widget, then add `littletable.top` to Allowed domains.
+
+After deploying, visit a private board, the board list, and the dice docs. In PostHog, confirm a
+pageview in Web Analytics, a recording in Session Replay, and a test ticket
+in Support. Error Tracking receives uncaught browser errors and unhandled
+promise rejections across the app. Source maps are uploaded separately.
+
+The SDK runs across Little Table's browser app, including private boards,
+the board list, and assistant settings. Replays omit board drawings, images,
+chat and Support conversations. Signed-in pages and private boards mask text and
+sensitive attributes, including form values. Board URLs are reduced to route
+patterns, and replay omits query strings, network payloads, and console logs.
+Support opens on the dice docs in a separate tab with the referrer suppressed.
+The production token activates capture on the standalone deployment.
+
+### Worker request logs
+
+Cloudflare Logs receives one structured event from the tabletop Worker per
+retained request. Each event includes the route category, mode, method, status,
+duration, and Cloudflare Ray ID. The Worker keeps failures and requests lasting
+at least one second, plus a 5% sample of other requests. In PostHog, board
+bootstrap exceptions include the Ray ID when available, so you can find the
+matching Worker event.
+
+### Discord notifications
+
+Create an incoming webhook in the private Discord channel where the team
+triages reports. Enter the webhook URL directly in PostHog.
+
+- In Error Tracking → Configuration → Alerting, create a Discord notification
+  for new and reopened issues. Use **Test function**, then enable the alert.
+  [Error Tracking alerts](https://posthog.com/docs/error-tracking/alerts)
+- In Workflows, use the `$conversation_message_received` event as the trigger.
+  Add a Discord destination step and set **Allowed mentions** to **None**.
+  Include the ticket number and a message excerpt in **Content** using
+  `{event.properties.ticket_number}` and
+  `{substring(event.properties.message_content, 0, 1500)}`.
+  Test by submitting a ticket from the widget. Reply in the Support inbox.
+  [Support event properties](https://posthog.com/docs/workflows/workflow-builder)
+  · [Discord destination](https://posthog.com/docs/data-pipelines/destinations/discord)
+
 ## Tests
 
 - `bun run test` runs Vitest against the Worker runtime.

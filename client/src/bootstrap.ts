@@ -1,3 +1,5 @@
+import { reportBootstrapFailure } from "./posthog";
+
 export type { Roll } from "../../src/dice-notation";
 
 export type Person = {
@@ -47,8 +49,8 @@ export async function knock(door: Door, name?: string): Promise<Answer> {
       headers: { "Content-Type": "application/json" },
       method: "POST",
     });
-  } catch (error) {
-    console.error("board: bootstrap unreachable", error);
+  } catch {
+    void reportBootstrapFailure(null, null);
     return { kind: "failed" };
   }
   if (response.status === 404) return { kind: "gone" };
@@ -56,7 +58,7 @@ export async function knock(door: Door, name?: string): Promise<Answer> {
   const body: unknown = await response.json().catch(() => null);
   const refusal = body as { error?: string } | null;
   if (response.status >= 500) {
-    console.error("board: bootstrap unavailable", response.status);
+    void reportBootstrapFailure(response.status, response.headers.get("CF-Ray"));
     return {
       kind:
         response.status === 503 && refusal?.error === "daily-server-limit"
@@ -72,7 +74,7 @@ export async function knock(door: Door, name?: string): Promise<Answer> {
     return { kind: refusal.error };
   }
   if (!response.ok || body === null) {
-    console.error("board: bootstrap refused", response.status);
+    void reportBootstrapFailure(response.status, response.headers.get("CF-Ray"));
     return { kind: "failed" };
   }
   return { bootstrap: body as Bootstrap, kind: "ready" };

@@ -21,7 +21,6 @@ import {
 } from "./bootstrap";
 import { BoardCanvas } from "./canvas";
 import { type Copy, fill } from "./copy";
-import { FeedbackProvider } from "./feedback";
 import { Icon } from "./icons";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { NameForm } from "./name-form";
@@ -29,6 +28,7 @@ import { Notice } from "./notice";
 import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 import { StoredText } from "./stored-text";
+import { SupportContext, supportLabel } from "./support";
 import { textEngines } from "./text-support";
 
 type Stage =
@@ -45,7 +45,7 @@ type Layer = "shared" | "overlay" | "manage" | "full" | "unavailable";
 type Mount = {
   copy: Copy;
   door: Door;
-  feedback: boolean;
+  support: boolean;
   fallbackExit: Exit;
   first: Promise<Answer>;
   landing?: PublicLanding;
@@ -337,8 +337,8 @@ function Board({ copy, door, fallbackExit, first, landing, language, licenseKey 
 
 export function mountBoard(element: HTMLElement, mount: Mount): void {
   createRoot(element).render(
-    <FeedbackProvider enabled={mount.feedback} language={mount.language}>
+    <SupportContext.Provider value={mount.support ? supportLabel(mount.language) : null}>
       <Board {...mount} />
-    </FeedbackProvider>,
+    </SupportContext.Provider>,
   );
 }

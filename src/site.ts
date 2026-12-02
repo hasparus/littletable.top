@@ -23,12 +23,28 @@ export function aliasRedirect(request: Request, hosts: Hosts): Response | null {
 // WARNING: The OCR workers need `wasm-unsafe-eval`, which allows WebAssembly without allowing JavaScript eval.
 const SCRIPT_SRC = ["'self'", "'wasm-unsafe-eval'"];
 const WORKER_SRC = ["'self'"];
+const POSTHOG_ASSETS = "https://us-assets.i.posthog.com";
+
+function posthogToken(config: Config, pathname: string) {
+  const tracked =
+    pathname === "/" ||
+    pathname === "/index.html" ||
+    pathname === "/docs" ||
+    pathname === "/docs/" ||
+    pathname === "/docs/index.html" ||
+    pathname === "/boards" ||
+    pathname === "/assistants" ||
+    SHELL.test(pathname);
+  return config.mode === "standalone" && tracked ? config.posthogWebProjectToken : undefined;
+}
 
 export function contentSecurityPolicy(request: Request, config: Config): string {
-  const { host, protocol } = new URL(request.url);
+  const { host, pathname, protocol } = new URL(request.url);
   const socket = `${protocol === "https:" ? "wss" : "ws"}://${host}`;
   const connect = ["'self'", socket];
   if (config.mode === "hosted") connect.push(config.hostOrigin);
+  const posthog = posthogToken(config, pathname) !== undefined;
+  if (posthog) connect.push("https://us.i.posthog.com", POSTHOG_ASSETS);
   const directives: Record<string, string[]> = {
     "base-uri": ["'none'"],
     "connect-src": connect,
@@ -40,10 +56,10 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
     "img-src": ["'self'", "data:", "blob:"],
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
-    "script-src": SCRIPT_SRC,
+    "script-src": posthog ? [...SCRIPT_SRC, POSTHOG_ASSETS] : SCRIPT_SRC,
     // WARNING: Blocking inline style attributes breaks positioning of tldraw shapes.
     "style-src": ["'self'", "'unsafe-inline'"],
-    "worker-src": WORKER_SRC,
+    "worker-src": posthog ? [...WORKER_SRC, "blob:"] : WORKER_SRC,
   };
   return Object.entries(directives)
     .map(([name, sources]) => `${name} ${sources.join(" ")}`)
@@ -67,7 +83,24 @@ export function harden(response: Response, request: Request, config: Config): Re
   if (new URL(request.url).protocol === "https:") {
     headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
-  return hardened;
+  const token = posthogToken(config, new URL(request.url).pathname);
+  if (
+    token === undefined ||
+    !hardened.ok ||
+    hardened.body === null ||
+    !headers.get("Content-Type")?.startsWith("text/html")
+  )
+    return hardened;
+  return new HTMLRewriter()
+    .on("head", {
+      element(head) {
+        head.append(
+          `<meta name="posthog-project-token" content="${htmlAttribute(token)}"><meta name="little-table-support">`,
+          { html: true },
+        );
+      },
+    })
+    .transform(hardened);
 }
 
 const SHELL = /^\/b\/([A-Za-z0-9]{1,64})\/?$/u;
@@ -226,7 +259,12 @@ export async function serveFront(
     })
     .on("[data-board-root]", {
       element(root) {
-        const state: FrontState = { locale: locale ?? "en", name, page: data };
+        const state: FrontState = {
+          locale: locale ?? "en",
+          name,
+          page: data,
+          support: config.posthogWebProjectToken !== undefined,
+        };
         root.setAttribute("class", "fixed inset-0 overflow-y-auto bg-background");
         root.setInnerContent(renderFront(state), { html: true });
         root.after(

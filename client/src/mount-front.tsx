@@ -20,7 +20,7 @@ export async function mountFront(
     location.assign(ASSISTANTS_SIGN_IN);
     return;
   }
-  const app = <FrontApp {...props} page={page} />;
+  const app = <FrontApp {...props} page={page} support={initial?.support} />;
   if (initial?.locale === props.locale && initial.name === props.name) hydrateRoot(element, app);
   else createRoot(element).render(app);
 }
