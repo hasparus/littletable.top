@@ -13,8 +13,6 @@ import { serveStored } from "../files";
 import { imageDimensions } from "../image-size";
 import { addressKey } from "../limiter";
 import {
-  MAX_BOARDS_PER_ACCOUNT,
-  MAX_BOARDS_PER_HOUR,
   MAX_FILE_BYTES,
   MAX_NAME_LENGTH,
   MAX_PASSES_PER_MINUTE,
@@ -22,10 +20,8 @@ import {
 } from "../limits";
 import { cleanName, cleanTitle } from "../names";
 import { secretLayerOf } from "../secret-layer";
-import { harden } from "../site";
 import { isThumbnail, thumbnailKey } from "../thumbnail-store";
 import { AssistantGrants } from "./assistant-grants";
-import { assistantsPage } from "./assistants-page";
 import { type Keys, seal, signPass, unseal } from "./keys";
 import { ProviderError } from "./provider";
 import { type Session, Store } from "./store";
@@ -149,17 +145,9 @@ export class Standalone {
     if (pathname === "/auth/sign-in" && method === "GET") return this.signIn(request);
     if (pathname === "/auth/callback" && method === "GET") return this.callback(request);
     if (pathname === "/auth/sign-out" && method === "POST") return this.signOut(request);
-    if (
-      this.config.assistants &&
-      pathname === "/assistants" &&
-      (method === "GET" || method === "POST")
-    ) {
-      return this.assistants(request).then((response) => {
-        const page = harden(response, request, this.config);
-        // WARNING: no-referrer makes native POST navigations send Origin: null.
-        if (method === "GET" && page.ok) page.headers.set("Referrer-Policy", "same-origin");
-        return page;
-      });
+    if (this.config.assistants && pathname === "/api/assistants") {
+      if (method === "GET") return this.assistantList(request);
+      if (method === "POST") return this.grantAssistant(request);
     }
     if (pathname === "/api/me" && method === "GET") return this.me(request);
     const picture = /^\/api\/avatars\/([0-9a-f]{64})$/u.exec(pathname);
@@ -225,35 +213,46 @@ export class Standalone {
     return found;
   }
 
-  private async assistants(request: Request): Promise<Response> {
-    const url = new URL(request.url);
+  async signedIn(request: Request) {
+    return (await this.session(request)) !== null;
+  }
+
+  async assistantsPage(request: Request) {
     const found = await this.session(request);
-    if (found === null)
-      return Response.redirect(new URL("/auth/sign-in?return=/assistants", url), 302);
-    const { account, csrf } = found.session;
-    const grants = new AssistantGrants(this.env.DB, this.env.BOARD_DATA_SCOPE);
-    if (request.method === "GET") return assistantsPage(grants, account.id, csrf);
+    if (found === null) return "signed-out" as const;
+    const clients = await this.grants().overview(found.session.account.id);
+    return { ...accountSummary(found.session), clients };
+  }
+
+  private grants() {
+    return new AssistantGrants(this.env.DB, this.env.BOARD_DATA_SCOPE);
+  }
+
+  private async assistantList(request: Request) {
+    const page = await this.assistantsPage(request);
+    return page === "signed-out" ? refuse(401, "signed-out") : json(200, page);
+  }
+
+  private async grantAssistant(request: Request) {
+    const found = await this.member(request);
+    if ("refusal" in found) return found.refusal;
+    const body = await request
+      .json<{ access?: unknown; board?: unknown; client?: unknown }>()
+      .catch(() => null);
+    const access = body?.access;
     if (
-      request.headers.get("Origin") !== url.origin ||
-      request.headers.get("Content-Type")?.split(";")[0] !== "application/x-www-form-urlencoded"
-    ) {
-      return refuse(403, "forbidden-origin");
-    }
-    const form = await request.formData().catch(() => null);
-    if (form?.get("csrf") !== csrf) return refuse(403, "csrf");
-    const client = form.get("client");
-    const board = form.get("board");
-    const access = form.get("access");
-    if (
-      typeof client !== "string" ||
-      typeof board !== "string" ||
+      typeof body?.client !== "string" ||
+      typeof body.board !== "string" ||
       (access !== "off" && access !== "read" && access !== "write")
     )
       return refuse(400, "invalid-request");
-    if (!(await grants.set(account.id, client, board, access))) return refuse(404, "not-found");
+    const { board, client } = body;
+    if (!(await this.grants().set(found.session.account.id, client, board, access))) {
+      return refuse(404, "not-found");
+    }
     const room = this.env.BoardRoom.get(this.env.BoardRoom.idFromName(board));
     await room.assistantGrantsChanged();
-    return Response.redirect(new URL("/assistants", url), 303);
+    return new Response(null, { headers: { "Cache-Control": "no-store" }, status: 204 });
   }
 
   private async signIn(request: Request): Promise<Response> {
@@ -372,13 +371,20 @@ export class Standalone {
     const found = await this.member(request);
     if ("refusal" in found) return found.refusal;
     await this.store.closeSession(found.hash);
-    const { owned } = await this.store.list(found.session.account.id);
-    await Promise.all(
-      owned.map(({ id }) => {
-        const secret = this.env.BoardRoom.idFromName(secretLayerOf(id));
-        return this.env.BoardRoom.get(secret).disconnectSession(found.hash);
-      }),
-    );
+    try {
+      const { owned } = await this.store.list(found.session.account.id);
+      const deliveries = await Promise.allSettled(
+        owned.map(async ({ id }) => {
+          const secret = this.env.BoardRoom.idFromName(secretLayerOf(id));
+          await this.env.BoardRoom.get(secret).disconnectSession(found.hash);
+        }),
+      );
+      if (deliveries.some(({ status }) => status === "rejected")) {
+        log("auth.socket_disconnect_incomplete");
+      }
+    } catch {
+      log("auth.socket_disconnect_incomplete");
+    }
     log("auth.signed_out", { account: found.session.account.id });
     const { origin } = new URL(request.url);
     const redirect =
@@ -498,25 +504,18 @@ export class Standalone {
     } | null;
     const title = cleanTitle(body?.title);
     if (title === null) return refuse(400, "title-invalid");
-    if ((await this.store.countBoards(owner)) >= MAX_BOARDS_PER_ACCOUNT) {
-      return refuse(409, "too-many-boards");
-    }
-    if ((await this.store.boardsCreatedSince(owner, now() - 3600)) >= MAX_BOARDS_PER_HOUR) {
-      return refuse(429, "too-many-requests");
-    }
-    const id = randomCode(12);
-    if (body?.language === "pl") {
-      // WARNING: A room opened before seeding gets the default page name instead of the localized one.
-      const room = this.env.BoardRoom.get(this.env.BoardRoom.idFromName(id));
-      await room.initializeDrawing("Strona 1");
-    }
-    const board = await this.store.createBoard({
+    const result = await this.store.createBoard({
       createdAt: now(),
-      id,
+      firstPageName: body?.language === "pl" ? "Strona 1" : null,
+      id: randomCode(12),
       ownerId: owner,
       shareCode: randomCode(22),
       title,
     });
+    if (result.board === undefined) {
+      return refuse(result.error === "too-many-boards" ? 409 : 429, result.error);
+    }
+    const { board } = result;
     log("board.created", { account: owner, board: board.id });
     return json(201, { id: board.id, shareCode: board.shareCode, title: board.title });
   }
@@ -549,11 +548,20 @@ export class Standalone {
       ]);
       return json(200, { id, shareCode: reset.shareCode, title: reset.title });
     }
-    if (!(await this.store.delete(id, owner))) return refuse(404, "not-found");
+    if (!(await this.store.beginDeletion(id, owner))) return refuse(404, "not-found");
     const secret = secretLayerOf(id);
-    await this.env.BoardRoom.get(this.env.BoardRoom.idFromName(secret)).retire(secret);
-    await room.retire(id);
+    const secretRoom = this.env.BoardRoom.get(this.env.BoardRoom.idFromName(secret));
+    // WARNING: Keep the board listed until both rooms have persisted retirement and disconnected their sockets.
+    const retirements = await Promise.allSettled([room.markRetired(), secretRoom.markRetired()]);
+    for (const result of retirements) if (result.status === "rejected") throw result.reason;
+    await this.store.removeBoardForDeletion(id, owner);
+    const cleanup = await Promise.allSettled([
+      room.wipeRetired(id),
+      secretRoom.wipeRetired(secret),
+    ]);
+    for (const result of cleanup) if (result.status === "rejected") throw result.reason;
     await this.env.Files.delete(thumbnailKey(id));
+    await this.store.finishDeletion(id, owner);
     return new Response(null, { status: 204 });
   }
 
@@ -653,6 +661,11 @@ export class Standalone {
       role: person.role,
       sub: person.id,
     };
+    // WARNING: Seed the localized page before any client can open the drawing.
+    if (saved?.firstPageName != null) {
+      const room = this.env.BoardRoom.get(this.env.BoardRoom.idFromName(saved.id));
+      await room.initializeDrawing(saved.firstPageName);
+    }
     const [pass, secretPass, published] = await Promise.all([
       signPass(this.keys, claims),
       person.role === "owner" && saved !== null && found !== null

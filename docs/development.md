@@ -55,12 +55,13 @@ pageview in Web Analytics, a recording in Session Replay, and a test ticket
 in Support. Error Tracking receives uncaught browser errors and unhandled
 promise rejections from those pages. Source maps are not uploaded by this setup.
 
-The SDK runs on the standalone homepage and dice docs. Replay masks the live
-tabletop and Support widget, and disables network and console recording.
-The board list and board menu open Support in a new tab at `/docs/?support`,
-with the source page's referrer suppressed. New feedback goes to the Support
-inbox. The board list, private board URLs, and preview deployments stay
-outside browser capture.
+The SDK runs across Little Table's browser app, including private boards,
+the board list, and assistant settings. Replays omit board drawings, images,
+and Support conversations. Signed-in pages and private boards mask text and
+sensitive attributes, including form values. Board URLs are reduced to route
+patterns, and replay omits query strings, network payloads, and console logs.
+Support opens on the dice docs in a separate tab with the referrer suppressed.
+The production token activates capture on the standalone deployment.
 
 ### Discord notifications
 

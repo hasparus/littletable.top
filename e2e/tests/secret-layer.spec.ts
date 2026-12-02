@@ -4,12 +4,21 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 import { boardAt, STANDALONE } from "../ports";
-import { joinAs, onBoard, phone, putNote, reachEditor } from "./helpers";
+import {
+  closeSheet,
+  joinAs,
+  onBoard,
+  openSheet,
+  phone,
+  putNote,
+  reachEditor,
+  sheet,
+} from "./helpers";
 import { fixture } from "./tldr";
 
 test.use({ colorScheme: "dark" });
 
-test("the owner can write over the shared board without sharing the note", async ({
+test("the owner can write over the shared board without sharing the note, and search finds it on its layer", async ({
   browser,
   page: owner,
 }) => {
@@ -54,9 +63,38 @@ test("the owner can write over the shared board without sharing the note", async
   await expect(onBoard(guest, privateText)).toHaveCount(0);
 
   const secondTab = await owner.context().newPage();
+  const secretSockets: string[] = [];
+  secondTab.on("websocket", (socket) => {
+    if (socket.url().includes("/secret/connect")) secretSockets.push(socket.url());
+  });
   await secondTab.goto(owner.url());
-  await secondTab.getByRole("button", { name: "Secret layer" }).click();
+  const secondToggle = secondTab.getByRole("button", { name: "Secret layer" });
+  const field = secondTab.getByRole("combobox", { name: "Search the board" });
+  const options = secondTab.getByRole("listbox", { name: "Results" }).getByRole("option");
+  // WARNING: The list is read when search opens, so reopen it until the other tab's note is saved.
+  await expect(async () => {
+    if (await sheet(secondTab, "Search").isVisible()) await closeSheet(secondTab, "Search");
+    await openSheet(secondTab, "Search");
+    await field.fill("ambush");
+    await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u], {
+      timeout: 2000,
+    });
+  }).toPass();
+  expect(secretSockets).toHaveLength(0);
+  await options.first().click();
+  await expect(sheet(secondTab, "Search")).toBeHidden();
+  await expect(secondToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(secondTab.getByRole("img", { name: `Found: ${privateText}` })).toBeVisible();
+  await expect(secondTab.getByRole("button", { exact: true, name: "Search" })).toBeFocused();
   await expect(onBoard(secondTab, privateText)).toBeVisible();
+  await openSheet(secondTab, "Search");
+  await field.fill("road");
+  await expect(options).toHaveText([/^The road lies ahead$/u]);
+  await options.first().click();
+  await expect(secondToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(secondTab.getByRole("img", { name: `Found: ${sharedText}` })).toBeVisible();
+  await expect(secondTab.getByRole("button", { exact: true, name: "Search" })).toBeFocused();
+  await expect(onBoard(secondTab, privateText)).not.toBeVisible();
 
   const hand = owner.getByTestId("tools.hand");
   await hand.click();

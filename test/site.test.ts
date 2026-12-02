@@ -161,6 +161,10 @@ describe("standalone board list HTML", () => {
     const guest = await (await new Browser().fetch("/boards")).text();
     expect(guest).toContain('href="/auth/sign-in?return=/boards"');
     expect(guest).not.toContain(board.shareCode);
+    const english = (browser: Browser) =>
+      browser.fetch("/boards?lang=en").then((page) => page.text());
+    expect(await english(owner)).toContain("<title>Your boards · ");
+    expect(await english(new Browser())).not.toContain("Your boards ·");
   });
 });
 
@@ -218,22 +222,29 @@ describe("PostHog browser configuration", () => {
     );
   });
 
-  it.each(["/boards", "/b/AbC123xyz789"])("keeps PostHog off %s", async (path) => {
+  it.each(["/boards", "/b/AbC123xyz789"])("initializes replay on %s", async (path) => {
     const response = await new Browser().fetch(path, {}, production);
-    expect(response.headers.get("Content-Security-Policy")).not.toContain("posthog.com");
-    expect(await response.text()).not.toContain("posthog-project-token");
+    expect(directives(response).get("connect-src")).toContain("https://us.i.posthog.com");
+    expect(await response.text()).toContain(
+      '<meta name="posthog-project-token" content="phc_test">',
+    );
   });
 
-  it("offers Support on signed-in boards without injecting the token", async () => {
+  it("offers Support on the board list and initializes replay on the assistants page", async () => {
     const owner = new Browser();
     await owner.signIn("Support tester");
-    const board = await owner.createBoard("A private table");
     const list = await (await owner.fetch("/boards", {}, production)).text();
     expect(list).toContain('href="/docs/?support"');
     expect(list).toContain('rel="noreferrer"');
-    const shell = await (await owner.fetch(`/b/${board.shareCode}`, {}, production)).text();
-    expect(shell).toContain('<meta name="little-table-support">');
-    expect(shell).not.toContain('name="posthog-project-token"');
+    const assistants = await owner.fetch(
+      "/assistants",
+      {},
+      { ...production, MCP_RESOURCE: "https://mcp.example.test/mcp" },
+    );
+    expect(assistants.status).toBe(200);
+    expect(await assistants.text()).toContain(
+      '<meta name="posthog-project-token" content="phc_test">',
+    );
   });
 
   it("keeps PostHog off unconfigured deployments", async () => {

@@ -1,98 +1,65 @@
-import { atom, type Editor, type TLAssetId } from "tldraw";
-
 import type { BoardFiles } from "./assets";
 import type { PassKeeper } from "./bootstrap";
-import type { BoardSearch } from "./search-board";
+import type { StoredText } from "./stored-text";
 import type { EngineOutcome } from "./text-reader";
 
 import {
   type EngineKey,
-  type EngineName,
+  KEY_OF,
   TEXT_ENGINES,
   TEXT_FORMAT,
   type TextResult,
   type TextSource,
 } from "../../src/text-result";
-import { imageHash } from "./search-board";
 import { TextReader } from "./text-reader";
 import { PARAMS, savingData } from "./text-support";
-
-const KEY_OF: Record<EngineName, EngineKey> = {
-  ppocr: "ppocr-v6tiny.1",
-  tesseract: "tesseract-6.0.1",
-};
 
 const IDLE_MS = 4000;
 const RENEW_MS = 10_000;
 const TAKEOVER_MS = 32_000;
 const FALLBACK_MS = 5 * 60_000;
-const SETTLE_MS = 500;
 const BACKOFF_MS = { first: 30_000, most: 10 * 60_000 };
 
-type Pair = string;
-const pair = (hash: string, engine: EngineKey): Pair => `${hash} ${engine}`;
-
-type Listing = { failed: Set<Pair>; reading: Set<Pair>; stored: Set<Pair> };
-type Reading = { engine: EngineKey; hash: string };
-type Notice = { readings: Reading[]; state: "idle" | "reading" | "stored"; type: "image-text" };
 type Claim = { engines: EngineKey[]; hash: string; lease: string };
-
-const isNotice = (message: unknown): message is Notice =>
-  typeof message === "object" &&
-  message !== null &&
-  (message as { type?: unknown }).type === "image-text" &&
-  Array.isArray((message as { readings?: unknown }).readings);
 
 const INPUT = ["pointerdown", "keydown", "wheel"] as const;
 
+/**
+ * Reads the board's unread images in this browser, one claimed from the
+ * room at a time, and stores what it reads. Which images have text, and
+ * loading it, is StoredText's work.
+ */
 export class ImageText {
-  /**
-   * How many of the board's images are being read, or will be: the
-   * search sheet says so while there are any.
-   */
-  readonly pending = atom("images being read", 0);
-  readonly #editor: Editor;
   readonly #files: BoardFiles;
   readonly #keeper: PassKeeper;
-  readonly #search: BoardSearch;
-  readonly #engines: EngineKey[];
+  readonly #texts: StoredText;
   readonly #reader = new TextReader();
-  readonly #listing: Listing = { failed: new Set(), reading: new Set(), stored: new Set() };
-  readonly #results = new Map<string, Map<EngineKey, TextResult>>();
-  readonly #fetching = new Set<Pair>();
   readonly #own = new Set<string>();
-  #images = new Set<string>();
   #reading: string | null = null;
   #lastInput = 0;
   #failures = 0;
   #notBefore = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
-  #settle: ReturnType<typeof setTimeout> | null = null;
   #disposed = false;
   readonly #stops: (() => void)[] = [];
 
   constructor({
-    editor,
-    engines,
     files,
     keeper,
-    search,
+    texts,
   }: {
-    editor: Editor;
-    engines: EngineName[];
     files: BoardFiles;
     keeper: PassKeeper;
-    search: BoardSearch;
+    texts: StoredText;
   }) {
-    this.#editor = editor;
     this.#files = files;
     this.#keeper = keeper;
-    this.#search = search;
-    this.#engines = engines.map((engine) => KEY_OF[engine]);
+    this.#texts = texts;
   }
 
-  start(): void {
-    this.#stops.push(this.#editor.store.listen(() => this.#changed(), { scope: "document" }));
+  /** Starts reading. The returned function stops it and releases an image it was reading. */
+  start() {
+    this.#stops.push(this.#texts.start());
     const input = () => {
       this.#lastInput = performance.now();
     };
@@ -108,141 +75,39 @@ export class ImageText {
       this.#own.add(hash);
       this.#schedule(0);
     };
-    this.#files.onTextNotice = (message) => this.receive(message);
-    this.#images = this.#boardImages();
-    void this.#refresh();
+    this.#stops.push(
+      this.#texts.attach({
+        othersRead: () => {
+          if (this.#reading === null) this.#wait();
+        },
+        work: () => this.#schedule(0),
+      }),
+    );
+    this.#schedule(0);
+    return () => this.#dispose();
   }
 
-  dispose(): void {
+  #dispose() {
     this.#disposed = true;
     for (const stop of this.#stops) stop();
     if (this.#timer !== null) clearTimeout(this.#timer);
-    if (this.#settle !== null) clearTimeout(this.#settle);
     this.#files.onUploaded = null;
-    this.#files.onTextNotice = null;
     this.#reader.stop();
   }
 
-  #boardImages(): Set<string> {
-    const hashes = new Set<string>();
-    for (const record of this.#editor.store.allRecords()) {
-      if (record.typeName !== "shape" || record.type !== "image") continue;
-      const asset = (record.props as { assetId?: TLAssetId | null }).assetId;
-      if (asset === null || asset === undefined) continue;
-      const found = this.#editor.getAsset(asset);
-      if (found?.type !== "image" || found.props.mimeType === "image/svg+xml") continue;
-      const hash = imageHash(this.#editor, asset);
-      if (hash !== null) hashes.add(hash);
-    }
-    return hashes;
-  }
-
-  #changed(): void {
-    if (this.#settle !== null) return;
-    this.#settle = setTimeout(() => {
-      this.#settle = null;
-      const before = this.#images;
-      this.#images = this.#boardImages();
-      for (const hash of this.#images) this.#fetchStored(hash);
-      this.#count();
-      if ([...this.#images].some((hash) => !before.has(hash))) this.#schedule(0);
-    }, SETTLE_MS);
-  }
-
   async #request(path: string, init: RequestInit = {}): Promise<Response> {
-    return fetch(`${this.#files.path}${path}`, {
-      ...init,
-      headers: { Authorization: `Bearer ${await this.#keeper.pass()}`, ...init.headers },
-    });
-  }
-
-  async #refresh(thenRead = true): Promise<void> {
-    try {
-      const response = await this.#request("/text");
-      if (!response.ok) throw new Error(`status ${response.status}`);
-      const listing = (await response.json()) as Record<keyof Listing, Reading[]>;
-      for (const key of ["failed", "reading", "stored"] as const) {
-        this.#listing[key] = new Set(listing[key].map(({ engine, hash }) => pair(hash, engine)));
-      }
-    } catch (error) {
-      console.warn("board: could not list the images' text", error);
-    }
-    for (const hash of this.#images) this.#fetchStored(hash);
-    this.#count();
-    if (thenRead) this.#schedule(0);
-  }
-
-  #fetchStored(hash: string): void {
-    for (const key of Object.keys(TEXT_ENGINES) as EngineKey[]) {
-      const id = pair(hash, key);
-      if (!this.#listing.stored.has(id) || this.#fetching.has(id)) continue;
-      if (this.#results.get(hash)?.has(key) === true) continue;
-      this.#fetching.add(id);
-      void this.#request(`/${hash}/text/${key}`)
-        .then(async (response) => {
-          if (!response.ok) throw new Error(`status ${response.status}`);
-          this.#keep(hash, key, (await response.json()) as TextResult);
-        })
-        .catch((error: unknown) => console.warn("board: could not load an image's text", error))
-        .finally(() => this.#fetching.delete(id));
-    }
-  }
-
-  #keep(hash: string, key: EngineKey, result: TextResult): void {
-    const readings = this.#results.get(hash) ?? new Map<EngineKey, TextResult>();
-    readings.set(key, result);
-    this.#results.set(hash, readings);
-    this.#listing.stored.add(pair(hash, key));
-    this.#listing.reading.delete(pair(hash, key));
-    this.#search.setImageReadings(hash, [...readings.values()]);
-    this.#count();
-  }
-
-  /** Updates the local OCR listing when the room starts, releases, or stores a reading. */
-  receive(message: unknown): void {
-    if (!isNotice(message)) return;
-    for (const { engine, hash } of message.readings) {
-      const id = pair(hash, engine);
-      if (message.state === "reading") this.#listing.reading.add(id);
-      else this.#listing.reading.delete(id);
-      if (message.state === "stored") this.#listing.stored.add(id);
-    }
-    for (const { hash } of message.readings) if (this.#images.has(hash)) this.#fetchStored(hash);
-    this.#count();
-    if (message.state === "idle") this.#schedule(0);
-    else if (message.state === "reading" && this.#reading === null) this.#wait();
-  }
-
-  #has(hash: string, key: EngineKey, list: keyof Listing): boolean {
-    return this.#listing[list].has(pair(hash, key));
-  }
-
-  #missing(hash: string): EngineKey[] {
-    return this.#engines.filter(
-      (key) => !this.#has(hash, key, "stored") && !this.#has(hash, key, "failed"),
-    );
-  }
-
-  #count(): void {
-    const keys = Object.keys(TEXT_ENGINES) as EngineKey[];
-    let pending = 0;
-    for (const hash of this.#images) {
-      const reading = hash === this.#reading || keys.some((key) => this.#has(hash, key, "reading"));
-      const unread = !keys.some((key) => this.#has(hash, key, "stored"));
-      if (reading || (unread && this.#missing(hash).length > 0)) pending++;
-    }
-    this.pending.set(pending);
+    return this.#keeper.request(`/files${path}`, init);
   }
 
   #candidates(): string[] {
-    return [...new Set([...this.#images, ...this.#own])].filter(
-      (hash) => this.#missing(hash).length > 0,
+    return [...new Set([...this.#texts.images, ...this.#own])].filter(
+      (hash) => this.#texts.missing(hash).length > 0,
     );
   }
 
   #wait(): void {
     const othersReading = this.#candidates().some((hash) =>
-      this.#missing(hash).some((key) => this.#has(hash, key, "reading")),
+      this.#texts.missing(hash).some((key) => this.#texts.has(hash, key, "reading")),
     );
     this.#schedule(othersReading ? TAKEOVER_MS : FALLBACK_MS);
   }
@@ -257,8 +122,9 @@ export class ImageText {
   }
 
   async #tick(): Promise<void> {
-    if (this.#disposed || this.#reading !== null || this.#engines.length === 0) return;
-    if (document.visibilityState === "hidden") return;
+    // WARNING: Before the room's list arrives every image looks unread, so wait for it; its arrival is news that ticks again.
+    if (this.#disposed || this.#reading !== null || !this.#texts.listed) return;
+    if (this.#texts.engines.length === 0 || document.visibilityState === "hidden") return;
     // WARNING: Lease expiration sends no notice. Include images other browsers were reading so the room can reclaim them.
     const candidates = this.#candidates();
     if (candidates.length === 0) return;
@@ -272,7 +138,7 @@ export class ImageText {
     let claim: Claim | null = null;
     try {
       const response = await this.#request("/text/claim", {
-        body: JSON.stringify({ candidates, engines: this.#engines, prefer }),
+        body: JSON.stringify({ candidates, engines: this.#texts.engines, prefer }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
@@ -284,7 +150,7 @@ export class ImageText {
       return this.#schedule(this.#notBefore - performance.now());
     }
     if (claim === null) {
-      await this.#refresh(false);
+      await this.#texts.refresh();
       return this.#wait();
     }
     await this.#read(claim);
@@ -300,7 +166,6 @@ export class ImageText {
   async #read(claim: Claim): Promise<void> {
     const { hash, lease } = claim;
     this.#reading = hash;
-    this.#count();
     const renew = setInterval(() => {
       void this.#request("/text/renew", {
         body: JSON.stringify({ lease }),
@@ -342,7 +207,6 @@ export class ImageText {
       headers: { "Content-Type": "application/json" },
       method: "POST",
     }).catch(() => null);
-    this.#count();
   }
 
   async #store(hash: string, outcome: EngineOutcome, source: TextSource): Promise<void> {
@@ -362,6 +226,6 @@ export class ImageText {
       method: "PUT",
     });
     if (!response.ok) throw new Error(`${key}: status ${response.status}`);
-    this.#keep(hash, key, (await response.json()) as TextResult);
+    this.#texts.keep(hash, key, (await response.json()) as TextResult);
   }
 }

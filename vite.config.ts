@@ -15,7 +15,8 @@ import {
   THEME_COLOR,
 } from "./client/settings";
 import { LANDING_COPY } from "./client/src/front-copy";
-import { boardShell } from "./client/src/front-skeleton";
+import { frontView } from "./client/src/front-page";
+import { FRONT_SHELLS } from "./client/src/front-skeleton";
 
 // The tabletop's client in client/, built into dist/, which the Worker
 // serves (wrangler.json "assets"). `bun run dev` serves it here with hot
@@ -136,8 +137,9 @@ function tabletop(): Plugin {
       return id === BRAND_MODULE ? `\0${BRAND_MODULE}` : null;
     },
     transformIndexHtml(html, { bundle, originalUrl, path }) {
-      if (!bundle && settings.mode === "standalone" && originalUrl?.split("?")[0] === "/boards") {
-        html = html.replace("<!-- boards-shell -->", boardShell);
+      const front = frontView(originalUrl?.split("?")[0] ?? "");
+      if (!bundle && settings.mode === "standalone" && front !== null) {
+        html = html.replace("<!-- front-shell -->", FRONT_SHELLS[front]);
       }
       if (settings.mode === "standalone" && !bundle && originalUrl?.split("?")[0] === "/") {
         html = html.replace("<!-- landing-preview -->", LANDING_PREVIEW);
@@ -177,7 +179,7 @@ function tabletop(): Plugin {
             (file) => `<link rel="preload" as="style" crossorigin href="/${escapeHtml(file)}">`,
           ),
         ];
-        // The Worker unwraps these inert hints only for the standalone public board.
+        // The landing page activates these on load, and the board list warms the editor on intent.
         html = html.replace(
           "</head>",
           `<template data-board-preloads>${hints.join("")}</template></head>`,

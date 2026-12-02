@@ -2,6 +2,7 @@ import type { ChatMessage } from "./chat";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll } from "./dice-notation";
 
+import { frontView } from "../client/src/front-page";
 import {
   AVATAR_HEADER,
   type AvatarSource,
@@ -25,7 +26,7 @@ import {
   verifyPass,
 } from "./pass";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
-import { aliasRedirect, serveBoards, serveSite } from "./site";
+import { aliasRedirect, serveFront, serveSite } from "./site";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
 import { Standalone, type StandaloneEnv } from "./standalone/routes";
 import { hasActiveSession } from "./standalone/store";
@@ -118,7 +119,8 @@ async function newLinkOf(request: Request, verifier: Verifier | null, board: str
 
 const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
-const ACTION = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|rolls?|summon)$/u;
+const ACTION =
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|rolls?|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -147,20 +149,41 @@ async function summon(request: Request, room: DurableObjectStub<BoardRoom>, pass
   return refusal === null ? new Response(null, { status: 204 }) : answer(refusal);
 }
 
+async function chat(
+  request: Request,
+  room: DurableObjectStub<BoardRoom>,
+  pass: Pass,
+  limiter: Env["Limiter"],
+) {
+  if (request.method === "GET") return answer(await room.chatHistory(pass));
+  if (request.method !== "POST") return new Response(null, { status: 404 });
+  const address = limiter?.get(limiter.idFromName(await addressKey(request)));
+  if (address && !(await address.take("chat", MAX_CHAT_MESSAGES_PER_MINUTE, 60_000))) {
+    return answer("too-fast");
+  }
+  const body = await readCapped(request.body, {
+    declared: Number(request.headers.get("Content-Length")),
+    max: 4 * MAX_CHAT_LENGTH,
+  });
+  if (body === "too-large") return new Response(null, { status: 413 });
+  const text = new TextDecoder().decode(body).trim();
+  if (text === "" || text.length > MAX_CHAT_LENGTH) return new Response(null, { status: 400 });
+  return answerRoll(await room.sendChat(pass, text));
+}
+
 async function rooms(
   request: Request,
   env: Env,
   config: Config,
   verifiers: Verifiers,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
   const [, filesOf, file] = FILES.exec(url.pathname) ?? [];
   const [, board = filesOf, action] = ACTION.exec(url.pathname) ?? [];
   if (board === undefined) return new Response("Not found", { status: 404 });
-  if (action === "chat" && (config.mode !== "standalone" || board !== PUBLIC_BOARD)) {
-    return new Response("Not found", { status: 404 });
-  }
   const secret = isSecretLayer(board);
+  if (action === "chat" && secret) return new Response("Not found", { status: 404 });
   if (secret && (config.mode !== "standalone" || board === secretLayerOf(PUBLIC_BOARD))) {
     return new Response("Not found", { status: 404 });
   }
@@ -184,6 +207,7 @@ async function rooms(
         board: filesOf,
         bucket: env.Files,
         config,
+        ctx,
         passOf,
         room,
         secret,
@@ -211,22 +235,8 @@ async function rooms(
   if (action === "summon") return summon(request, room, pass);
 
   if (action === "chat") {
-    if (request.method === "GET") return answer(await room.chatHistory(pass));
-    if (request.method !== "POST" || env.Limiter === undefined)
-      return new Response(null, { status: 404 });
-    const key = await addressKey(request);
-    const limiter = env.Limiter.get(env.Limiter.idFromName(key));
-    if (!(await limiter.take("public-chat", MAX_CHAT_MESSAGES_PER_MINUTE, 60_000))) {
-      return answer("too-fast");
-    }
-    const body = await readCapped(request.body, {
-      declared: Number(request.headers.get("Content-Length")),
-      max: 4 * MAX_CHAT_LENGTH,
-    });
-    if (body === "too-large") return new Response(null, { status: 413 });
-    const text = new TextDecoder().decode(body).trim();
-    if (text === "" || text.length > MAX_CHAT_LENGTH) return new Response(null, { status: 400 });
-    return answerRoll(await room.sendChat(pass, text));
+    // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
+    return chat(request, room, pass, board === PUBLIC_BOARD ? env.Limiter : undefined);
   }
 
   if (action === "connect" && request.headers.get("Upgrade") === "websocket") {
@@ -241,6 +251,9 @@ async function rooms(
     return room.fetch(forwarded);
   }
   if (action === "rolls" && request.method === "GET") return answer(await room.rolls(pass));
+  if (action === "search" && secret && request.method === "GET") {
+    return answer(await room.searchList(pass));
+  }
   if (action === "roll" && request.method === "POST") {
     const body = await request.json().catch(() => null);
     if (typeof body === "object" && body !== null && "expression" in body) {
@@ -259,7 +272,7 @@ async function rooms(
   return new Response("Not found", { status: 404 });
 }
 
-async function routeRequest(request: Request, env: Env): Promise<Response> {
+async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   let config: Config;
   let verifiers: Verifiers;
   try {
@@ -273,7 +286,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
   const moved = aliasRedirect(request, config.hosts);
   if (moved !== null) return moved;
   const { pathname } = new URL(request.url);
-  if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers);
+  if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers, ctx);
   if (config.mode === "standalone") {
     if (env.DB === undefined || env.Limiter === undefined) {
       console.error(
@@ -292,8 +305,13 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       config,
       verifiers.keys!,
     );
-    if (pathname === "/boards" && (request.method === "GET" || request.method === "HEAD")) {
-      return serveBoards(request, env.ASSETS, config, own);
+    const view = frontView(pathname);
+    if (
+      view !== null &&
+      (view !== "assistants" || config.assistants === true) &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return serveFront(request, env.ASSETS, config, own, view);
     }
     const route = own.route(request);
     if (route !== null) return route;
@@ -301,9 +319,18 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
   return serveSite(request, env, config);
 }
 
-export async function handle(request: Request, env: Env) {
+function quotaRoute(path: string) {
+  if (path.startsWith("/auth/")) return "auth";
+  if (path.startsWith("/b/") || path.startsWith("/api/b/")) return "share";
+  if (path.startsWith("/p/")) return "published-image";
+  if (ROOMS.test(path)) return "room";
+  if (path.startsWith("/api/")) return "api";
+  return "site";
+}
+
+export async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
   try {
-    return await routeRequest(request, env);
+    return await routeRequest(request, env, ctx);
   } catch (error) {
     if (
       !(error instanceof Error) ||
@@ -316,8 +343,9 @@ export async function handle(request: Request, env: Env) {
     const day = 24 * 60 * 60 * 1000;
     const retry = Math.ceil((day - (now % day)) / 1000);
     const headers = { "Cache-Control": "no-store", "Retry-After": String(retry) };
-    console.error(JSON.stringify({ event: "tabletop.daily-server-limit", path }));
-    return path.startsWith("/auth/")
+    const route = quotaRoute(path);
+    console.error(JSON.stringify({ event: "tabletop.daily-server-limit", route }));
+    return route === "auth"
       ? new Response("Little Table reached its daily server limit. Try again after 00:00 UTC.", {
           headers,
           status: 503,

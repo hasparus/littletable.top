@@ -5,6 +5,7 @@ import type { ClientSettings, Language } from "../settings";
 import { type Door, knock } from "./bootstrap";
 import { COPY, fill } from "./copy";
 import { FRONT_COPY, LANDING_COPY } from "./front-copy";
+import { frontView } from "./front-page";
 import { landingPreview } from "./landing-preview";
 
 declare const __TABLETOP__: ClientSettings;
@@ -52,10 +53,35 @@ if (matchMedia("(prefers-color-scheme: dark)").matches) {
 }
 
 const root = document.querySelector<HTMLElement>("[data-board-root]")!;
+function warmBoardLinks() {
+  const hints = document.querySelector<HTMLTemplateElement>("template[data-board-preloads]");
+  if (!hints) return;
+  const listeners = new AbortController();
+  const warm = (event: Event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('a[href^="/b/"]')) return;
+    listeners.abort();
+    for (const asset of hints.content.querySelectorAll<HTMLLinkElement>("link")) {
+      if (asset.as === "font") continue;
+      asset.fetchPriority = "low";
+      document.head.append(asset);
+    }
+    hints.remove();
+  };
+  root.addEventListener("pointerover", warm, { signal: listeners.signal });
+  root.addEventListener("focusin", warm, { signal: listeners.signal });
+}
+
 async function mount(): Promise<void> {
-  if (settings.hosted === null && location.pathname === "/boards") {
+  const view = frontView(location.pathname);
+  if (settings.hosted === null && view !== null) {
+    if (view === "boards") warmBoardLinks();
     const { mountFront } = await import("./mount-front");
-    mountFront(root, { copy: FRONT_COPY[language], locale: language, name: settings.name });
+    await mountFront(root, {
+      copy: FRONT_COPY[language],
+      locale: language,
+      name: settings.name,
+      view,
+    });
     return;
   }
   const landing = isPublic ? { copy: LANDING_COPY } : undefined;

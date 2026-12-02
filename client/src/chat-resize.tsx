@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { Icon } from "./icons";
+import { isPhone } from "./phone";
 import { PANEL_ID, useBoardUi } from "./ui";
 
 export type ChatSize = { height?: number; width?: number; left?: number; bottom?: number };
@@ -51,7 +52,6 @@ type Drag = {
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const desktop = () => matchMedia("(min-width: 40rem)").matches;
 const margin = 8;
 
 function widthLimits(panel: HTMLElement) {
@@ -64,7 +64,7 @@ function widthLimits(panel: HTMLElement) {
 
 export function useChatMove(
   sheet: RefObject<HTMLElement | null>,
-  layout: { change: (size: ChatSize) => void; size: ChatSize } | undefined,
+  layout: { change: (size: ChatSize) => void; size: ChatSize },
   keyboardArea: { bottom: number; height: number } | undefined,
 ) {
   const drag = useRef<{
@@ -76,11 +76,10 @@ export function useChatMove(
     x: number;
     y: number;
   } | null>(null);
-  if (!layout) return;
 
   return {
     onPointerDown(event: PointerEvent<HTMLHeadingElement>) {
-      if (!desktop() || !event.isPrimary || event.button !== 0 || drag.current || !sheet.current)
+      if (isPhone() || !event.isPrimary || event.button !== 0 || drag.current || !sheet.current)
         return;
       event.preventDefault();
       const rect = sheet.current.getBoundingClientRect();
@@ -130,7 +129,7 @@ function resize(
   dy: number,
 ) {
   const next = { ...size };
-  if (desktop() && (edge.includes("e") || edge.includes("w"))) {
+  if (!isPhone() && (edge.includes("e") || edge.includes("w"))) {
     const left = edge.includes("w")
       ? clamp(rect.left + dx, margin, rect.right - limits.min)
       : rect.left;
@@ -152,7 +151,7 @@ function resize(
       : rect.bottom;
     if (top !== rect.top || bottom !== rect.bottom) {
       next.height = bottom - top;
-      if (desktop()) next.bottom = innerHeight - bottom;
+      if (!isPhone()) next.bottom = innerHeight - bottom;
     }
   }
   return next;
@@ -202,7 +201,7 @@ export function ChatResize({
           ? {}
           : resize(size, rect, limits, "ne", 120, -120),
       );
-    } else if (dy || (dx && desktop())) {
+    } else if (dy || (dx && !isPhone())) {
       change(resize(size, rect, limits, dy ? "n" : "e", dx, dy));
     } else return;
     event.preventDefault();

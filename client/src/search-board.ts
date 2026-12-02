@@ -1,81 +1,25 @@
-import {
-  atom,
-  type Editor,
-  type RecordsDiff,
-  type TLAssetId,
-  type TLPageId,
-  type TLRecord,
-  type TLShape,
-  type TLShapeId,
+import type { Signal } from "@tldraw/state";
+import type {
+  Editor,
+  RecordsDiff,
+  TLAssetId,
+  TLPageId,
+  TLRecord,
+  TLShape,
+  TLShapeId,
 } from "tldraw";
 
-import type { TextResult } from "../../src/text-result";
+import type { Hit, Point } from "./search-index";
+import type { OpenLayer } from "./search-layer";
+import type { StoredText } from "./stored-text";
 
+import { fileHash, findableOf, linkedAsset } from "../../src/search-list";
+import { fold } from "../../src/search-text";
 import { imageQuadToPage } from "./image-quad";
-import { placeName } from "./places";
-import { BoardIndex, type Hit, type Point, type SearchDoc } from "./search-index";
-import { fold, richTextWords } from "./search-text";
-import { linesToIndex } from "./text-filter";
+import { LayerIndex } from "./layer-index";
+import { placesOn } from "./places";
 
 const SETTLE_MS = 250;
-
-function textsOf(editor: Editor, shape: TLShape): string[] {
-  const util = editor.getShapeUtil(shape);
-  const { richText } = shape.props as { richText?: unknown };
-  const own = richText === undefined ? util.getText(shape) : richTextWords(richText);
-  const texts: string[] = [];
-  for (const text of [util.getAriaDescriptor(shape), own]) {
-    if (text === undefined || text.trim().length === 0) continue;
-    if (texts.some((kept) => fold(kept) === fold(text))) continue;
-    texts.push(text);
-  }
-  return texts;
-}
-
-function docsOf(editor: Editor, shape: TLShape, page: TLPageId): SearchDoc[] {
-  const docs: SearchDoc[] = [];
-  const name = placeName(shape);
-  if (name !== null) {
-    docs.push({ id: `${shape.id}#place`, kind: "place", page, shape: shape.id, text: name });
-  }
-  const texts = textsOf(editor, shape);
-  if (texts.length > 0) {
-    docs.push({
-      id: `${shape.id}#text`,
-      kind: "native",
-      page,
-      shape: shape.id,
-      text: texts.join("\n"),
-    });
-  }
-  return docs;
-}
-
-const assetOf = (shape: TLShape): TLAssetId | null => {
-  const { assetId } = shape.props as { assetId?: unknown };
-  return typeof assetId === "string" ? (assetId as TLAssetId) : null;
-};
-
-const HASH_IN_SRC = /\/files\/([0-9a-f]{64})$/u;
-
-/** Returns the image bytes’ SHA-256 from its board file URL, or null for external images. */
-export function imageHash(editor: Editor, asset: TLAssetId): string | null {
-  const record = editor.getAsset(asset);
-  if (record?.type !== "image" || typeof record.props.src !== "string") return null;
-  return HASH_IN_SRC.exec(record.props.src)?.[1] ?? null;
-}
-
-function readDocs(shape: TLShapeId, page: TLPageId, readings: readonly TextResult[]): SearchDoc[] {
-  return linesToIndex(readings).map((line, at) => ({
-    id: `${shape}#ocr:${at}`,
-    kind: "ocr",
-    page,
-    region: line.region,
-    shape,
-    text: line.text,
-    words: line.words,
-  }));
-}
 
 const tokens = (text: string) =>
   fold(text)
@@ -102,35 +46,47 @@ function whenIdle(run: (left: () => number) => void): () => void {
 const MIN_SLICE = 25;
 
 /** Maintains a browser-local search index for every page of the board. */
-export class BoardSearch {
-  /** Advances whenever the index catches up, so an open result list can refresh. */
-  readonly version = atom("board search version", 0);
-  readonly #editor: Editor;
-  readonly #index = new BoardIndex();
+export class BoardSearch implements OpenLayer {
+  readonly editor: Editor;
+  readonly open = true;
+  readonly pending: Signal<number>;
+  readonly secret: boolean;
+  readonly #layer: LayerIndex;
   readonly #changed = new Set<TLShapeId>();
   readonly #moved = new Set<TLShapeId>();
   readonly #gonePages = new Set<TLPageId>();
   readonly #changedAssets = new Set<TLAssetId>();
   readonly #shapesOfAsset = new Map<TLAssetId, Set<TLShapeId>>();
-  readonly #readings = new Map<string, TextResult[]>();
   #watching = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #cancelIdle: (() => void) | null = null;
-  readonly #stop: () => void;
 
-  constructor(editor: Editor) {
-    this.#editor = editor;
-    this.#stop = editor.store.listen(({ changes }) => this.#note(changes), { scope: "document" });
-    for (const page of editor.getPages()) {
-      for (const id of editor.getPageShapeIds(page)) this.#changed.add(id);
-    }
-    this.#warm();
+  constructor(editor: Editor, { secret, texts }: { secret: boolean; texts: StoredText }) {
+    this.editor = editor;
+    this.secret = secret;
+    this.#layer = new LayerIndex(texts);
+    this.pending = this.#layer.pending;
   }
 
-  dispose(): void {
-    this.#stop();
-    if (this.#timer !== null) clearTimeout(this.#timer);
-    this.#cancelIdle?.();
+  /** Starts following the board and loading its images' text. The returned function stops both. */
+  start() {
+    const stops = [
+      this.editor.store.listen(({ changes }) => this.#note(changes), { scope: "document" }),
+      this.#layer.start(),
+    ];
+    for (const page of this.editor.getPages()) {
+      for (const id of this.editor.getPageShapeIds(page)) this.#changed.add(id);
+    }
+    // WARNING: An empty board has nothing to catch up on, and must still drop what the layer's list asked for.
+    if (this.#changed.size === 0) this.#layer.settle();
+    this.#warm();
+    return () => {
+      for (const stop of stops) stop();
+      if (this.#timer !== null) clearTimeout(this.#timer);
+      this.#timer = null;
+      this.#cancelIdle?.();
+      this.#cancelIdle = null;
+    };
   }
 
   #warm(): void {
@@ -170,50 +126,31 @@ export class BoardSearch {
     }, SETTLE_MS);
   }
 
-  #put(index: BoardIndex, shape: TLShape): void {
-    const page = this.#editor.getAncestorPageId(shape);
+  #put(shape: TLShape): void {
+    const page = this.editor.getAncestorPageId(shape);
     if (page === undefined) {
-      index.removeShape(shape.id);
+      this.#layer.remove(shape.id);
       return;
     }
-    index.setShape(shape.id, page, docsOf(this.#editor, shape, page));
-    const asset = assetOf(shape);
-    if (asset !== null) {
-      const shapes = this.#shapesOfAsset.get(asset) ?? new Set();
-      shapes.add(shape.id);
-      this.#shapesOfAsset.set(asset, shapes);
-      const hash = shape.type === "image" ? imageHash(this.#editor, asset) : null;
-      const readings = hash === null ? undefined : this.#readings.get(hash);
-      if (readings !== undefined) index.setImageText(shape.id, readDocs(shape.id, page, readings));
-    }
-  }
-
-  /** Replaces readings for every shape using these bytes, including shapes added later. */
-  setImageReadings(hash: string, readings: readonly TextResult[]): void {
-    this.#readings.set(hash, [...readings]);
-    for (const [asset, shapes] of this.#shapesOfAsset) {
-      if (imageHash(this.#editor, asset) !== hash) continue;
-      for (const id of shapes) {
-        const shape = this.#editor.getShape(id);
-        const page = shape === undefined ? undefined : this.#editor.getAncestorPageId(shape);
-        if (page !== undefined) this.#index.setImageText(id, readDocs(id, page, readings));
-      }
-    }
-    this.version.update((version) => version + 1);
+    this.#layer.put(findableOf(shape, page, (id) => this.editor.getAsset(id)));
+    const asset = linkedAsset(shape);
+    if (asset === null) return;
+    const shapes = this.#shapesOfAsset.get(asset) ?? new Set();
+    shapes.add(shape.id);
+    this.#shapesOfAsset.set(asset, shapes);
   }
 
   #descendants(id: TLShapeId): TLShapeId[] {
-    return this.#editor
+    return this.editor
       .getSortedChildIdsForParent(id)
       .flatMap((child) => [child, ...this.#descendants(child)]);
   }
 
   #catchUp(left: () => number = () => Infinity): void {
-    const index = this.#index;
     const work = this.#changed.size + this.#moved.size + this.#gonePages.size;
     if (work + this.#changedAssets.size === 0) return;
     const started = performance.now();
-    for (const page of this.#gonePages) index.removePage(page);
+    for (const page of this.#gonePages) this.#layer.removePage(page);
     for (const id of this.#moved) {
       this.#changed.add(id);
       for (const child of this.#descendants(id)) this.#changed.add(child);
@@ -226,15 +163,15 @@ export class BoardSearch {
     let done = 0;
     for (const id of this.#changed) {
       if (done >= MIN_SLICE && left() <= 1) break;
-      const shape = this.#editor.getShape(id);
-      if (shape === undefined) index.removeShape(id);
-      else this.#put(index, shape);
+      const shape = this.editor.getShape(id);
+      if (shape === undefined) this.#layer.remove(id);
+      else this.#put(shape);
       this.#changed.delete(id);
       done++;
     }
     this.#gonePages.clear();
+    this.#layer.settle();
     performance.measure("board-search:update", { start: started });
-    this.version.update((version) => version + 1);
   }
 
   /** Finishes indexing immediately and keeps the index current until the returned function is called. */
@@ -247,26 +184,34 @@ export class BoardSearch {
   }
 
   search(query: string): Hit[] {
-    return this.#index.search(query);
+    return this.#layer.search(query);
+  }
+
+  places() {
+    return placesOn(this.editor);
+  }
+
+  pageName(page: TLPageId) {
+    return this.editor.getPages().length > 1 ? (this.editor.getPage(page)?.name ?? null) : null;
   }
 
   /** Returns the current outline of the matched shape or OCR words, or null if the shape is gone. */
   regionOf(hit: Pick<Hit, "doc" | "terms">): Found | null {
     const { doc } = hit;
-    const shape = this.#editor.getShape(doc.shape);
+    const shape = this.editor.getShape(doc.shape);
     if (shape === undefined) return null;
-    const transform = this.#editor.getShapePageTransform(shape);
-    const outline = transform.applyToPoints(this.#editor.getShapeGeometry(shape).bounds.corners);
+    const transform = this.editor.getShapePageTransform(shape);
+    const outline = transform.applyToPoints(this.editor.getShapeGeometry(shape).bounds.corners);
     if (doc.region === undefined || shape.type !== "image")
       return { hidden: false, polygon: outline };
-    const asset = this.#editor.getAsset(shape.props.assetId ?? ("" as TLAssetId));
+    const asset = this.editor.getAsset(shape.props.assetId ?? ("" as TLAssetId));
     if (asset?.type !== "image") return { hidden: false, polygon: outline };
     const matched = (doc.words ?? []).filter((word) =>
       tokens(word.text).some((token) => hit.terms.includes(token)),
     );
     const regions = matched.length > 0 ? matched.map((word) => word.region) : [doc.region];
     // WARNING: tldraw can round asset dimensions. Use the decoded size to project OCR coordinates.
-    const read = this.#readings.get(imageHash(this.#editor, asset.id) ?? "")?.[0]?.image;
+    const read = this.#layer.readings(fileHash(asset.props.src) ?? "")[0]?.image;
     const size =
       read === undefined
         ? { h: asset.props.h, w: asset.props.w }

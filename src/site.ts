@@ -1,9 +1,13 @@
+import type { FrontState } from "../client/src/front-app";
+import type { FrontPage, FrontView } from "../client/src/front-page";
 import type { Config, Hosts, StandaloneConfig } from "./config";
 import type { PreviewBindings } from "./share-preview";
 import type { Standalone } from "./standalone/routes";
 import type { Board } from "./standalone/store";
 
-import { renderBoards } from "./render-boards";
+import { FRONT_COPY, FRONT_TITLES } from "../client/src/front-copy";
+import { ASSISTANTS_SIGN_IN } from "../client/src/front-page";
+import { renderFront } from "./render-front";
 import { composeBoardPreview } from "./share-preview";
 import { Store } from "./standalone/store";
 
@@ -21,14 +25,17 @@ const SCRIPT_SRC = ["'self'", "'wasm-unsafe-eval'"];
 const WORKER_SRC = ["'self'"];
 const POSTHOG_ASSETS = "https://us-assets.i.posthog.com";
 
-function posthogToken(config: Config, pathname: string): string | undefined {
-  return config.mode === "standalone" &&
-    (pathname === "/" ||
-      pathname === "/docs" ||
-      pathname === "/docs/" ||
-      pathname === "/docs/index.html")
-    ? config.posthogWebProjectToken
-    : undefined;
+function posthogToken(config: Config, pathname: string) {
+  const tracked =
+    pathname === "/" ||
+    pathname === "/index.html" ||
+    pathname === "/docs" ||
+    pathname === "/docs/" ||
+    pathname === "/docs/index.html" ||
+    pathname === "/boards" ||
+    pathname === "/assistants" ||
+    SHELL.test(pathname);
+  return config.mode === "standalone" && tracked ? config.posthogWebProjectToken : undefined;
 }
 
 export function contentSecurityPolicy(request: Request, config: Config): string {
@@ -43,11 +50,7 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
     "connect-src": connect,
     "default-src": ["'none'"],
     "font-src": ["'self'"],
-    "form-action": [
-      pathname === "/assistants" && config.mode === "standalone" && config.assistants
-        ? "'self'"
-        : "'none'",
-    ],
+    "form-action": ["'none'"],
     "frame-ancestors": ["'none'"],
     // WARNING: Blocking blob: images breaks tldraw's preview while the upload is in flight.
     "img-src": ["'self'", "data:", "blob:"],
@@ -80,7 +83,24 @@ export function harden(response: Response, request: Request, config: Config): Re
   if (new URL(request.url).protocol === "https:") {
     headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
-  return hardened;
+  const token = posthogToken(config, new URL(request.url).pathname);
+  if (
+    token === undefined ||
+    !hardened.ok ||
+    hardened.body === null ||
+    !headers.get("Content-Type")?.startsWith("text/html")
+  )
+    return hardened;
+  return new HTMLRewriter()
+    .on("head", {
+      element(head) {
+        head.append(
+          `<meta name="posthog-project-token" content="${htmlAttribute(token)}"><meta name="little-table-support">`,
+          { html: true },
+        );
+      },
+    })
+    .transform(hardened);
 }
 
 const SHELL = /^\/b\/([A-Za-z0-9]{1,64})\/?$/u;
@@ -107,20 +127,6 @@ const htmlAttribute = (text: string) =>
     .replaceAll('"', "&quot;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
-
-function withPostHog(page: Response, config: Config, path: string) {
-  const token = posthogToken(config, path);
-  if (token === undefined || !page.ok || page.body === null) return page;
-  return new HTMLRewriter()
-    .on("head", {
-      element: (head) => {
-        head.append(`<meta name="posthog-project-token" content="${htmlAttribute(token)}">`, {
-          html: true,
-        });
-      },
-    })
-    .transform(page);
-}
 
 // WARNING: Link preview crawlers need metadata in the HTML before client JavaScript runs.
 function withOpenGraph(page: Response, url: URL, config: StandaloneConfig, board?: Board) {
@@ -162,9 +168,6 @@ function withOpenGraph(page: Response, url: URL, config: StandaloneConfig, board
     })
     .on("head", {
       element: (head) => {
-        if (config.posthogWebProjectToken) {
-          head.append('<meta name="little-table-support">', { html: true });
-        }
         const tags = Object.entries(graph).map(
           ([name, value]) => `<meta property="og:${name}" content="${htmlAttribute(value)}">`,
         );
@@ -182,16 +185,50 @@ function withOpenGraph(page: Response, url: URL, config: StandaloneConfig, board
     .transform(page);
 }
 
-export async function serveBoards(
+const FRONT_PAGES = {
+  assistants: {
+    load: async (own, request) => {
+      const initialPage = await own.assistantsPage(request);
+      if (initialPage === "signed-out") return initialPage;
+      const page: FrontPage = { initialPage, view: "assistants" };
+      return page;
+    },
+    signIn: ASSISTANTS_SIGN_IN,
+  },
+  boards: {
+    load: async (own, request) => ({
+      failed: new URL(request.url).searchParams.get("sign-in") === "failed",
+      initialPage: await own.boardPage(request),
+      view: "boards",
+    }),
+    signIn: null,
+  },
+} satisfies Record<
+  FrontView,
+  {
+    load: (own: Standalone, request: Request) => Promise<FrontPage | "signed-out">;
+    signIn: string | null;
+  }
+>;
+
+/** Serves `/boards` and `/assistants`: the shell with the page rendered for hydration. */
+export async function serveFront(
   request: Request,
   assets: Fetcher,
   config: StandaloneConfig,
   own: Standalone,
+  view: FrontView,
 ) {
+  const { load, signIn } = FRONT_PAGES[view];
+  const data = request.method === "HEAD" ? null : await load(own, request);
+  const signedOut =
+    data === null ? signIn !== null && !(await own.signedIn(request)) : data === "signed-out";
+  if (signedOut && signIn !== null) {
+    return harden(Response.redirect(new URL(signIn, request.url), 302), request, config);
+  }
   const page = await shell(request, assets, config);
   page.headers.set("Cache-Control", "private, no-store");
-  if (!page.ok || page.body === null || request.method === "HEAD") return page;
-  const data = await own.boardPage(request);
+  if (!page.ok || page.body === null || data === null || data === "signed-out") return page;
   const url = new URL(request.url);
   const requested = [
     url.searchParams.get("lang"),
@@ -200,6 +237,7 @@ export async function serveBoards(
       .map((tag) => tag.split(";")[0]?.trim().split("-")[0]),
   ];
   let locale = requested.find((tag) => tag === "en" || tag === "pl");
+  const name = config.displayName;
   return new HTMLRewriter()
     .on("template[data-landing-prerender]", {
       element: (template) => {
@@ -212,19 +250,25 @@ export async function serveBoards(
         html.setAttribute("lang", locale);
       },
     })
+    .on("head title", {
+      element(title) {
+        if (data.initialPage === "signed-out") return;
+        const copy = FRONT_COPY[locale ?? "en"];
+        title.setInnerContent(`${copy[FRONT_TITLES[view]]} · ${name}`);
+      },
+    })
     .on("[data-board-root]", {
       element(root) {
-        const state = {
-          failed: url.searchParams.get("sign-in") === "failed",
-          initialPage: data,
+        const state: FrontState = {
           locale: locale ?? "en",
-          name: config.displayName,
+          name,
+          page: data,
           support: config.posthogWebProjectToken !== undefined,
-        } as const;
+        };
         root.setAttribute("class", "fixed inset-0 overflow-y-auto bg-background");
-        root.setInnerContent(renderBoards(state), { html: true });
+        root.setInnerContent(renderFront(state), { html: true });
         root.after(
-          `<script type="application/json" id="boards-state">${JSON.stringify(state).replaceAll("<", String.raw`\u003c`)}</script>`,
+          `<script type="application/json" id="front-state">${JSON.stringify(state).replaceAll("<", String.raw`\u003c`)}</script>`,
           { html: true },
         );
       },
@@ -234,7 +278,11 @@ export async function serveBoards(
 
 type SiteBindings = PreviewBindings & { BOARD_DATA_SCOPE?: string; DB?: D1Database };
 
-export async function serveSite(request: Request, env: SiteBindings, config: Config) {
+export async function serveSite(
+  request: Request,
+  env: SiteBindings,
+  config: Config,
+): Promise<Response> {
   const { ASSETS: assets, DB: database } = env;
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -244,8 +292,7 @@ export async function serveSite(request: Request, env: SiteBindings, config: Con
     if (config.mode === "hosted") {
       return harden(Response.redirect(config.homeUrl, 302), request, config);
     }
-    const page = withOpenGraph(await shell(request, assets, config), url, config);
-    return withPostHog(page, config, url.pathname);
+    return withOpenGraph(await shell(request, assets, config), url, config);
   }
   const imageCode = BOARD_PREVIEW.exec(url.pathname)?.[1];
   if (imageCode !== undefined && config.mode === "standalone") {
@@ -285,5 +332,5 @@ export async function serveSite(request: Request, env: SiteBindings, config: Con
   if (file.ok && HASHED.test(url.pathname)) {
     file.headers.set("Cache-Control", "public, max-age=31536000, immutable");
   }
-  return withPostHog(file, config, url.pathname);
+  return file;
 }

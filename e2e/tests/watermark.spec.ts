@@ -1,7 +1,7 @@
 import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 
 import { HOST } from "../ports";
-import { closeSheet, collectCspViolations, openSheet, PHONE, reviewShot } from "./helpers";
+import { closeSheet, collectCspViolations, openSheet, PHONE, reviewShot, sheet } from "./helpers";
 
 // WARNING: The tldraw license requires its watermark to stay visible and interactive. The localhost prompt occupies the same target.
 
@@ -55,7 +55,7 @@ async function expectPhoneToolbar(page: Page, inlineStyles: boolean) {
   }
   expect(toolBounds.x + toolBounds.width).toBeLessThan(actionBounds.x);
 
-  const styles = (await page.getByTestId("mobile-styles.button").boundingBox())!;
+  const styles = (await page.getByRole("button", { exact: true, name: "Styles" }).boundingBox())!;
   if (inlineStyles) {
     const search = (await page.getByRole("button", { exact: true, name: "Search" }).boundingBox())!;
     expect(styles.y + styles.height / 2).toBeCloseTo(search.y + search.height / 2, 0);
@@ -132,23 +132,19 @@ for (const [name, device] of SCREENS) {
     }
     await reviewShot(page, `watermark-${name}`);
 
-    for (const sheet of ["Search", "People"]) {
-      const dialog = await openSheet(page, sheet);
-      await expectClearOf(page, dialog, `the ${sheet} sheet`);
+    for (const panel of ["Search", "People", "Dice"]) {
+      const dialog = await openSheet(page, panel);
       if (phone) {
         const dialogBounds = (await dialog.boundingBox())!;
-        const tools = (await page
-          .getByRole("toolbar", { exact: true, name: "Tools" })
-          .boundingBox())!;
-        const actions = (await page.locator("[data-board-toolbar-actions]").boundingBox())!;
-        expect(dialogBounds.x).toBeCloseTo(tools.x, 0);
-        expect(dialogBounds.x + dialogBounds.width).toBeCloseTo(actions.x + actions.width, 0);
-        expect(actions.y - dialogBounds.y - dialogBounds.height).toBeCloseTo(8, 0);
+        expect(dialogBounds.x).toBe(0);
+        expect(dialogBounds.width).toBeCloseTo(width, 0);
+        expect(dialogBounds.y + dialogBounds.height).toBeCloseTo(height, 0);
+      } else {
+        await expectClearOf(page, dialog, `the ${panel} sheet`);
       }
-      await closeSheet(page, sheet);
+      if (panel !== "Dice") await closeSheet(page, panel);
     }
-    const dice = await openSheet(page, "Dice");
-    await expectClearOf(page, dice, "the Dice sheet");
+    const dice = sheet(page, "Dice");
     await reviewShot(page, `watermark-${name}-sheet`);
     await dice.getByRole("button", { exact: true, name: "Add d20" }).click();
     await dice.getByRole("button", { exact: true, name: "Roll d20" }).click();

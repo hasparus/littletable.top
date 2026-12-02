@@ -22,13 +22,16 @@ function expectCardPixels(bytes: ArrayBuffer, background: number[]) {
   try {
     expect([composition.get_width(), composition.get_height()]).toEqual([1200, 630]);
     const pixels = composition.get_raw_pixels();
+    const at = (x: number, y: number) => [
+      ...pixels.slice((y * 1200 + x) * 4, (y * 1200 + x + 1) * 4),
+    ];
     const { height, left, top, width } = SHARE_ART_WINDOW;
-    const leftSample = ((top + height / 2) * 1200 + left + width / 4) * 4;
-    const rightSample = leftSample + (width / 2) * 4;
-    expect([...pixels.slice(0, 4)]).toEqual([37, 34, 32, 255]);
-    expect([...pixels.slice(4, 8)]).toEqual(background);
-    expect([...pixels.slice(leftSample, leftSample + 4)]).toEqual(background);
-    expect([...pixels.slice(rightSample, rightSample + 4)]).toEqual([255, 0, 0, 255]);
+    const middle = top + height / 2;
+    expect(at(0, 0)).toEqual([37, 34, 32, 255]);
+    expect(at(1, 0)).toEqual(background);
+    expect(at(left + width / 2, top)).toEqual(background);
+    expect(at(left, middle)).toEqual([255, 0, 0, 255]);
+    expect(at(left + width - 1, middle)).toEqual([255, 0, 0, 255]);
   } finally {
     composition.free();
   }
@@ -44,7 +47,9 @@ it("automatically composes a drawing for the current share link only", async () 
   const artwork = new Uint8Array(1200 * 630 * 4);
   artwork.set([37, 34, 32, 255]);
   const template = toPng(artwork, 1200, 630);
-  const drawing = toPng(new Uint8Array([0, 0, 0, 0, 255, 0, 0, 255]), 2, 1);
+  const transparent = [0, 0, 0, 0];
+  const red = [255, 0, 0, 255];
+  const drawing = toPng(new Uint8Array([...transparent, ...red, ...red, ...transparent]), 4, 1);
   const env = {
     ...standaloneEnv,
     ASSETS: {
