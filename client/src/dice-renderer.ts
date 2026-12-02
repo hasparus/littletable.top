@@ -1,7 +1,7 @@
 import type { DieMesh } from "./dice-mesh";
 
 import { add, type Quat, rotate, scale, type Vec } from "./dice-math";
-import { type Tray, TRAY_MARGIN } from "./dice-physics";
+import { BASE_TRAY, type Tray, TRAY_MARGIN } from "./dice-physics";
 
 /** Low quality uses one device pixel per CSS pixel and disables the clearcoat. */
 export type Tier = "full" | "low";
@@ -28,6 +28,11 @@ export type Pose = {
 export type Renderer = {
   dispose: () => void;
   draw: (poses: Pose[], tray: Tray, dark: boolean) => void;
+  /**
+   * Sends a model to the GPU and draws it once, leaving the canvas empty. Returns false when the
+   * model was already there.
+   */
+  prepare: (model: Model) => boolean;
   tier: Tier;
 };
 
@@ -539,6 +544,16 @@ export function createRenderer(
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
     draw,
+    prepare: (model) => {
+      if (lost || uploaded.has(model)) return false;
+      draw(
+        [{ dimmed: 0, model, position: [0, 0, 0], rotation: [0, 0, 0, 1], size: 1 }],
+        BASE_TRAY,
+        false,
+      );
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      return true;
+    },
     tier,
   };
 }

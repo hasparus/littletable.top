@@ -16,7 +16,7 @@ import {
   type Tier,
 } from "./dice-renderer";
 import { solid } from "./dice-solids";
-import { cameraFacingOf, type Die, type Planned, throwDice } from "./dice-throw";
+import { bodiesOf, cameraFacingOf, type Die, type Planned, throwDice } from "./dice-throw";
 
 type ThrowOptions = DiceControls & {
   /** The thrower's width-to-height ratio, which shapes the tray. */
@@ -190,28 +190,39 @@ export async function createDiceThrow(
         stop();
         finish = resolve;
         const thrownTray = trayOf(aspect);
-        const run = throwDice(dice, seed, { launch, tray: thrownTray });
+        const unprepared = [...new Set(bodiesOf(dice).map(({ kind }) => kind))];
+        let run: ReturnType<typeof throwDice> | null = null;
         let planned: Planned | null = null;
         let dimming: (number | null)[] = [];
         let facing: (Quat | null)[] = [];
-        let startedAt = 0;
+        let startedAt: number | null = null;
         let length = 0;
         const tick = (now: number) => {
           try {
             if (planned === null) {
-              if (!run.advance(performance.now() + SLICE_MS)) {
-                frameRequest = requestAnimationFrame(tick);
-                return;
+              // WARNING: Prepare dice kinds before the throw. Doing it in the first drawn frame drops frames.
+              let prepared = false;
+              while (!prepared && unprepared.length > 0) {
+                prepared = renderer.prepare(modelOf(unprepared.shift()!));
               }
-              planned = run.planned();
-              dimming = dimFrom(planned, kept);
-              facing = cameraFacingOf(planned, eyeOf(thrownTray));
-              startedAt = now;
-              length = Math.max(
-                planned.thrown.frames[0]!.length / FRAME_STRIDE - 1,
-                ...dimming.map((dim) => (dim === null ? 0 : dim + SETTLE_FADE_FRAMES)),
-              );
+              if (prepared) redraw();
+              else {
+                run ??= throwDice(dice, seed, { launch, tray: thrownTray });
+                if (run.advance(performance.now() + SLICE_MS)) {
+                  planned = run.planned();
+                  dimming = dimFrom(planned, kept);
+                  facing = cameraFacingOf(planned, eyeOf(thrownTray));
+                  length = Math.max(
+                    planned.thrown.frames[0]!.length / FRAME_STRIDE - 1,
+                    ...dimming.map((dim) => (dim === null ? 0 : dim + SETTLE_FADE_FRAMES)),
+                  );
+                }
+              }
+              frameRequest = requestAnimationFrame(tick);
+              return;
             }
+            // WARNING: Start the clock in the first drawn frame. An earlier start makes the dice skip as they appear.
+            startedAt ??= now;
             const frame = Math.min(((now - startedAt) / 1000) * FPS, length);
             shown = posesAt(planned, dimming, facing, frame);
             tray = thrownTray;
