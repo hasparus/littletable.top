@@ -7,7 +7,7 @@ export const POP_IN = {
   /** Duration in milliseconds. */
   ms: 280,
   /** How far past full size the dice grow. 0 grows without overshoot. */
-  overshoot: 1.2,
+  overshoot: 1.5,
 };
 
 /** Returns the dice's size factor and blur at a time since they first appeared. */
