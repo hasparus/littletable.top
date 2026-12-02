@@ -50,18 +50,27 @@ In the `production` GitHub Actions environment, set the Actions variable
 In that project, enable Session Replay. Under Support → Settings, enable
 Support and the in-app widget, then add `littletable.top` to Allowed domains.
 
-After deploying, visit the homepage and the dice docs. In PostHog, confirm a
+After deploying, visit a private board, the board list, and the dice docs. In PostHog, confirm a
 pageview in Web Analytics, a recording in Session Replay, and a test ticket
 in Support. Error Tracking receives uncaught browser errors and unhandled
-promise rejections from those pages. Source maps are not uploaded by this setup.
+promise rejections across the app. Source maps are uploaded separately.
 
 The SDK runs across Little Table's browser app, including private boards,
 the board list, and assistant settings. Replays omit board drawings, images,
-and Support conversations. Signed-in pages and private boards mask text and
+chat and Support conversations. Signed-in pages and private boards mask text and
 sensitive attributes, including form values. Board URLs are reduced to route
 patterns, and replay omits query strings, network payloads, and console logs.
 Support opens on the dice docs in a separate tab with the referrer suppressed.
 The production token activates capture on the standalone deployment.
+
+### Worker request logs
+
+Cloudflare Logs receives one structured event from the tabletop Worker per
+retained request. Each event includes the route category, mode, method, status,
+duration, and Cloudflare Ray ID. The Worker keeps failures and requests lasting
+at least one second, plus a 5% sample of other requests. In PostHog, board
+bootstrap exceptions include the Ray ID when available, so you can find the
+matching Worker event.
 
 ### Discord notifications
 

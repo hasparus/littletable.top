@@ -272,15 +272,27 @@ async function rooms(
   return new Response("Not found", { status: 404 });
 }
 
-async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+type RequestEvent = {
+  event: string;
+  mode?: Config["mode"];
+  problem?: string;
+};
+
+async function routeRequest(
+  request: Request,
+  env: Env,
+  event: RequestEvent,
+  ctx?: ExecutionContext,
+) {
   let config: Config;
   let verifiers: Verifiers;
   try {
     config = readConfig(env);
+    event.mode = config.mode;
     verifiers = await verifiersFor(config);
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
-    console.error(JSON.stringify({ event: "tabletop.misconfigured", problem: error.message }));
+    event.problem = "configuration";
     return new Response("This tabletop is not configured", { status: 500 });
   }
   const moved = aliasRedirect(request, config.hosts);
@@ -289,9 +301,7 @@ async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext):
   if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers, ctx);
   if (config.mode === "standalone") {
     if (env.DB === undefined || env.Limiter === undefined) {
-      console.error(
-        JSON.stringify({ event: "tabletop.misconfigured", problem: "no DB or Limiter" }),
-      );
+      event.problem = "missing-storage-binding";
       return new Response("This tabletop is not configured", { status: 500 });
     }
     const own = new Standalone(
@@ -319,7 +329,11 @@ async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext):
   return serveSite(request, env, config);
 }
 
-function quotaRoute(path: string) {
+function requestRoute(path: string) {
+  if (path === "/api/public-board/bootstrap") return "public-board-bootstrap";
+  if (/^\/api\/b\/[^/]+\/bootstrap$/u.test(path)) return "private-board-bootstrap";
+  if (path === "/") return "public-board";
+  if (path === "/boards" || path === "/assistants" || path === "/api/boards") return path;
   if (path.startsWith("/auth/")) return "auth";
   if (path.startsWith("/b/") || path.startsWith("/api/b/")) return "share";
   if (path.startsWith("/p/")) return "published-image";
@@ -329,28 +343,53 @@ function quotaRoute(path: string) {
 }
 
 export async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
+  const started = Date.now();
+  const route = requestRoute(new URL(request.url).pathname);
+  const event: RequestEvent = { event: "tabletop.request" };
+  let status = 500;
   try {
-    return await routeRequest(request, env, ctx);
+    const response = await routeRequest(request, env, event, ctx);
+    status = response.status;
+    return response;
   } catch (error) {
     if (
       !(error instanceof Error) ||
       error.message !== "Exceeded allowed duration in Durable Objects free tier."
     ) {
+      event.problem = "unhandled-exception";
       throw error;
     }
-    const path = new URL(request.url).pathname;
     const now = Date.now();
     const day = 24 * 60 * 60 * 1000;
     const retry = Math.ceil((day - (now % day)) / 1000);
     const headers = { "Cache-Control": "no-store", "Retry-After": String(retry) };
-    const route = quotaRoute(path);
-    console.error(JSON.stringify({ event: "tabletop.daily-server-limit", route }));
+    status = 503;
+    event.event = "tabletop.daily-server-limit";
+    event.problem = "durable-object-quota";
     return route === "auth"
       ? new Response("Little Table reached its daily server limit. Try again after 00:00 UTC.", {
           headers,
           status: 503,
         })
       : Response.json({ error: "daily-server-limit" }, { headers, status: 503 });
+  } finally {
+    const duration = Date.now() - started;
+    if (status >= 400 || duration >= 1000 || Math.random() < 0.05) {
+      const entry = {
+        ...event,
+        service: "tabletop-worker",
+        request_id: request.headers.get("CF-Ray") ?? crypto.randomUUID(),
+        timestamp: new Date(started).toISOString(),
+        route,
+        method: request.method,
+        status_code: status,
+        duration_ms: duration,
+        colo: request.cf?.colo,
+        outcome: status >= 400 ? "error" : "success",
+      };
+      if (status >= 500) console.error(entry);
+      else console.info(entry);
+    }
   }
 }
 

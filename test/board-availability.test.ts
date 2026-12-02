@@ -47,9 +47,18 @@ it.each([
   try {
     const response = await new Browser().fetch(path, {}, { ...standaloneEnv, DB });
     expect(response.status).toBe(503);
-    expect(error.mock.calls).toEqual([
-      [JSON.stringify({ event: "tabletop.daily-server-limit", route })],
-    ]);
+    expect(error.mock.calls).toHaveLength(1);
+    const entry = error.mock.calls[0]?.[0];
+    expect(entry).toMatchObject({
+      event: "tabletop.daily-server-limit",
+      method: "GET",
+      mode: "standalone",
+      outcome: "error",
+      problem: "durable-object-quota",
+      route,
+      status_code: 503,
+    });
+    expect(JSON.stringify(entry)).not.toContain(path);
   } finally {
     error.mockRestore();
   }

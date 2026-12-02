@@ -45,7 +45,7 @@ async function startPostHog(projectToken: string) {
       strict_script_versioning: true,
       session_recording: {
         blockSelector:
-          ".tl-canvas, [data-board-sharing], img, canvas, svg image, #front-state, #ph-conversations-widget-container",
+          ".tl-canvas, [data-board-sharing], [data-chat-size], img, canvas, svg image, #front-state, #ph-conversations-widget-container",
         maskAttributeFn: publicPage ? undefined : maskAttribute,
         maskTextSelector: publicPage ? undefined : "*",
         captureCanvas: { recordCanvas: false },
@@ -60,10 +60,26 @@ async function startPostHog(projectToken: string) {
     });
     if (publicPage && new URLSearchParams(location.search).has("support"))
       posthog.conversations.open();
+    return posthog;
   } catch (error) {
     console.warn("PostHog could not start", error);
   }
 }
 
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- Keep analytics off the app startup path.
-if (token) void startPostHog(token);
+let telemetry: ReturnType<typeof startPostHog> | undefined;
+
+function startTelemetry() {
+  if (token) telemetry ??= startPostHog(token);
+}
+
+queueMicrotask(startTelemetry);
+
+export async function reportBootstrapFailure(status: number | null, requestId: string | null) {
+  startTelemetry();
+  const posthog = await telemetry;
+  posthog?.captureException(new Error("Board bootstrap failed"), {
+    operation: "board-bootstrap",
+    status_code: status,
+    worker_request_id: requestId,
+  });
+}
