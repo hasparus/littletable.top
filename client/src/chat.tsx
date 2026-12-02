@@ -3,11 +3,17 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PassKeeper } from "./bootstrap";
 import type { ChatSize } from "./chat-resize";
 
-import { CHAT_HISTORY_LENGTH, type ChatMessage, MAX_CHAT_LENGTH } from "../../src/chat";
+import {
+  CHAT_HISTORY_LENGTH,
+  type ChatMessage,
+  MAX_CHAT_LENGTH,
+  rollCommand,
+} from "../../src/chat";
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { Avatar } from "./avatar";
 import { ChatWindow } from "./chat-window";
 import { colorFor } from "./colors";
+import { diceAreaAspect } from "./dice-area";
 import { notationMessage } from "./dice-labels";
 import { Icon } from "./icons";
 import { PANEL_ID, useBoardUi } from "./ui";
@@ -37,8 +43,8 @@ export function useChat(keeper: PassKeeper) {
   }, []);
 
   const request = useCallback(
-    async (init?: RequestInit) =>
-      fetch(`${keeper.room}/chat`, {
+    async (init?: RequestInit, query = "") =>
+      fetch(`${keeper.room}/chat${query}`, {
         ...init,
         headers: { Authorization: `Bearer ${await keeper.pass()}`, ...init?.headers },
       }),
@@ -72,7 +78,9 @@ export function useChat(keeper: PassKeeper) {
   const send = useCallback(
     async (text: string): Promise<Refusal | null> => {
       try {
-        const response = await request({ body: text, method: "POST" });
+        const aspect = rollCommand(text) === null ? undefined : diceAreaAspect();
+        const query = aspect === undefined ? "" : `?aspect=${aspect}`;
+        const response = await request({ body: text, method: "POST" }, query);
         if (response.status === 429) return "too-fast";
         if (response.status === 400) {
           const body: { error?: unknown } | null = await response.json().catch(() => null);

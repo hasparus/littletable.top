@@ -124,6 +124,45 @@ describe("rolling", () => {
     expect(await log.json()).toEqual([result]);
   });
 
+  it("shows every seat the thrower's tray shape on a live roll, but not in the log", async () => {
+    const board = "tray-aspect";
+    const token = await pass({ board });
+    const watcher = await seat(board, await pass({ board, sub: "g:1" }));
+    const post = (body: unknown) =>
+      call(`/rooms/${board}/roll`, token, { body: JSON.stringify(body), method: "POST" });
+    for (const aspect of [0.39, 2.51, "1.6"]) {
+      expect((await post({ aspect, dice: [6] })).status).toBe(400);
+    }
+    expect((await post({ aspect: 3, expression: "d6" })).status).toBe(400);
+
+    const rolled: Roll = await (await post({ aspect: 1.6, dice: [6, 8] })).json();
+    expect(rolled.aspect).toBe(1.6);
+    await until(() => watcher.received.some((message) => message.type === "custom"));
+    expect(watcher.received.find((message) => message.type === "custom")?.data).toEqual({
+      roll: rolled,
+      type: "roll",
+    });
+    const { aspect: _liveAspect, ...result } = rolled;
+    const log = await call(`/rooms/${board}/rolls`, token);
+    expect(await log.json()).toEqual([result]);
+  });
+
+  it("throws a chat roll on the tray shape the sender asks for", async () => {
+    const board = "chat-tray-aspect";
+    const token = await pass({ board });
+    const watcher = await seat(board, await pass({ board, sub: "g:1" }));
+    const send = (query: string) =>
+      call(`/rooms/${board}/chat${query}`, token, { body: "/r d20", method: "POST" });
+    expect((await send("?aspect=wide")).status).toBe(400);
+    expect((await send("?aspect=0.5")).status).toBe(200);
+    const rollOf = () =>
+      watcher.received
+        .map((message) => message.data as { roll?: Roll } | undefined)
+        .find((data) => data?.roll !== undefined)?.roll;
+    await until(() => rollOf() !== undefined);
+    expect(rollOf()).toMatchObject({ aspect: 0.5, chat: true, expression: "d20" });
+  });
+
   it("rejects invalid notation without falling back to dice or creating a log entry", async () => {
     const board = "bad-notation";
     const token = await pass({ board });

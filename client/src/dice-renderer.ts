@@ -1,7 +1,7 @@
 import type { DieMesh } from "./dice-mesh";
 
 import { add, type Quat, rotate, scale, type Vec } from "./dice-math";
-import { TRAY_DEPTH, TRAY_WIDTH } from "./dice-physics";
+import { BASE_TRAY, type Tray, TRAY_MARGIN } from "./dice-physics";
 
 /** Low quality uses one device pixel per CSS pixel and disables the clearcoat. */
 export type Tier = "full" | "low";
@@ -27,11 +27,15 @@ export type Pose = {
 
 export type Renderer = {
   dispose: () => void;
-  draw: (poses: Pose[], dark: boolean) => void;
+  draw: (poses: Pose[], tray: Tray, dark: boolean) => void;
+  /**
+   * Sends a model to the GPU and draws it once, leaving the canvas empty. Returns false when the
+   * model was already there.
+   */
+  prepare: (model: Model) => boolean;
   tier: Tier;
 };
 
-const MARGIN = 0.4;
 const TAN_HALF_FOV = 0.2126;
 const CAMERA_TILT = 0.12;
 const MAX_PIXEL_RATIO = 2;
@@ -43,9 +47,9 @@ const PALING = { lifted: 0.35, within: 0.5 };
 const MATERIAL = { bump: 1.3, coat: 0.8, coatRoughness: 0.12, roughness: 0.42 };
 
 /** Fits the entire tray into the host in CSS pixels and preserves the tray aspect ratio. */
-export function trayRect(width: number, height: number) {
-  const across = TRAY_WIDTH + 2 * MARGIN;
-  const down = TRAY_DEPTH + 2 * MARGIN;
+export function trayRect(width: number, height: number, tray: Tray) {
+  const across = tray.width + 2 * TRAY_MARGIN;
+  const down = tray.depth + 2 * TRAY_MARGIN;
   const pxPerUnit = Math.min(width / across, height / down);
   return {
     height: down * pxPerUnit,
@@ -221,19 +225,23 @@ function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string): 
   };
 }
 
-const EYE_HEIGHT = (TRAY_DEPTH / 2 + MARGIN) / TAN_HALF_FOV;
-export const EYE: Vec = [0, EYE_HEIGHT, EYE_HEIGHT * CAMERA_TILT];
+/** Puts the camera just high enough to see the tray's whole depth. */
+export function eyeOf(tray: Tray) {
+  const height = (tray.depth / 2 + TRAY_MARGIN) / TAN_HALF_FOV;
+  const eye: Vec = [0, height, height * CAMERA_TILT];
+  return eye;
+}
 
-function camera(width: number, height: number) {
-  const tray = trayRect(width, height);
-  const eye = EYE;
+function camera(width: number, height: number, tray: Tray) {
+  const rect = trayRect(width, height, tray);
+  const eye = eyeOf(tray);
   const size = Math.hypot(...eye);
   const forward: Vec = [0, -eye[1] / size, -eye[2] / size];
   const up: Vec = [0, -forward[2], forward[1]];
   const near = 1;
   const far = 200;
-  const sx = tray.height / (width * TAN_HALF_FOV);
-  const sy = tray.height / (height * TAN_HALF_FOV);
+  const sx = rect.height / (width * TAN_HALF_FOV);
+  const sy = rect.height / (height * TAN_HALF_FOV);
   const depth = (far + near) / (near - far);
   const along = (axis: Vec) => -(axis[1] * eye[1] + axis[2] * eye[2]);
   const viewProj = new Float32Array([
@@ -258,8 +266,8 @@ function camera(width: number, height: number) {
 }
 
 /** Shares the renderer projection for hit testing and keeps the board interactive between dice. */
-export function diceScreen(width: number, height: number) {
-  const { viewProj: m } = camera(width, height);
+export function diceScreen(width: number, height: number, tray: Tray) {
+  const { viewProj: m } = camera(width, height, tray);
   const project = ([x, y, z]: Vec): ScreenPoint => {
     const w = m[7]! * y + m[11]! * z + m[15]!;
     return {
@@ -457,7 +465,7 @@ export function createRenderer(
     );
   };
 
-  const draw = (poses: Pose[], dark: boolean) => {
+  const draw = (poses: Pose[], tray: Tray, dark: boolean) => {
     if (lost) return;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -472,7 +480,7 @@ export function createRenderer(
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const { eye, viewProj } = camera(width, height);
+    const { eye, viewProj } = camera(width, height, tray);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const { program, uniform } = gpu.die;
@@ -536,6 +544,16 @@ export function createRenderer(
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
     draw,
+    prepare: (model) => {
+      if (lost || uploaded.has(model)) return false;
+      draw(
+        [{ dimmed: 0, model, position: [0, 0, 0], rotation: [0, 0, 0, 1], size: 1 }],
+        BASE_TRAY,
+        false,
+      );
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      return true;
+    },
     tier,
   };
 }

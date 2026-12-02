@@ -138,6 +138,56 @@ test("a roll lands the same on two screens and leaves with its toast", async ({
   await guest.context().close();
 });
 
+test("a desktop throw spreads over the wide screen, and a phone watches the same tray", async ({
+  browser,
+  page,
+}) => {
+  await page.setViewportSize({ height: 800, width: 1280 });
+  const boardUrl = await startBoard(page);
+  const phone = await guestOn(browser, boardUrl, PHONE);
+  const thrown = page.waitForRequest(isRollRequest);
+  await roll(
+    page,
+    Array.from({ length: 12 }, () => 6),
+  );
+  const request = await thrown;
+  const { aspect } = request.postDataJSON();
+  const area = (await tray(page).boundingBox())!;
+  expect(aspect).toBeCloseTo(area.width / area.height, 1);
+
+  const centres = async (screen: Page) => {
+    await expect(toast(screen)).toBeVisible();
+    const dice = screen.getByRole("button", { exact: true, name: "Roll d6 again" });
+    await expect(dice).toHaveCount(12);
+    const boxes = await dice.evaluateAll((all) =>
+      all.map((die) => {
+        const box = die.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }),
+    );
+    return { boxes, host: (await tray(screen).boundingBox())! };
+  };
+  const desktop = await centres(page);
+  const baseTrayColumn = (desktop.host.height * 10.8) / 14.8;
+  const middle = desktop.host.x + desktop.host.width / 2;
+  expect(desktop.boxes.some(({ x }) => Math.abs(x - middle) > baseTrayColumn / 2)).toBe(true);
+
+  const placesWithinSpread = ({ boxes }: Awaited<ReturnType<typeof centres>>) => {
+    const xs = boxes.map(({ x }) => x);
+    const left = Math.min(...xs);
+    const width = Math.max(...xs) - left;
+    return boxes.map(({ x, y }) => ({ x: (x - left) / width, y: (y - boxes[0]!.y) / width }));
+  };
+  const watched = placesWithinSpread(await centres(phone));
+  for (const [index, { x, y }] of placesWithinSpread(desktop).entries()) {
+    expect(watched[index]!.x).toBeCloseTo(x, 1);
+    expect(watched[index]!.y).toBeCloseTo(y, 1);
+  }
+  await expectNoCspViolations(page);
+  await expectNoCspViolations(phone);
+  await phone.context().close();
+});
+
 test("a standard roll restores the tray after a Fate roll", async ({ browser, page }) => {
   await page.route("**/assets/dice-scene-*.js", (route) =>
     route.fulfill({

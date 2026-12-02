@@ -3,6 +3,9 @@ export const MAX_DICE = 20;
 export const DIE_SIDES = [4, 6, 8, 10, 12, 20, 100] as const;
 export const ROLL_LOG_LENGTH = 50;
 export const MIN_ROLL_INTERVAL_MS = 500;
+/** The narrowest and widest dice tray a thrower may ask for, as width over height. */
+export const MIN_TRAY_ASPECT = 0.4;
+export const MAX_TRAY_ASPECT = 2.5;
 export const MAX_NAME_LENGTH = 40;
 export const MAX_TITLE_LENGTH = 80;
 export const MAX_BOARDS_PER_ACCOUNT = 100;

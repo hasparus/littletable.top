@@ -23,9 +23,11 @@ it("throws without any Math function that engines may round differently", async 
   // caches are built here too.
   vi.resetModules();
   const { throwDice } = await import("../client/src/dice-throw");
+  const { trayOf } = await import("../client/src/dice-physics");
   const run = throwDice(
     [4, 6, 8, 10, 12, 20, 100].map((sides) => ({ sides, value: 1 })),
     7,
+    { tray: trayOf(1.87) },
   );
   while (!run.advance(0));
   const { bodies, numbering, thrown } = run.planned();

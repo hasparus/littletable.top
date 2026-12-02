@@ -515,6 +515,7 @@ export class BoardRoom extends DurableObject<Env> {
     const { sql } = storage;
     const seed = drawSeed();
     const launch = "launch" in request ? request.launch : undefined;
+    const { aspect } = request;
     const text = expression?.trim();
     const { name, sub } = pass;
     const { roll, message } = storage.transactionSync(() => {
@@ -534,6 +535,7 @@ export class BoardRoom extends DurableObject<Env> {
       const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
       if (inChat) roll.chat = true;
       if (text !== undefined) roll.expression = text;
+      if (aspect !== undefined) roll.aspect = aspect;
       if (launch !== undefined) roll.launch = launch;
       if (outcome !== undefined) roll.outcome = outcome;
       sql.exec("DELETE FROM rolls WHERE id <= ?", roll.id - ROLL_LOG_LENGTH);
@@ -597,13 +599,13 @@ export class BoardRoom extends DurableObject<Env> {
     return recentChat(this.ctx.storage.sql);
   }
 
-  sendChat(pass: Pass, text: string) {
+  sendChat(pass: Pass, text: string, aspect?: number) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
     if (!this.chatWindows.take(pass.sub, MAX_CHAT_MESSAGES_PER_MINUTE, 60_000)) return "too-fast";
     const expression = rollCommand(text);
     if (expression !== null) {
-      const result = this.rollWithChat(pass, { expression }, true);
+      const result = this.rollWithChat(pass, { aspect, expression }, true);
       if ("refusal" in result) return result.refusal;
       return "error" in result ? result : result.message!;
     }

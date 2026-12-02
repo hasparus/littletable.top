@@ -246,6 +246,15 @@ The Worker validates the expression and stores it alongside the raw dice.
 Dropped dice are dimmed as they settle, using the d100 result mark's timing.
 Rolls without an expression count every die.
 
+The tray takes the shape of the thrower's dice area. The client sends the
+area's width-to-height ratio with the roll, between 0.4 and 2.5, and every
+client builds the same tray from it (`trayOf` in `client/src/dice-physics.ts`).
+The tray grows the 10 × 14 base tray along one side, so the thrower sees the
+dice at the base size, filling the screen. Other screens fit the whole tray and
+leave empty bands where their shape differs. A reroll stays on the tray of the
+roll it came from. Like a flick's launch, the ratio travels only with the live
+roll, and rolls without it use the base tray.
+
 The simulation keeps one rule from the seed to the last frame: it uses only
 `+ - * /`, `Math.sqrt`, `Math.abs`, `Math.min`, `Math.max`, `Math.floor`
 and `Math.imul`, with a fixed step (1/240 s), solver iteration count and
