@@ -22,6 +22,7 @@ import { BoardArrowShapeUtil, BoardDrawShapeUtil, BoardGeoShapeUtil } from "./pa
 import { PublicArrowBindingUtil, rememberExistingArrows } from "./public-arrow-bindings";
 import { PublicBoardIntro, PublicPageDeleteGuard } from "./public-landing";
 import { publicLandingPage } from "./public-landing-page";
+import { TextOutlineKeeper } from "./text-outlines";
 import { useBoardUi } from "./ui";
 
 // WARNING: Keep tldraw fonts, icons, and translations local because the Content-Security-Policy blocks other hosts.
@@ -125,6 +126,7 @@ export function BoardEditors({
         {landing !== undefined && <PublicPageDeleteGuard />}
         {landing === undefined && !secret && <PageKeeper board={board} copy={copy} />}
         <ThemeKeeper />
+        <TextOutlineKeeper />
       </Tldraw>
     </div>
   );

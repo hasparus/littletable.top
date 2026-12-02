@@ -12,6 +12,7 @@ import {
 
 import { isBoardColor, PALETTE } from "../../src/board-palette";
 import { isSecretLayer } from "../../src/secret-layer";
+import { TextOutlineMenuItem } from "./text-outlines";
 import { useBoardUi } from "./ui";
 
 function boardColor(editor: Editor) {
@@ -56,33 +57,36 @@ export function BoardBackgroundMenu() {
   const editor = useEditor();
   const color = useValue("board background", () => boardColor(editor), [editor]);
   const readonly = useValue("read-only board", () => editor.getIsReadonly(), [editor]);
-  if (readonly || isSecretLayer(board)) return null;
+  const colorable = !readonly && !isSecretLayer(board);
 
   return (
     <TldrawUiMenuGroup id="board-appearance">
-      <TldrawUiMenuSubmenu id="board-background" label={copy.boardBackground}>
-        <div data-board-background-swatches>
-          {Object.entries(PALETTE).map(([name, option]) => (
-            <TldrawUiDropdownMenuCheckboxItem
-              checked={color === name}
-              data-isactive={color === name}
-              key={name}
-              onSelect={() => {
-                const { meta } = editor.getDocumentSettings();
-                editor.updateDocumentSettings({ meta: { ...meta, backgroundColor: name } });
-              }}
-              title={copy[option.label]}
-            >
-              <span className="sr-only">{copy[option.label]}</span>
-              <span
-                aria-hidden="true"
-                data-board-background-swatch
-                style={{ backgroundColor: option[mode] }}
-              />
-            </TldrawUiDropdownMenuCheckboxItem>
-          ))}
-        </div>
-      </TldrawUiMenuSubmenu>
+      {colorable && (
+        <TldrawUiMenuSubmenu id="board-background" label={copy.boardBackground}>
+          <div data-board-background-swatches>
+            {Object.entries(PALETTE).map(([name, option]) => (
+              <TldrawUiDropdownMenuCheckboxItem
+                checked={color === name}
+                data-isactive={color === name}
+                key={name}
+                onSelect={() => {
+                  const { meta } = editor.getDocumentSettings();
+                  editor.updateDocumentSettings({ meta: { ...meta, backgroundColor: name } });
+                }}
+                title={copy[option.label]}
+              >
+                <span className="sr-only">{copy[option.label]}</span>
+                <span
+                  aria-hidden="true"
+                  data-board-background-swatch
+                  style={{ backgroundColor: option[mode] }}
+                />
+              </TldrawUiDropdownMenuCheckboxItem>
+            ))}
+          </div>
+        </TldrawUiMenuSubmenu>
+      )}
+      <TextOutlineMenuItem />
     </TldrawUiMenuGroup>
   );
 }

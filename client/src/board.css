@@ -425,6 +425,10 @@
   display: none;
 }
 
+.tl-container[data-text-outlines="off"] .tl-text__outline {
+  text-shadow: none;
+}
+
 [data-chat-size] {
   --chat-padding: calc(var(--spacing) * 2);
   --chat-composer-radius: calc(var(--radius-2xl) - var(--chat-padding));

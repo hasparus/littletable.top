@@ -3,7 +3,7 @@ import type { Editor } from "tldraw";
 import { expect, test } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { joinAs, phone, putNote, reachEditor, reviewShot } from "./helpers";
+import { joinAs, onBoard, phone, putNote, reachEditor, reviewShot } from "./helpers";
 import { downloadTldr } from "./tldr";
 
 test("board background follows collaborators and survives a reload", async ({ browser, page }) => {
@@ -108,4 +108,45 @@ test("board color survives a file copy and appears in opaque SVG exports", async
     page.getByText("The file's pages were added to the board.", { exact: true }),
   ).toBeVisible();
   await expect(background).toHaveAttribute("data-board-background", "default");
+});
+
+test("text outlines turn off for one person and stay off after a reload", async ({
+  browser,
+  page,
+}) => {
+  await page.goto(`${STANDALONE}/boards?lang=en`);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Ada");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  await page.getByTestId("tools.text").click();
+  await page.mouse.click(400, 350);
+  // WARNING: tldraw focuses the new text box a moment after the click. Keys typed before that are lost.
+  await expect(page.getByTestId("rich-text-area").locator("[contenteditable]")).toBeFocused();
+  await page.keyboard.type("Goblin camp");
+  await page.getByTestId("tools.select").click();
+  await expect(onBoard(page, "Goblin camp")).not.toHaveCSS("text-shadow", "none");
+
+  const guest = await phone(browser, page.url());
+  await joinAs(guest, "Sam");
+  const label = onBoard(guest, "Goblin camp");
+  await expect(label).not.toHaveCSS("text-shadow", "none");
+  const toggle = async () => {
+    await guest.getByTestId("main-menu.button").click();
+    const outlines = guest.getByRole("menuitemcheckbox", { name: "Text outlines" });
+    const checked = await outlines.getAttribute("aria-checked");
+    await outlines.click();
+    await expect(outlines).not.toHaveAttribute("aria-checked", checked ?? "");
+    await reviewShot(guest, `board-text-outlines-${checked === "true" ? "off" : "on"}`);
+    await guest.keyboard.press("Escape");
+  };
+  await toggle();
+  await expect(label).toHaveCSS("text-shadow", "none");
+  await expect(onBoard(page, "Goblin camp")).not.toHaveCSS("text-shadow", "none");
+
+  await guest.reload();
+  await expect(label).toHaveCSS("text-shadow", "none");
+  await toggle();
+  await expect(label).not.toHaveCSS("text-shadow", "none");
+  await guest.context().close();
 });
