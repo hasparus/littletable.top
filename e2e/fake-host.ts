@@ -106,7 +106,7 @@ async function bootstrap(request: IncomingMessage, response: ServerResponse, cod
   answerTabletop(response);
   if (request.method === "OPTIONS") {
     response.writeHead(204, {
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, CF-Connecting-IP",
       "Access-Control-Allow-Methods": "POST",
       "Access-Control-Max-Age": "600",
     });
