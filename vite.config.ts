@@ -192,7 +192,7 @@ function tabletop(): Plugin {
             board.styles,
             (file) => `<link rel="stylesheet" crossorigin href="/${escapeHtml(file)}">`,
           ),
-          `<link rel="preload" as="image" href="${sprite}">`,
+          `<link rel="preload" as="image" crossorigin href="${sprite}">`,
           modulePreloads(board.modules),
           font("google-sans-flex-latin.woff2"),
         ].join("");
