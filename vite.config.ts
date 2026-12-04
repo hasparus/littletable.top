@@ -174,11 +174,14 @@ function tabletop(): Plugin {
           visit(first.fileName);
           return { modules, styles };
         };
-        const modulePreloads = (modules: Iterable<string>) =>
+        const modulePreloads = (modules: Iterable<string>, priority = "") =>
           Array.from(
             modules,
-            (file) => `<link rel="modulepreload" crossorigin href="/${escapeHtml(file)}">`,
+            (file) =>
+              `<link rel="modulepreload"${priority} crossorigin href="/${escapeHtml(file)}">`,
           ).join("");
+        // WARNING: The board list is already rendered, so its scripts and font must not delay its first paint.
+        const LOW_PRIORITY = ' fetchpriority="low"';
         const font = (name: string) =>
           `<link rel="preload" as="font" type="font/woff2" crossorigin href="${assetUrl(name)}">`;
         const sprite = assetUrl("0_merged.svg");
@@ -191,6 +194,7 @@ function tabletop(): Plugin {
           ),
           `<link rel="preload" as="image" href="${sprite}">`,
           modulePreloads(board.modules),
+          font("google-sans-flex-latin.woff2"),
         ].join("");
         const prerender = (props: Omit<BoardPrerenderProps, "sprite">) =>
           renderToStaticMarkup(createElement(BoardPrerender, { ...props, sprite }));
@@ -206,7 +210,7 @@ function tabletop(): Plugin {
                 `<template data-for="landing">${font("Shantell_Sans-Informal_Regular.woff2")}</template>`,
                 // The board list keeps this one as it is, and warms the editor on intent.
                 `<template data-for="landing board" data-board-preloads>${boardHints}</template>`,
-                `<template data-for="boards assistants">${modulePreloads(graphOf("mount-front.tsx").modules)}</template>`,
+                `<template data-for="boards assistants">${modulePreloads(graphOf("mount-front.tsx").modules, LOW_PRIORITY)}</template>`,
               ]
             : [boardHints];
         const body =
@@ -229,7 +233,7 @@ function tabletop(): Plugin {
               : "",
           )
           .replace("<!-- board-prerender -->", body.join(""))
-          .replace("</head>", `${font("google-sans-flex-latin.woff2")}${head.join("")}</head>`);
+          .replace("</head>", `${head.join("")}</head>`);
       }
       return html
         .replaceAll("%TABLETOP_NAME%", escapeHtml(settings.name))
