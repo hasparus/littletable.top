@@ -337,6 +337,29 @@ note outside the shared document.
 
 Board creation also accepts `"language": "pl"` to start with a Polish page name.
 
+### The page before the editor loads
+
+The editor is a large script, so the page carries the board's interface as
+plain HTML and shows it at first paint.
+
+- `client/src/board-prerender.tsx` draws tldraw's menu, toolbar, style button
+  and zoom panel, and the board's own top-right controls, with tldraw's class
+  names. tldraw's stylesheet then places them exactly where the live ones go.
+  The build (`vite.config.ts`) renders this to HTML for the phone, tablet and
+  desktop arrangements; `client/src/prerender.css` shows the one that fits.
+- The built page keeps this HTML and its resource hints in
+  `<template data-for="...">` elements. The Worker (`src/site.ts`) unwraps the
+  ones for the page asked for and drops the rest. In hosted mode the page is
+  served as built, so the client decides (`client/src/prerender.ts`).
+- The Worker reads cookies without checking them, only to choose what to show:
+  "My boards" for a member, and no interface for a guest who has not given a
+  name. Nothing private is in this HTML.
+- The prerendered controls are inert. The live interface removes them in the
+  same frame it mounts, so nothing moves.
+  `e2e/tests/prerender.spec.ts` compares the places of the two.
+- When tldraw changes its layout, the prerender must follow. That test fails
+  when the two differ.
+
 ### Link previews
 
 The current share link automatically includes the shared thumbnail when one

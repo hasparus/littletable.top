@@ -15,7 +15,7 @@ import {
   NAV_LINK,
   useApi,
 } from "./front-layout";
-import { type Loaded, loadBoards } from "./front-page";
+import { BOARDS_SIGN_IN, type Loaded, loadBoards } from "./front-page";
 import { Icon } from "./icons";
 
 export type BoardPage = Lists & { account: Account; csrf: string };
@@ -30,7 +30,7 @@ function SignedOut({ copy, failed, name }: { copy: FrontCopy; failed: boolean; n
           {copy.signInFailed}
         </p>
       )}
-      <a className="btn btn-primary min-h-12" href="/auth/sign-in?return=/boards">
+      <a className="btn btn-primary min-h-12" href={BOARDS_SIGN_IN}>
         {copy.signIn}
       </a>
       <a className="underline underline-offset-2" href="/">

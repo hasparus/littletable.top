@@ -7,6 +7,7 @@ import { COPY, fill } from "./copy";
 import { FRONT_COPY, LANDING_COPY } from "./front-copy";
 import { frontView } from "./front-page";
 import { landingPreview } from "./landing-preview";
+import { preparePrerender } from "./prerender";
 
 declare const __TABLETOP__: ClientSettings;
 const settings = __TABLETOP__;
@@ -48,9 +49,9 @@ const language = isPublic ? "en" : preferredLanguage;
 const copy = COPY[language];
 document.documentElement.lang = language;
 // WARNING: The board cannot read the host’s storage across origins. Use the device theme instead.
-if (matchMedia("(prefers-color-scheme: dark)").matches) {
-  document.documentElement.classList.add("dark");
-}
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+if (dark) document.documentElement.classList.add("dark");
+preparePrerender({ dark, share: copy.share });
 
 const root = document.querySelector<HTMLElement>("[data-board-root]")!;
 function warmBoardLinks() {
@@ -61,7 +62,11 @@ function warmBoardLinks() {
     if (!(event.target instanceof Element) || !event.target.closest('a[href^="/b/"]')) return;
     listeners.abort();
     for (const asset of hints.content.querySelectorAll<HTMLLinkElement>("link")) {
-      if (asset.as === "font") continue;
+      // WARNING: A stylesheet would restyle the board list. Fetch it without applying it.
+      if (asset.rel === "stylesheet") {
+        asset.rel = "preload";
+        asset.as = "style";
+      }
       asset.fetchPriority = "low";
       document.head.append(asset);
     }

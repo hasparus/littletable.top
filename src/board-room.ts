@@ -28,6 +28,7 @@ import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
+import { LANDING_PAGE_NAME } from "../client/src/front-copy";
 import { AVATAR, copyAvatar, hostRule, logAvatar } from "./avatars";
 import { type BoardColor, isBoardColor } from "./board-palette";
 import { boardSeat } from "./board-seat";
@@ -815,8 +816,8 @@ export class BoardRoom extends DurableObject<Env> {
         .filter((record) => record.typeName === "page")
         .sort(sortByIndex)[0];
       if (first === undefined) return;
-      if (namePage && first.name !== "Landing Page") {
-        store.set(first.id, { ...first, name: "Landing Page" });
+      if (namePage && first.name !== LANDING_PAGE_NAME) {
+        store.set(first.id, { ...first, name: LANDING_PAGE_NAME });
       }
       placePublicSignature(store, first.id);
       return first.id;

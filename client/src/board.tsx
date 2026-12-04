@@ -22,10 +22,12 @@ import {
 import { BoardCanvas } from "./canvas";
 import { type Copy, fill } from "./copy";
 import { FeedbackProvider } from "./feedback";
+import { BOARDS_SIGN_IN } from "./front-page";
 import { Icon } from "./icons";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { NameForm } from "./name-form";
 import { Notice } from "./notice";
+import { dropPrerender, handOverControls, rememberOpened } from "./prerender";
 import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 import { StoredText } from "./stored-text";
@@ -77,6 +79,7 @@ function ReadyBoard({
   keeper: PassKeeper;
 }) {
   useBoardViewport();
+  useLayoutEffect(handOverControls, []);
   const [shared, setShared] = useState<Editor | null>(null);
   const [secretOpen, setSecretOpen] = useState(false);
   const [privateEditor, setPrivateEditor] = useState<Editor | null>(null);
@@ -250,9 +253,10 @@ function Board({ copy, door, fallbackExit, first, landing, language, licenseKey 
       if (answer.kind === "ready") {
         const exit =
           landing !== undefined && answer.bootstrap.boardsUrl === null
-            ? { href: "/auth/sign-in?return=/boards", label: landing.copy.signIn }
+            ? { href: BOARDS_SIGN_IN, label: landing.copy.signIn }
             : exitOf(copy, answer.bootstrap);
         document.title = answer.bootstrap.title;
+        rememberOpened();
         // WARNING: A late renewal response must not reopen an ended board.
         const keeper = new PassKeeper(door, answer.bootstrap, (ending) =>
           setStage((current) =>
@@ -276,6 +280,11 @@ function Board({ copy, door, fallbackExit, first, landing, language, licenseKey 
   useEffect(() => {
     void first.then((answer) => settle(answer));
   }, [first, settle]);
+  // WARNING: Only the loading and ready stages show the board's interface. Any other screen replaces the prerendered one.
+  const boardShown = stage.kind === "loading" || stage.kind === "ready";
+  useLayoutEffect(() => {
+    if (!boardShown) dropPrerender();
+  }, [boardShown]);
 
   switch (stage.kind) {
     // WARNING: Reloading a deleted board or a reset guest link cannot restore access.

@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { defineConfig, normalizePath, type Plugin } from "vite";
 
 import {
@@ -14,8 +16,10 @@ import {
   DEFAULT_SETTINGS,
   THEME_COLOR,
 } from "./client/settings";
-import { LANDING_COPY } from "./client/src/front-copy";
-import { frontView } from "./client/src/front-page";
+import { BoardPrerender, type BoardPrerenderProps } from "./client/src/board-prerender";
+import { COPY } from "./client/src/copy";
+import { LANDING_COPY, LANDING_PAGE_NAME } from "./client/src/front-copy";
+import { BOARDS_SIGN_IN, frontView } from "./client/src/front-page";
 import { FRONT_SHELLS } from "./client/src/front-skeleton";
 
 // The tabletop's client in client/, built into dist/, which the Worker
@@ -144,46 +148,88 @@ function tabletop(): Plugin {
       if (settings.mode === "standalone" && !bundle && originalUrl?.split("?")[0] === "/") {
         html = html.replace("<!-- landing-preview -->", LANDING_PREVIEW);
       }
-      if (settings.mode === "standalone" && bundle && path === "/index.html") {
-        html = html.replace(
-          "<!-- landing-preview -->",
-          `<template data-landing-prerender>${LANDING_PREVIEW}</template>`,
-        );
-        const board = Object.values(bundle).find(
-          (chunk) => chunk.type === "chunk" && chunk.facadeModuleId === clientSource + "board.tsx",
-        );
-        if (board?.type !== "chunk") throw new Error("Missing board entry chunk");
-        const modules = new Set<string>();
-        const styles = new Set<string>();
-        function visit(file: string) {
-          const chunk = bundle?.[file];
-          if (chunk?.type !== "chunk" || modules.has(file)) return;
-          modules.add(file);
-          for (const css of chunk.viteMetadata?.importedCss ?? []) styles.add(css);
-          for (const imported of chunk.imports) visit(imported);
-        }
-        visit(board.fileName);
-        const handwriting = Object.values(bundle).find(
-          (file) =>
-            file.type === "asset" && file.names.includes("Shantell_Sans-Informal_Regular.woff2"),
-        );
-        if (!handwriting) throw new Error("Missing landing handwriting font");
-        const hints = [
-          `<link rel="preload" as="font" type="font/woff2" crossorigin href="/${escapeHtml(handwriting.fileName)}">`,
-          ...Array.from(
+      if (bundle && path === "/index.html") {
+        const assetUrl = (name: string) => {
+          const found = Object.values(bundle).find(
+            (file) => file.type === "asset" && file.names.includes(name),
+          );
+          if (!found) throw new Error(`Missing ${name}`);
+          return `/${escapeHtml(found.fileName)}`;
+        };
+        const files = bundle;
+        const graphOf = (entry: string) => {
+          const first = Object.values(bundle).find(
+            (chunk) => chunk.type === "chunk" && chunk.facadeModuleId === clientSource + entry,
+          );
+          if (first?.type !== "chunk") throw new Error(`Missing ${entry} chunk`);
+          const modules = new Set<string>();
+          const styles = new Set<string>();
+          function visit(file: string) {
+            const chunk = files[file];
+            if (chunk?.type !== "chunk" || modules.has(file)) return;
+            modules.add(file);
+            for (const css of chunk.viteMetadata?.importedCss ?? []) styles.add(css);
+            for (const imported of chunk.imports) visit(imported);
+          }
+          visit(first.fileName);
+          return { modules, styles };
+        };
+        const modulePreloads = (modules: Iterable<string>) =>
+          Array.from(
             modules,
             (file) => `<link rel="modulepreload" crossorigin href="/${escapeHtml(file)}">`,
-          ),
+          ).join("");
+        const font = (name: string) =>
+          `<link rel="preload" as="font" type="font/woff2" crossorigin href="${assetUrl(name)}">`;
+        const sprite = assetUrl("0_merged.svg");
+        const board = graphOf("board.tsx");
+        // WARNING: The prerendered interface needs the editor's stylesheet before the first paint, so it blocks rendering.
+        const boardHints = [
           ...Array.from(
-            styles,
-            (file) => `<link rel="preload" as="style" crossorigin href="/${escapeHtml(file)}">`,
+            board.styles,
+            (file) => `<link rel="stylesheet" crossorigin href="/${escapeHtml(file)}">`,
           ),
-        ];
-        // The landing page activates these on load, and the board list warms the editor on intent.
-        html = html.replace(
-          "</head>",
-          `<template data-board-preloads>${hints.join("")}</template></head>`,
-        );
+          `<link rel="preload" as="image" href="${sprite}">`,
+          modulePreloads(board.modules),
+        ].join("");
+        const prerender = (props: Omit<BoardPrerenderProps, "sprite">) =>
+          renderToStaticMarkup(createElement(BoardPrerender, { ...props, sprite }));
+        const boardPrerender = prerender({
+          account: null,
+          page: null,
+          share: COPY[settings.language].share,
+        });
+        // The Worker unwraps each template on the pages named in its data-for (src/site.ts).
+        const head =
+          settings.mode === "standalone"
+            ? [
+                `<template data-for="landing">${font("Shantell_Sans-Informal_Regular.woff2")}</template>`,
+                // The board list keeps this one as it is, and warms the editor on intent.
+                `<template data-for="landing board" data-board-preloads>${boardHints}</template>`,
+                `<template data-for="boards assistants">${modulePreloads(graphOf("mount-front.tsx").modules)}</template>`,
+              ]
+            : [boardHints];
+        const body =
+          settings.mode === "standalone"
+            ? [
+                `<template data-for="landing">${prerender({
+                  account: { href: BOARDS_SIGN_IN, label: LANDING_COPY.signIn },
+                  page: LANDING_PAGE_NAME,
+                  share: "",
+                })}</template>`,
+                `<template data-for="board" data-board-prerender>${boardPrerender}</template>`,
+              ]
+            : // A hosted page is served as built: the client shows this to a browser that has opened a board before.
+              [`<template data-board-prerender>${boardPrerender}</template>`];
+        html = html
+          .replace(
+            "<!-- landing-preview -->",
+            settings.mode === "standalone"
+              ? `<template data-for="landing">${LANDING_PREVIEW}</template>`
+              : "",
+          )
+          .replace("<!-- board-prerender -->", body.join(""))
+          .replace("</head>", `${font("google-sans-flex-latin.woff2")}${head.join("")}</head>`);
       }
       return html
         .replaceAll("%TABLETOP_NAME%", escapeHtml(settings.name))
