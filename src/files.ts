@@ -102,12 +102,16 @@ async function access(request: Request, route: FileRoute): Promise<Response> {
   const avatar = await route.room.personAvatar(pass, route.avatars);
   // WARNING: Read the expiration only after pass verification requires the exp claim.
   const lifetime = Math.max(0, decodeJwt(token).exp! - Math.floor(Date.now() / 1000));
+  // WARNING: A browser sends no SameSite=Strict cookie from a board framed by another site, so its images would not load. A partitioned cookie stays inside that one embedding site.
+  const reach = new URL(request.url).searchParams.has("framed")
+    ? "SameSite=None; Partitioned"
+    : "SameSite=Strict";
   return Response.json(
     { avatar: avatar === null ? null : `${filesPath(route.board)}/avatars/${avatar}` },
     {
       headers: {
         "Cache-Control": "no-store",
-        "Set-Cookie": `${FILE_COOKIE}=${token}; Max-Age=${lifetime}; Path=${filesPath(route.board)}; Secure; HttpOnly; SameSite=Strict`,
+        "Set-Cookie": `${FILE_COOKIE}=${token}; Max-Age=${lifetime}; Path=${filesPath(route.board)}; Secure; HttpOnly; ${reach}`,
       },
     },
   );

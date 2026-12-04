@@ -48,6 +48,7 @@ import { BoardFileMenuItems } from "./board-files";
 import { ToolbarFrame } from "./board-frame";
 import { RenameBoardItem } from "./board-name";
 import { useFeedback } from "./feedback";
+import { leaveTo } from "./framed";
 import { FoundHighlight } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { usePresent } from "./people";
@@ -243,7 +244,7 @@ export function BoardMainMenu({ hideExit = false }: { hideExit?: boolean }) {
           <TldrawUiMenuItem
             id="board-exit"
             label={exit.label}
-            onSelect={() => location.assign(exit.href)}
+            onSelect={() => leaveTo(exit.href)}
           />
         </TldrawUiMenuGroup>
       )}

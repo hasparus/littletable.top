@@ -4,6 +4,7 @@ import type { ClientSettings, Language } from "../settings";
 
 import { type Door, knock } from "./bootstrap";
 import { COPY, fill } from "./copy";
+import { framed } from "./framed";
 import { FRONT_COPY, LANDING_COPY } from "./front-copy";
 import { frontView } from "./front-page";
 import { landingPreview } from "./landing-preview";
@@ -74,6 +75,13 @@ function warmBoardLinks() {
   };
   root.addEventListener("pointerover", warm, { signal: listeners.signal });
   root.addEventListener("focusin", warm, { signal: listeners.signal });
+}
+
+// WARNING: Only board pages may be framed. A link followed inside the frame would show a refused page, so links open a new tab.
+if (framed) {
+  const base = document.createElement("base");
+  base.target = "_blank";
+  document.head.append(base);
 }
 
 async function mount(): Promise<void> {

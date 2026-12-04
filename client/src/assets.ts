@@ -14,6 +14,7 @@ import type { PassKeeper } from "./bootstrap";
 import type { ImportProgress } from "./tldr";
 
 import { fileFromDataUrl } from "./data-url-file";
+import { framed } from "./framed";
 
 export type UploadRefusal = "failed" | "over-quota" | "too-fast" | "too-large" | "unsupported";
 
@@ -142,7 +143,7 @@ export class BoardFiles {
   private async access(): Promise<void> {
     const pass = await this.keeper.pass();
     if (pass === this.cookiePass) return;
-    this.pendingAccess ??= fetch(`${this.path}/access`, {
+    this.pendingAccess ??= fetch(`${this.path}/access${framed ? "?framed" : ""}`, {
       headers: { Authorization: `Bearer ${pass}` },
       method: "POST",
     })

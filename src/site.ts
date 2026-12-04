@@ -26,7 +26,14 @@ export function aliasRedirect(request: Request, hosts: Hosts): Response | null {
 const SCRIPT_SRC = ["'self'", "'wasm-unsafe-eval'"];
 const WORKER_SRC = ["'self'"];
 
-export function contentSecurityPolicy(request: Request, config: Config): string {
+// WARNING: The editor offers embeds only for these sites (EMBEDS in client/src/board-editors.tsx). Keep the two lists in step.
+const EMBED_FRAMES = [
+  "https://www.youtube.com",
+  "https://www.figma.com",
+  "https://embed.figma.com",
+];
+
+export function contentSecurityPolicy(request: Request, config: Config, framable = false): string {
   const { host, protocol } = new URL(request.url);
   const socket = `${protocol === "https:" ? "wss" : "ws"}://${host}`;
   const connect = ["'self'", socket];
@@ -37,7 +44,8 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
     "default-src": ["'none'"],
     "font-src": ["'self'"],
     "form-action": ["'none'"],
-    "frame-ancestors": ["'none'"],
+    "frame-ancestors": [framable ? "*" : "'none'"],
+    "frame-src": EMBED_FRAMES,
     // WARNING: Blocking blob: images breaks tldraw's preview while the upload is in flight.
     "img-src": ["'self'", "data:", "blob:"],
     "manifest-src": ["'self'"],
@@ -53,14 +61,24 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
 }
 
 // WARNING: Apply the policy to static files too so direct requests for index.html cannot bypass it.
-export function harden(response: Response, request: Request, config: Config): Response {
+/**
+ * A framable page may be shown inside another site's page. Only a standalone
+ * board is: its cookies are not sent inside another site, so the person in the
+ * frame is a guest with no more rights than the share link gives its holder.
+ */
+export function harden(
+  response: Response,
+  request: Request,
+  config: Config,
+  framable = false,
+): Response {
   const hardened = new Response(response.body, response);
   const { headers } = hardened;
-  headers.set("Content-Security-Policy", contentSecurityPolicy(request, config));
+  headers.set("Content-Security-Policy", contentSecurityPolicy(request, config, framable));
   headers.set("X-Content-Type-Options", "nosniff");
   // WARNING: Sending referrers could leak the share code in the board URL.
   headers.set("Referrer-Policy", "no-referrer");
-  headers.set("X-Frame-Options", "DENY");
+  if (!framable) headers.set("X-Frame-Options", "DENY");
   headers.set("Cross-Origin-Opener-Policy", "same-origin");
   headers.set(
     "Permissions-Policy",
@@ -79,11 +97,17 @@ const WEBSITE_DESCRIPTION =
 // WARNING: Only use immutable caching for paths that carry content hashes in their file or folder name.
 const HASHED = /^\/assets\//u;
 
-async function shell(request: Request, assets: Fetcher, config: Config): Promise<Response> {
+async function shell(
+  request: Request,
+  assets: Fetcher,
+  config: Config,
+  framable = false,
+): Promise<Response> {
   const page = harden(
     await assets.fetch(new URL("/index.html", request.url), { method: request.method }),
     request,
     config,
+    framable,
   );
   page.headers.set("Cache-Control", "no-cache");
   page.headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -311,7 +335,7 @@ export async function serveSite(
   }
   const shareCode = SHELL.exec(url.pathname)?.[1];
   if (shareCode !== undefined) {
-    const page = await shell(request, assets, config);
+    const page = await shell(request, assets, config, config.mode === "standalone");
     if (config.mode === "hosted" || !page.ok || page.body === null) return page;
     const board =
       database === undefined

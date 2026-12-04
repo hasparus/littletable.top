@@ -373,6 +373,30 @@ saved background. The color comes from the board room's drawing settings.
 The Worker reuses the rendered card while the artwork, thumbnail, and color match.
 Missing thumbnails or a failed render get the generic card.
 
+### Frames
+
+A board can show other sites, and other sites can show a board.
+
+- **Embeds on a board.** A pasted YouTube or Figma link becomes tldraw's embed
+  shape. Any other link stays a bookmark. The page's policy allows frames only
+  from those sites (`EMBED_FRAMES` in `src/site.ts`), and the editor offers only
+  the matching embeds (`EMBEDS` in `client/src/board-editors.tsx`). tldraw's
+  frame sends the board's origin as referrer, never the path with the share
+  code.
+- **A board inside another site.** Only a standalone board page (`/b/<code>`)
+  leaves with `frame-ancestors *` and without `X-Frame-Options`. Every other
+  page, and every hosted page, refuses to be framed.
+- A browser sends no `SameSite=Lax` cookie from a frame inside another site. The
+  person in the frame is therefore always a guest, also when they are signed in
+  here, and gives a name on each visit. A site that frames a board can trick
+  that guest's taps, but it holds the share link and can already do all a guest
+  can.
+- Images are read with the files cookie, which is `SameSite=Strict`. A framed
+  client asks for `files/access?framed` and gets a `SameSite=None; Partitioned`
+  cookie, which the browser keeps apart for each embedding site.
+- Links followed in a frame open a new tab (`client/src/framed.ts`), because the
+  page they lead to refuses to be framed.
+
 ### The sign-in provider
 
 `src/standalone/provider.ts` is the one seam; `src/standalone/workos.ts`
