@@ -1,5 +1,7 @@
 const OPENED_KEY = "board.opened";
-const pageKey = () => `board.page:${location.pathname.replace(/\/$/u, "")}`;
+const PAGES_KEY = "board.pages";
+const PAGES_KEPT = 20;
+const boardPath = () => location.pathname.replace(/\/$/u, "");
 
 function read(key: string) {
   try {
@@ -16,6 +18,31 @@ function write(key: string, value: string) {
   } catch {
     // WARNING: A browser can block localStorage. A failed write must not interrupt the board.
   }
+}
+
+type PageName = { board: string; name: string };
+
+// WARNING: A page name must stay on one line here. A tab ends the board's path and a line break ends the entry.
+const oneLine = (name: string) => name.replaceAll(/\s+/gu, " ");
+
+function readPageNames() {
+  return (read(PAGES_KEY) ?? "").split("\n").flatMap((line) => {
+    const tab = line.indexOf("\t");
+    return tab === -1
+      ? []
+      : [
+          {
+            board: line.slice(0, tab),
+            name: line.slice(tab + 1),
+          } satisfies PageName,
+        ];
+  });
+}
+
+/** Puts the board's page name last, and drops the boards opened longest ago. */
+export function withPageName(names: PageName[], board: string, name: string) {
+  const others = names.filter((kept) => kept.board !== board);
+  return [...others, { board, name: oneLine(name) } satisfies PageName].slice(-PAGES_KEPT);
 }
 
 const prerender = () => document.querySelector<HTMLElement>("[data-board-prerender]");
@@ -39,8 +66,9 @@ export function preparePrerender({ dark, share }: { dark: boolean; share: string
       ?.classList.replace("tl-theme__light", "tl-theme__dark");
   }
   for (const label of shell.querySelectorAll("[data-prerender-share]")) label.textContent = share;
-  const page = read(pageKey());
-  if (page === null) return;
+  const board = boardPath();
+  const page = readPageNames().find((kept) => kept.board === board)?.name;
+  if (page === undefined) return;
   for (const label of shell.querySelectorAll("[data-prerender-page]:empty")) {
     label.textContent = page;
   }
@@ -51,9 +79,14 @@ export function rememberOpened() {
   write(OPENED_KEY, "1");
 }
 
-/** The page this browser looks at on this board, for the next visit's page menu. */
+/**
+ * The page this browser looks at on this board, for the next visit's page
+ * menu. One bounded list holds every board, so the browser does not keep a
+ * value for each board it ever opened.
+ */
 export function rememberPageName(name: string) {
-  write(pageKey(), name);
+  const names = withPageName(readPageNames(), boardPath(), name);
+  write(PAGES_KEY, names.map((kept) => `${kept.board}\t${kept.name}`).join("\n"));
 }
 
 /** The live top-right controls have mounted over the prerendered ones. */
