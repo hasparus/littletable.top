@@ -1,49 +1,19 @@
 import "./app.css";
 import "virtual:tabletop-brand.css";
-import type { ClientSettings, Language } from "../settings";
+import type { ClientSettings } from "../settings";
 
 import { type Door, knock } from "./bootstrap";
 import { COPY, fill } from "./copy";
 import { FRONT_COPY, LANDING_COPY } from "./front-copy";
 import { frontView } from "./front-page";
 import { landingPreview } from "./landing-preview";
+import { pickLanguage } from "./language";
 
 declare const __TABLETOP__: ClientSettings;
 const settings = __TABLETOP__;
 
-const LANGUAGE_KEY = "board.language";
-const isLanguage = (value: string | null): value is Language => value === "en" || value === "pl";
-
-// WARNING: Strip the language query so shared links do not carry the sender's preference.
-function pickLanguage(): Language {
-  const url = new URL(location.href);
-  const asked = url.searchParams.get("lang");
-  if (isLanguage(asked)) {
-    url.searchParams.delete("lang");
-    history.replaceState(history.state, "", url);
-    try {
-      sessionStorage.setItem(LANGUAGE_KEY, asked);
-    } catch {
-      // WARNING: When sessionStorage is unavailable, the language query applies to this load only.
-    }
-    return asked;
-  }
-  let kept: string | null = null;
-  try {
-    kept = sessionStorage.getItem(LANGUAGE_KEY);
-  } catch {
-    kept = null;
-  }
-  if (isLanguage(kept)) return kept;
-  for (const tag of navigator.languages) {
-    const primary = tag.split("-")[0]!.toLowerCase();
-    if (isLanguage(primary)) return primary;
-  }
-  return settings.language;
-}
-
 const isPublic = settings.hosted === null && location.pathname === "/";
-const preferredLanguage = pickLanguage();
+const preferredLanguage = pickLanguage(settings.language);
 const language = isPublic ? "en" : preferredLanguage;
 const copy = COPY[language];
 document.documentElement.lang = language;

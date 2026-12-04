@@ -6,3 +6,8 @@ e2e/test-results/
 e2e/report/
 dist-e2e/
 wrangler.e2e.json
+.next/
+.open-next/
+public/
+next/generated/
+next-env.d.ts

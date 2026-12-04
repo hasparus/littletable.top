@@ -1,0 +1,45 @@
+{
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "esModuleInterop": true,
+    "incremental": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "lib": [
+      "es2024",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "esnext",
+    "moduleDetection": "force",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "es2024",
+    "types": [
+      "node"
+    ],
+    "allowJs": true
+  },
+  "include": [
+    "../app/**/*.ts",
+    "../app/**/*.tsx",
+    "./**/*.ts",
+    "./**/*.tsx",
+    "../client/src/text-engine-files.d.ts",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "./worker.ts",
+    "./open-next-worker.d.ts",
+    "./prepare-assets.ts"
+  ]
+}

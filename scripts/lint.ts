@@ -9,7 +9,19 @@ type Diagnostic = {
 };
 
 const result = Bun.spawnSync(
-  ["oxlint", "-c", "oxlint.config.ts", "--format", "json", "client", "src", "alchemy", "e2e"],
+  [
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--format",
+    "json",
+    "client",
+    "src",
+    "alchemy",
+    "e2e",
+    "app",
+    "next",
+  ],
   { stderr: "inherit" },
 );
 

@@ -22,9 +22,12 @@ export function aliasRedirect(request: Request, hosts: Hosts): Response | null {
 
 // WARNING: The OCR workers need `wasm-unsafe-eval`, which allows WebAssembly without allowing JavaScript eval.
 const SCRIPT_SRC = ["'self'", "'wasm-unsafe-eval'"];
+
+/** Lets the page's own inline scripts run, and no others. */
+export type Nonce = string | undefined;
 const WORKER_SRC = ["'self'"];
 
-export function contentSecurityPolicy(request: Request, config: Config): string {
+export function contentSecurityPolicy(request: Request, config: Config, nonce?: Nonce): string {
   const { host, protocol } = new URL(request.url);
   const socket = `${protocol === "https:" ? "wss" : "ws"}://${host}`;
   const connect = ["'self'", socket];
@@ -40,7 +43,7 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
     "img-src": ["'self'", "data:", "blob:"],
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
-    "script-src": SCRIPT_SRC,
+    "script-src": nonce === undefined ? SCRIPT_SRC : [...SCRIPT_SRC, `'nonce-${nonce}'`],
     // WARNING: Blocking inline style attributes breaks positioning of tldraw shapes.
     "style-src": ["'self'", "'unsafe-inline'"],
     "worker-src": WORKER_SRC,
@@ -51,10 +54,15 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
 }
 
 // WARNING: Apply the policy to static files too so direct requests for index.html cannot bypass it.
-export function harden(response: Response, request: Request, config: Config): Response {
+export function harden(
+  response: Response,
+  request: Request,
+  config: Config,
+  nonce?: Nonce,
+): Response {
   const hardened = new Response(response.body, response);
   const { headers } = hardened;
-  headers.set("Content-Security-Policy", contentSecurityPolicy(request, config));
+  headers.set("Content-Security-Policy", contentSecurityPolicy(request, config, nonce));
   headers.set("X-Content-Type-Options", "nosniff");
   // WARNING: Sending referrers could leak the share code in the board URL.
   headers.set("Referrer-Policy", "no-referrer");
@@ -75,7 +83,7 @@ const BOARD_PREVIEW = /^\/b\/([A-Za-z0-9]{1,64})\/preview\.png$/u;
 const WEBSITE_DESCRIPTION =
   "Draw maps, roll dice, and play tabletop games together on a shared whiteboard.";
 // WARNING: Only use immutable caching for paths that carry content hashes in their file or folder name.
-const HASHED = /^\/assets\//u;
+const HASHED = /^\/(?:assets|_next\/static)\//u;
 
 async function shell(request: Request, assets: Fetcher, config: Config): Promise<Response> {
   const page = harden(

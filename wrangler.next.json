@@ -1,0 +1,58 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tabletop",
+  "main": "next/worker.ts",
+  "compatibility_date": "2026-08-06",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": "./.open-next/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BoardRoom",
+        "class_name": "BoardRoom"
+      },
+      {
+        "name": "Limiter",
+        "class_name": "Limiter"
+      }
+    ]
+  },
+  "exports": {
+    "BoardRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "Limiter": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "TABLETOP_MODE": "hosted",
+    "ISSUER": "dev-host",
+    "HOST_ORIGIN": "http://localhost:8000"
+  },
+  "r2_buckets": [
+    {
+      "binding": "Files",
+      "bucket_name": "tabletop-files"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tabletop",
+      "database_id": "local",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "alias": {
+    "open-next-worker": "./.open-next/worker.js"
+  }
+}

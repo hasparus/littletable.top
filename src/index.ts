@@ -12,7 +12,13 @@ import {
   type Refusal,
 } from "./board-room";
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES_PER_MINUTE } from "./chat";
-import { type Config, type ConfigEnv, ConfigError, readConfig } from "./config";
+import {
+  type Config,
+  type ConfigEnv,
+  ConfigError,
+  readConfig,
+  type StandaloneConfig,
+} from "./config";
 import { parseAspect, parseLaunch, parsePool } from "./dice";
 import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
@@ -280,7 +286,22 @@ async function rooms(
   return new Response("Not found", { status: 404 });
 }
 
-async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+/** Another renderer for the standalone pages: which requests it takes, and how it answers them. */
+export type Pages = {
+  render: (
+    request: Request,
+    page: { config: StandaloneConfig; env: Env; own: Standalone },
+    ctx?: ExecutionContext,
+  ) => Promise<Response>;
+  takes: (request: Request) => boolean;
+};
+
+async function routeRequest(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext,
+  pages?: Pages,
+): Promise<Response> {
   let config: Config;
   let verifiers: Verifiers;
   try {
@@ -314,6 +335,7 @@ async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext):
       config,
       verifiers.keys!,
     );
+    if (pages?.takes(request) === true) return pages.render(request, { config, env, own }, ctx);
     const view = frontView(pathname);
     if (
       view !== null &&
@@ -337,9 +359,9 @@ function quotaRoute(path: string) {
   return "site";
 }
 
-export async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
+export async function handle(request: Request, env: Env, ctx?: ExecutionContext, pages?: Pages) {
   try {
-    return await routeRequest(request, env, ctx);
+    return await routeRequest(request, env, ctx, pages);
   } catch (error) {
     if (
       !(error instanceof Error) ||

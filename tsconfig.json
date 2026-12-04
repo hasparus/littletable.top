@@ -26,7 +26,10 @@
     "alchemy.preview.ts",
     "alchemy/**/*.js",
     "alchemy/**/*.d.ts",
-    "client/settings.ts"
+    "client/settings.ts",
+    "next/worker.ts",
+    "next/bridge.ts",
+    "next/open-next-worker.d.ts"
   ],
   "exclude": ["client"]
 }

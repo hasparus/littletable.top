@@ -24,6 +24,8 @@
   },
   "scripts": {
     "build": "vite build",
+    "build:next": "TABLETOP_MODE=standalone opennextjs-cloudflare build -c wrangler.next.json",
+    "serve:next": "wrangler dev -c wrangler.next.json --port 8788",
     "dev": "vite",
     "dev:worker": "mkdir -p dist && wrangler dev --port 8789",
     "serve": "wrangler dev --port 8788",
@@ -37,7 +39,7 @@
     "format:check": "oxfmt --check .",
     "test": "vitest run",
     "e2e": "playwright test -c e2e/playwright.config.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p client && tsc --noEmit -p e2e",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p client && tsc --noEmit -p e2e && tsc --noEmit -p next",
     "build:workers": "wrangler deploy --dry-run --outdir .wrangler/dry/board && wrangler deploy --dry-run -c wrangler.mcp.json --outdir .wrangler/dry/mcp",
     "serve:mcp": "wrangler dev -c wrangler.dev.json -c wrangler.json -c wrangler.mcp.json --port 8788",
     "e2e:measure": "playwright test -c e2e/measure.config.ts && oxfmt --write test/mcp/fixtures"
@@ -46,7 +48,9 @@
     "@babel/core": "7.29.7",
     "@cf-wasm/photon": "0.4.0",
     "@modelcontextprotocol/server": "2.4.0",
+    "@opennextjs/cloudflare": "1.20.19",
     "@rolldown/plugin-babel": "0.3.1",
+    "@tailwindcss/postcss": "4.1.16",
     "@tailwindcss/vite": "4.2.4",
     "@tldraw/assets": "5.7.0",
     "@tldraw/state": "5.7.0",
@@ -61,6 +65,7 @@
     "fontkit": "2.0.4",
     "jose": "6.2.3",
     "minisearch": "7.2.0",
+    "next": "16.4.6",
     "onnxruntime-web": "1.31.1",
     "radix-ui": "1.8.1",
     "react": "19.2.8",
@@ -97,7 +102,7 @@
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "5.9.3",
     "vitest": "4.1.9",
-    "wrangler": "4.145.0"
+    "wrangler": "4.159.0"
   },
   "peerDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.85",

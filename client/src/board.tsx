@@ -42,7 +42,7 @@ export type Exit = { href: string; label: string };
 
 type Layer = "shared" | "overlay" | "manage" | "full" | "unavailable";
 
-type Mount = {
+export type Mount = {
   copy: Copy;
   door: Door;
   feedback: boolean;
@@ -335,10 +335,14 @@ function Board({ copy, door, fallbackExit, first, landing, language, licenseKey 
   }
 }
 
-export function mountBoard(element: HTMLElement, mount: Mount): void {
-  createRoot(element).render(
+export function BoardApp(mount: Mount) {
+  return (
     <FeedbackProvider enabled={mount.feedback} language={mount.language}>
       <Board {...mount} />
-    </FeedbackProvider>,
+    </FeedbackProvider>
   );
+}
+
+export function mountBoard(element: HTMLElement, mount: Mount): void {
+  createRoot(element).render(<BoardApp {...mount} />);
 }

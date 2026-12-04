@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   THEME_COLOR,
 } from "./client/settings";
+import { settingsFromEnv } from "./client/settings-env";
 import { LANDING_COPY } from "./client/src/front-copy";
 import { frontView } from "./client/src/front-page";
 import { FRONT_SHELLS } from "./client/src/front-skeleton";
@@ -35,18 +36,6 @@ const compilerFiles = new RegExp(
 // A laptop's build: TABLETOP_MODE=standalone, or a hosted client of
 // TABLETOP_HOST_ORIGIN. Alchemy builds pass the whole value instead
 // (alchemy/index.js).
-function settingsFromEnv(): ClientSettings {
-  const licenseKey = process.env.TLDRAW_LICENSE_KEY ?? "";
-  if (process.env.TABLETOP_MODE === "standalone") return { ...DEFAULT_SETTINGS, licenseKey };
-  const hostOrigin = process.env.TABLETOP_HOST_ORIGIN ?? "http://localhost:8000";
-  return {
-    ...DEFAULT_SETTINGS,
-    hosted: { bootstrapUrl: `${hostOrigin}/b/{code}/bootstrap/`, exitUrl: `${hostOrigin}/` },
-    licenseKey,
-    mode: "hosted",
-  };
-}
-
 const COLOUR = /^#[\da-f]{3,8}$/iu;
 
 function brandCss(brand: Partial<Brand>): string {

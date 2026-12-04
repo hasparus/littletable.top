@@ -18,7 +18,7 @@ export default defineConfig({
       rules: { "no-console": "off" },
     },
     {
-      files: ["src/index.ts", "src/mcp/worker.ts", "dev/both.ts"],
+      files: ["src/index.ts", "src/mcp/worker.ts", "dev/both.ts", "next/worker.ts"],
       rules: { "import/no-default-export": "off" },
     },
     {
