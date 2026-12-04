@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { type Editor, type TLPageId, useEditor, useToasts, useValue } from "tldraw";
 
 import { type Copy, fill } from "./copy";
+import { rememberPageName } from "./prerender";
 import { rememberView } from "./view";
 
 /**
@@ -40,6 +41,8 @@ export function PageKeeper({ board, copy }: { board: string; copy: Copy }) {
   const editor = useEditor();
   const { addToast } = useToasts();
   useEffect(() => rememberView(editor, board), [board, editor]);
+  const page = useValue("current page name", () => editor.getCurrentPage().name, [editor]);
+  useEffect(() => rememberPageName(page), [page]);
   useEffect(
     () =>
       noticeDeletedPage(editor, (gone, page) =>

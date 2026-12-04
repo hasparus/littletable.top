@@ -92,6 +92,15 @@ function cookie(request: Request, name: string): string | null {
   return null;
 }
 
+/**
+ * What the request's cookies claim, unverified. The page uses it to choose what
+ * to show before the bootstrap answers; it grants nothing.
+ */
+export const claimsOf = (request: Request) => ({
+  guest: cookie(request, GUEST_COOKIE) !== null,
+  member: cookie(request, SESSION_COOKIE) !== null,
+});
+
 const setCookie = (name: string, value: string, maxAge: number) =>
   `${name}=${value}; Max-Age=${maxAge}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 

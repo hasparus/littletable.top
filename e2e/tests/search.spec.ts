@@ -227,7 +227,7 @@ test("phone search stands on the keyboard, also when Safari pans the page, and g
     const page = await context.newPage();
     await page.goto(STANDALONE);
     const { height } = page.viewportSize()!;
-    const toolbar = page.locator("[data-board-toolbar]");
+    const toolbar = page.locator("[data-board-root] [data-board-toolbar]");
     await expect(toolbar).toBeVisible();
     const original = await toolbar.boundingBox();
     const search = await openSheet(page, "Search");

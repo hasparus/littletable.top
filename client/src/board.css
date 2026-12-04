@@ -77,7 +77,8 @@
   }
 }
 
-[data-board-root] {
+[data-board-root],
+[data-board-prerender] {
   --board-gutter: 12px;
   --board-top: max(var(--board-gutter), env(safe-area-inset-top));
   --board-top-control-size: 44px;
@@ -180,7 +181,8 @@
 }
 
 @media (width < 640px) {
-  [data-board-root] {
+  [data-board-root],
+  [data-board-prerender] {
     --board-gutter: 4px;
   }
 
@@ -241,6 +243,7 @@
   }
 
   [data-board-root]:has([data-board-shell]),
+  [data-board-prerender],
   [data-board-shell] {
     position: absolute;
   }

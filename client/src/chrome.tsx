@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from "react";
+import { useState } from "react";
 import {
   ArrowToolbarItem,
   AssetToolbarItem,
@@ -45,12 +45,14 @@ import {
 
 import { BoardBackgroundMenu } from "./board-background";
 import { BoardFileMenuItems } from "./board-files";
+import { ToolbarFrame } from "./board-frame";
 import { RenameBoardItem } from "./board-name";
 import { useFeedback } from "./feedback";
 import { FoundHighlight } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { usePresent } from "./people";
 import { placeName, removePlace } from "./places";
+import { PHONE_TOOLBAR_FIT, TOOLBAR_FIT } from "./toolbar-fit";
 import { type Panel, PANEL_ID, useBoardUi } from "./ui";
 
 function BoardTools() {
@@ -111,20 +113,6 @@ function PanelButton({
     </TldrawUiButton>
   );
 }
-
-const TOOL_PITCH_PX = 44;
-// WARNING: tldraw also shows the last tool picked from More, so n fitted tools take n + 2 buttons.
-const toolbarWidth = (items: number) => (items + 2) * TOOL_PITCH_PX + 4;
-const TOOLBAR_FIT = {
-  maxItems: 8,
-  maxSizePx: toolbarWidth(8),
-  minItems: 1,
-  minSizePx: toolbarWidth(1),
-};
-const TOOLBAR_STYLE: CSSProperties & Record<"--board-toolbar-basis", string> = {
-  "--board-toolbar-basis": `${TOOLBAR_FIT.maxSizePx}px`,
-};
-const PHONE_TOOLBAR_FIT = { ...TOOLBAR_FIT, maxItems: 4, minItems: 4 };
 
 const usePhone = () => useBreakpoint() < PORTRAIT_BREAKPOINT.TABLET_SM;
 
@@ -194,11 +182,7 @@ function BoardToolbar() {
   const compact = usePhone();
   const people = usePresent(editor).filter(({ id }) => id !== person.id).length + 1;
   return (
-    <div
-      className="flex w-full min-w-0 grow-2 items-end sm:justify-center [&>.tlui-main-toolbar]:min-w-0 [&>.tlui-main-toolbar]:grow [&>.tlui-main-toolbar]:basis-0 sm:[&>.tlui-main-toolbar]:justify-end sm:[&>.tlui-main-toolbar]:grow-0 sm:[&>.tlui-main-toolbar]:basis-(--board-toolbar-basis)"
-      data-board-toolbar={compact ? "compact" : ""}
-      style={TOOLBAR_STYLE}
-    >
+    <ToolbarFrame compact={compact}>
       <DefaultToolbar {...(compact ? PHONE_TOOLBAR_FIT : TOOLBAR_FIT)}>
         <BoardTools />
       </DefaultToolbar>
@@ -208,7 +192,7 @@ function BoardToolbar() {
         <PanelButton badge={people} icon="Group" label={copy.people} panel="people" />
         <PanelButton icon="Dice" label={copy.dice} panel="dice" />
       </div>
-    </div>
+    </ToolbarFrame>
   );
 }
 

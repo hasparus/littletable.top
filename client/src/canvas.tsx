@@ -16,6 +16,7 @@ import { secretLayerOf } from "../../src/secret-layer";
 import { BoardFiles } from "./assets";
 import { BoardEditors } from "./board-editors";
 import { BoardStatus } from "./board-files";
+import { PublicBoardControls } from "./board-frame";
 import { BoardLoading } from "./board-loading";
 import { keepThumbnail } from "./board-thumbnail";
 import { ChatButton, ChatSheet, useChat } from "./chat";
@@ -23,7 +24,6 @@ import { colorFor } from "./colors";
 import { DiceSheet } from "./dice";
 import { rollSentence } from "./dice-labels";
 import { makeHighlight } from "./highlight";
-import { Icon } from "./icons";
 import { ImageText } from "./image-text";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { Notice } from "./notice";
@@ -286,22 +286,7 @@ export function BoardCanvas({
           store={store}
         />
         {landing && editor === null && <LandingPlaceholder copy={landing.copy} />}
-        {landing !== undefined && (
-          <div className="absolute z-10 flex gap-1" data-public-board-controls>
-            {chatButton}
-            <a
-              aria-label="Source code on GitHub"
-              data-public-board-github
-              href="https://github.com/hasparus/littletable.top"
-              title="Source code on GitHub"
-            >
-              <Icon name="GitHub" />
-            </a>
-            <a data-public-board-account href={exit.href}>
-              {exit.label}
-            </a>
-          </div>
-        )}
+        {landing !== undefined && <PublicBoardControls account={exit} chat={chatButton} />}
         {active && <BoardStatus offline={offline} />}
         {active && chatSlot !== null && createPortal(chatButton, chatSlot)}
         {active && !keeper.secret && <ChatSheet chat={chat} shown={panel === "chat"} />}

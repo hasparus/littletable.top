@@ -1,0 +1,135 @@
+/* The board's interface as the page carries it before the editor loads
+   (board-prerender.tsx). tldraw's stylesheet and board.css lay it out; these
+   rules stand in for what tldraw decides in JavaScript. */
+
+[data-board-prerender] {
+  pointer-events: none;
+}
+
+/* The page is the board's colour from the first paint. */
+body:has([data-board-prerender]) {
+  background-color: var(--color-background);
+}
+
+[data-board-prerender] a {
+  pointer-events: auto;
+}
+
+/* The live controls take over first, with the bootstrap; the rest follows
+   with the editor. Hidden, the row still holds the Styles button in place. */
+[data-board-prerender][data-handed-over="controls"]
+  :is([data-public-board-controls], [data-board-sharing]) {
+  visibility: hidden;
+}
+
+/* tldraw's breakpoints: phone up to 640px, quick actions in the menu from 841px. */
+@media (width > 640px) {
+  [data-prerender-size="phone"] {
+    display: none;
+  }
+}
+
+@media (width <= 640px), (width > 840px) {
+  [data-prerender-size="tablet"] {
+    display: none;
+  }
+}
+
+@media (width <= 840px) {
+  [data-prerender-size="desktop"] {
+    display: none;
+  }
+}
+
+/* tldraw shows Zoom from 581px. */
+@media (width <= 580px) {
+  [data-board-prerender] .tlui-navigation-panel {
+    display: none;
+  }
+}
+
+/* tldraw counts the tools that fit its toolbar (TOOLBAR_FIT): one for each
+   44px beyond the first 92px, and one more for the last tool used. */
+[data-prerender-size]:not([data-prerender-size="phone"]) .tlui-main-toolbar {
+  container: prerender-toolbar / inline-size;
+}
+
+@container prerender-toolbar (width < 444px) {
+  [data-prerender-tools] > :nth-child(n + 9) {
+    display: none;
+  }
+}
+
+@container prerender-toolbar (width < 400px) {
+  [data-prerender-tools] > :nth-child(n + 8) {
+    display: none;
+  }
+}
+
+@container prerender-toolbar (width < 356px) {
+  [data-prerender-tools] > :nth-child(n + 7) {
+    display: none;
+  }
+}
+
+@container prerender-toolbar (width < 312px) {
+  [data-prerender-tools] > :nth-child(n + 6) {
+    display: none;
+  }
+}
+
+@container prerender-toolbar (width < 268px) {
+  [data-prerender-tools] > :nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@container prerender-toolbar (width < 224px) {
+  [data-prerender-tools] > :nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@container prerender-toolbar (width < 180px) {
+  [data-prerender-tools] > :nth-child(n + 3) {
+    display: none;
+  }
+}
+
+[data-prerender-zoom] {
+  flex-grow: 0;
+  text-align: center;
+}
+
+/* A private board's page name is known only to the browser that last opened it. */
+[data-prerender-page]:empty {
+  min-width: 5ch;
+}
+
+/* The Styles button shows the colour of the next stroke: tldraw's black, in each theme. */
+[data-prerender-ink] {
+  color: #1d1d1d;
+}
+
+.tl-theme__dark [data-prerender-ink] {
+  color: #f2f2f2;
+}
+
+/* The client names the theme as soon as it runs (prerender.ts). Until then
+   the device's preference colours the surfaces, as theme.css does for .dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark):has([data-board-prerender]) {
+    color-scheme: dark;
+    --color-background: var(--dark-board-background);
+    --color-bg-secondary: #171717;
+    --color-bg-tertiary: #262626;
+    --color-foreground: var(--dark-board-foreground);
+    --color-foreground-secondary: #d4d4d4;
+    --color-foreground-muted: var(--dark-board-muted);
+    --color-border: #404040;
+  }
+
+  :root:not(.dark) [data-prerender-ink] {
+    color: #f2f2f2;
+  }
+}
