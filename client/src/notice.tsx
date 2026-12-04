@@ -1,8 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+
+import { dropPrerender } from "./prerender";
 
 export type NoticeAction = { href: string; label: string } | { label: string; run: () => void };
 
 export function Notice({ action, text }: { action?: NoticeAction; text: string }) {
+  // WARNING: A notice takes the whole screen, also when the editor never mounts. The prerendered interface must not stay over it.
+  useLayoutEffect(dropPrerender, []);
   const message = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     message.current?.focus();

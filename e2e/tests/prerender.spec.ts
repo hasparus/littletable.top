@@ -122,7 +122,7 @@ test("the prerendered interface uses dark mode before JavaScript runs", async ({
   }
 });
 
-test("a private board opens with its interface in place, but a new guest meets the name form first", async ({
+test("a private board opens with its interface in place, but a failure or a new guest's name form replaces it", async ({
   browser,
   page,
 }) => {
@@ -148,6 +148,13 @@ test("a private board opens with its interface in place, but a new guest meets t
     button(page, "Page 1"),
     button(page, "Share"),
   ]);
+
+  await page.route("**/api/b/*/bootstrap", (route) => route.fulfill({ status: 500 }));
+  await page.reload();
+  await expect(page.getByRole("alert")).toHaveText(
+    "The board server is unavailable. Try again in a moment.",
+  );
+  await expect(page.locator("[data-board-prerender]")).toHaveCount(0);
 
   const guest = await browser.newContext();
   try {

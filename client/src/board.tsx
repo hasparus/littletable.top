@@ -27,7 +27,7 @@ import { Icon } from "./icons";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { NameForm } from "./name-form";
 import { Notice } from "./notice";
-import { dropPrerender, handOverControls, rememberOpened } from "./prerender";
+import { handOverControls, rememberOpened } from "./prerender";
 import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 import { StoredText } from "./stored-text";
@@ -280,11 +280,6 @@ function Board({ copy, door, fallbackExit, first, landing, language, licenseKey 
   useEffect(() => {
     void first.then((answer) => settle(answer));
   }, [first, settle]);
-  // WARNING: Only the loading and ready stages show the board's interface. Any other screen replaces the prerendered one.
-  const boardShown = stage.kind === "loading" || stage.kind === "ready";
-  useLayoutEffect(() => {
-    if (!boardShown) dropPrerender();
-  }, [boardShown]);
 
   switch (stage.kind) {
     // WARNING: Reloading a deleted board or a reset guest link cannot restore access.

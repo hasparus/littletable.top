@@ -7,7 +7,7 @@ import { COPY, fill } from "./copy";
 import { FRONT_COPY, LANDING_COPY } from "./front-copy";
 import { frontView } from "./front-page";
 import { landingPreview } from "./landing-preview";
-import { preparePrerender } from "./prerender";
+import { dropPrerender, preparePrerender } from "./prerender";
 
 declare const __TABLETOP__: ClientSettings;
 const settings = __TABLETOP__;
@@ -120,8 +120,15 @@ async function mount(): Promise<void> {
       root.replaceChildren(landingPreview(landing.copy));
     }
   }
-  const { mountBoard } = await import("./board");
-  mountBoard(root, {
+  // WARNING: Without the editor nothing replaces the prerendered interface, which would look like a board that ignores every tap.
+  let board: typeof import("./board");
+  try {
+    board = await import("./board");
+  } catch (error) {
+    dropPrerender();
+    throw error;
+  }
+  board.mountBoard(root, {
     copy,
     door,
     fallbackExit,

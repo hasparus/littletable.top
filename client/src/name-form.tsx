@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Copy } from "./copy";
+
+import { dropPrerender } from "./prerender";
 
 const MAX_NAME_LENGTH = 40;
 
@@ -16,6 +18,8 @@ export function NameForm({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  // WARNING: The name form takes the whole screen in place of the board. The prerendered interface must not stay over it.
+  useLayoutEffect(dropPrerender, []);
   useEffect(() => field.current?.focus(), []);
   return (
     <div className="fixed inset-0 grid place-items-center overflow-y-auto bg-background px-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
