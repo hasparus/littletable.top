@@ -200,6 +200,7 @@ function tabletop(): Plugin {
           renderToStaticMarkup(createElement(BoardPrerender, { ...props, sprite }));
         const boardPrerender = prerender({
           account: null,
+          chat: COPY[settings.language].chat,
           page: null,
           share: COPY[settings.language].share,
         });
@@ -218,6 +219,7 @@ function tabletop(): Plugin {
             ? [
                 `<template data-for="landing">${prerender({
                   account: { href: BOARDS_SIGN_IN, label: LANDING_COPY.signIn },
+                  chat: COPY.en.chat,
                   page: LANDING_PAGE_NAME,
                   share: "",
                 })}</template>`,

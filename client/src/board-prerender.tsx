@@ -188,15 +188,25 @@ function Layout({ page, size }: { page: string | null; size: Size }) {
   );
 }
 
-const chat = (
-  <button className="relative place-items-center" data-board-chat inert type="button">
-    <Icon name="Chat" />
-  </button>
-);
+function ChatButton({ label }: { label: string }) {
+  return (
+    <button
+      aria-label={label}
+      className="relative place-items-center"
+      data-board-chat
+      inert
+      type="button"
+    >
+      <Icon name="Chat" />
+    </button>
+  );
+}
 
 export type BoardPrerenderProps = {
   /** The public board's link to the account; a private board shows Share instead. */
   account: { href: string; label: string } | null;
+  /** The chat button's name. */
+  chat: string;
   /** The current page's name, where the build knows it. */
   page: string | null;
   share: string;
@@ -204,7 +214,7 @@ export type BoardPrerenderProps = {
   sprite: string;
 };
 
-export function BoardPrerender({ account, page, share, sprite }: BoardPrerenderProps) {
+export function BoardPrerender({ account, chat, page, share, sprite }: BoardPrerenderProps) {
   return (
     <Sprite value={sprite}>
       <div className="fixed inset-0" data-board-prerender>
@@ -217,11 +227,15 @@ export function BoardPrerender({ account, page, share, sprite }: BoardPrerenderP
                 ))}
               </div>
             </div>
-            {account !== null && <PublicBoardControls account={account} chat={chat} />}
+            {account !== null && (
+              <PublicBoardControls account={account} chat={<ChatButton label={chat} />} />
+            )}
           </div>
           {account === null && (
             <div data-board-sharing inert>
-              <div className="contents">{chat}</div>
+              <div className="contents">
+                <ChatButton label={chat} />
+              </div>
               <button className="px-3.5" data-prerender-share type="button">
                 {share}
               </button>

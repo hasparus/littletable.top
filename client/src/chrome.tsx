@@ -45,13 +45,14 @@ import {
 
 import { BoardBackgroundMenu } from "./board-background";
 import { BoardFileMenuItems } from "./board-files";
-import { PHONE_TOOLBAR_FIT, TOOLBAR_FIT, ToolbarFrame } from "./board-frame";
+import { ToolbarFrame } from "./board-frame";
 import { RenameBoardItem } from "./board-name";
 import { useFeedback } from "./feedback";
 import { FoundHighlight } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { usePresent } from "./people";
 import { placeName, removePlace } from "./places";
+import { PHONE_TOOLBAR_FIT, TOOLBAR_FIT } from "./toolbar-fit";
 import { type Panel, PANEL_ID, useBoardUi } from "./ui";
 
 function BoardTools() {
