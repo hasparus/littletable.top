@@ -11,3 +11,4 @@ wrangler.e2e.json
 public/
 next/generated/
 next-env.d.ts
+next/tsconfig.tsbuildinfo
