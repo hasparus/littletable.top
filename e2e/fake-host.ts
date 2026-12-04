@@ -188,6 +188,13 @@ const server = createServer(async (request, response) => {
   }
   if (url.pathname === "/boards/" && request.method === "GET") return boardsPage(response, session);
   if (url.pathname === "/" && request.method === "GET") return page(response, "<h1>Fake host</h1>");
+  if (url.pathname === "/framing" && request.method === "GET") {
+    const framed = new URL(url.searchParams.get("page") ?? "", url).href;
+    return page(
+      response,
+      `<h1>Another site</h1><iframe title="Framed page" src="${framed}" width="900" height="600"></iframe>`,
+    );
+  }
   if (session.member === undefined || request.method !== "POST") {
     response.writeHead(404);
     return response.end();

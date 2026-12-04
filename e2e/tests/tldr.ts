@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -118,7 +118,7 @@ export async function dropFile(page: Page, name: string, type: string): Promise<
  * The board's images that have actually loaded, as the addresses they came
  * from: an <img> that failed or is still waiting does not count.
  */
-export const loadedImages = (page: Page): Promise<string[]> =>
+export const loadedImages = (page: FrameLocator | Page): Promise<string[]> =>
   page
     .getByTestId("canvas")
     .locator("img.tl-image")

@@ -336,6 +336,20 @@ describe("the board's images stay with the board's people", () => {
     expect((await readAsImage("reset", old, src)).status).toBe(403);
   });
 
+  it("sets a cookie that reaches the files from a board framed by another site, and stays in that site", async () => {
+    const access = await roomCall(
+      "/rooms/framed/files/access?framed",
+      await pass({ board: "framed" }),
+      { method: "POST" },
+      hostedEnv,
+    );
+
+    expect(access.status).toBe(200);
+    expect(access.headers.getSetCookie()[0]).toMatch(
+      /; Path=\/rooms\/framed\/files; Secure; HttpOnly; SameSite=None; Partitioned$/u,
+    );
+  });
+
   it("sets a cookie scripts cannot read, scoped to the board's files, for the pass's life", async () => {
     const access = await roomCall(
       "/rooms/scoped/files/access",

@@ -41,6 +41,7 @@ describe("the board shell", () => {
       "font-src": ["'self'"],
       "form-action": ["'none'"],
       "frame-ancestors": ["'none'"],
+      "frame-src": ["https://www.youtube.com", "https://www.figma.com", "https://embed.figma.com"],
       "img-src": ["'self'", "data:", "blob:"],
       "manifest-src": ["'self'"],
       "object-src": ["'none'"],
@@ -251,6 +252,31 @@ describe("the standalone page before the client runs", () => {
     expect(html).not.toContain("data-landing-preview");
     expect(html).not.toContain("/assets/handwriting-fixture.woff2");
   });
+});
+
+describe("showing a standalone board inside another site", () => {
+  const framing = async (path: string) => {
+    const response = await new Browser().fetch(path);
+    return {
+      ancestors: directives(response).get("frame-ancestors"),
+      legacy: response.headers.get("X-Frame-Options"),
+    };
+  };
+
+  it("lets any site frame a board", async () => {
+    const owner = new Browser();
+    await owner.signIn("Framing owner");
+    const { shareCode } = await owner.createBoard("Framed table");
+
+    expect(await framing(`/b/${shareCode}`)).toEqual({ ancestors: ["*"], legacy: null });
+  });
+
+  it.each(["/", "/boards", "/assistants", "/docs", "/manifest.webmanifest"])(
+    "lets no site frame %s",
+    async (path) => {
+      expect(await framing(path)).toEqual({ ancestors: ["'none'"], legacy: "DENY" });
+    },
+  );
 });
 
 describe("standalone link previews", () => {
