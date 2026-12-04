@@ -363,7 +363,10 @@ test("the landing introduction keeps its typography and position when the board 
     await reviewShot(page, "landing-signature-phone");
 
     await page.setViewportSize({ height: 800, width: 920 });
-    await expect(page.locator("[data-board-root] [data-board-toolbar]")).toHaveAttribute("data-board-toolbar", "");
+    await expect(page.locator("[data-board-root] [data-board-toolbar]")).toHaveAttribute(
+      "data-board-toolbar",
+      "",
+    );
     expect(await live.boundingBox()).toEqual(box);
     await reviewShot(page, "landing-signature-resized");
   } finally {
