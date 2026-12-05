@@ -1,6 +1,8 @@
 import type { AssistantAccess, AssistantBoard } from "../../client/src/front-page";
 import type { BoardGrant } from "../room-contract";
 
+import { MAX_GRANTED_BOARDS } from "../limits";
+
 type AccessRow = {
   access: AssistantAccess;
   board: string;
@@ -73,8 +75,8 @@ export class AssistantGrants {
       .prepare(`SELECT b.id AS board, b.title, g.access, g.revision,
       CASE WHEN b.owner_id = ?1 THEN 'owner' ELSE 'manager' END AS role
       FROM assistant_grants g JOIN boards b ON ${GRANT} ${VISIT}
-      WHERE b.deployment = ?3 AND ${ELIGIBLE} AND g.access != 'off' ORDER BY b.title, b.id LIMIT 100`)
-      .bind(account, client, this.deployment)
+      WHERE b.deployment = ?3 AND ${ELIGIBLE} AND g.access != 'off' ORDER BY b.title, b.id LIMIT ?4`)
+      .bind(account, client, this.deployment, MAX_GRANTED_BOARDS)
       .all<AccessRow & { access: "read" | "write" }>();
     return results.map(
       ({ access, board, revision, role, title }) =>
@@ -119,5 +121,29 @@ export class AssistantGrants {
         this.deployment,
       )
       .first<{ first_page_name: string | null }>();
+  }
+
+  async renameOwned(grant: BoardGrant, title: string) {
+    const { standalone } = grant;
+    if (!standalone || grant.role !== "owner" || grant.access !== "write") return null;
+    const canRename = `b.owner_id = ?1 AND b.id = ?3 AND b.deployment = ?4
+      AND EXISTS (SELECT 1 FROM assistant_grants g WHERE ${GRANT}
+        AND g.access = 'write' AND g.revision = ?5)`;
+    const scope = [
+      standalone.account,
+      standalone.client,
+      grant.board,
+      this.deployment,
+      standalone.revision,
+    ] as const;
+    const [before, after] = await this.db.batch<{ title: string }>([
+      this.db.prepare(`SELECT b.title FROM boards b WHERE ${canRename}`).bind(...scope),
+      this.db
+        .prepare(`UPDATE boards AS b SET title = ?6 WHERE ${canRename} RETURNING title`)
+        .bind(...scope, title),
+    ]);
+    const previous = before!.results[0];
+    const renamed = after!.results[0];
+    return previous && renamed ? { name: renamed.title, previousName: previous.title } : null;
   }
 }

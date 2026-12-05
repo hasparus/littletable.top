@@ -91,10 +91,16 @@ export const boardPrefix = (board: string) => `boards/${board}/`;
 export const publicationKey = (board: string, code: string) =>
   `${boardPrefix(board)}published/${code}.png`;
 export const fileKey = (board: string, hash: string) => `${boardPrefix(board)}${hash}`;
+export const boardFilesPath = (board: string) => `/rooms/${board}/files`;
+export const boardFilePath = (board: string, hash: string) => `${boardFilesPath(board)}/${hash}`;
 export const textKey = (board: string, hash: string, engine: string) =>
   `${fileKey(board, hash)}.ocr.${engine}.json`;
 
-export type FileRefusal = "empty" | "over-quota" | "too-fast" | "too-large" | "unsupported";
+const FILE_REFUSALS = ["empty", "over-quota", "too-fast", "too-large", "unsupported"] as const;
+export type FileRefusal = (typeof FILE_REFUSALS)[number];
+export function isFileRefusal(result: FileRefusal | StoredFile): result is FileRefusal {
+  return FILE_REFUSALS.some((refusal) => refusal === result);
+}
 
 export type StoredFile = { bytes: number; duplicate: boolean; hash: string; type: ImageType };
 
@@ -121,6 +127,9 @@ export class FileLedger {
     if (!columns.some((column) => column.name === "upright")) {
       sql.exec("ALTER TABLE files ADD COLUMN upright INTEGER");
     }
+    if (!columns.some((column) => column.name === "staged")) {
+      sql.exec("ALTER TABLE files ADD COLUMN staged INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   storedBytes(): number {
@@ -132,7 +141,12 @@ export class FileLedger {
     return row!.total as number;
   }
 
-  async store(board: string, sub: string, body: ArrayBuffer): Promise<FileRefusal | StoredFile> {
+  async store(
+    board: string,
+    sub: string,
+    body: ArrayBuffer,
+    { staged = false } = {},
+  ): Promise<FileRefusal | StoredFile> {
     const at = Date.now();
     if (!spendRoomAllowance(this.sql, "upload", sub, at, MAX_UPLOADS_PER_MINUTE)) return "too-fast";
     if (body.byteLength === 0) return "empty";
@@ -145,16 +159,21 @@ export class FileLedger {
     const duplicate =
       this.sql.exec("SELECT 1 FROM files WHERE hash = ?", hash).toArray().length > 0;
     if (duplicate) {
-      this.sql.exec("UPDATE files SET unused_at = NULL WHERE hash = ?", hash);
+      this.sql.exec(
+        "UPDATE files SET unused_at = NULL, staged = CASE WHEN ? THEN staged ELSE 0 END WHERE hash = ?",
+        Number(staged),
+        hash,
+      );
     } else {
       if (this.storedBytes() + bytes > MAX_BOARD_FILE_BYTES) return "over-quota";
       // WARNING: Awaiting before reservation would let concurrent uploads bypass the board quota.
       this.sql.exec(
-        "INSERT INTO files (hash, bytes, type, at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO files (hash, bytes, type, at, staged) VALUES (?, ?, ?, ?, ?)",
         hash,
         bytes,
         type,
         at,
+        Number(staged),
       );
     }
 
@@ -166,7 +185,7 @@ export class FileLedger {
       try {
         await write;
       } catch (error) {
-        if (!duplicate) this.sql.exec("DELETE FROM files WHERE hash = ?", hash);
+        if (!duplicate && !staged) this.sql.exec("DELETE FROM files WHERE hash = ?", hash);
         throw error;
       } finally {
         this.writing.delete(hash);
@@ -186,6 +205,25 @@ export class FileLedger {
   ) {
     if (duplicate && (await this.bucket.head(key)) !== null) return;
     await this.bucket.put(key, body, { httpMetadata: { contentType: type }, sha256: hash });
+  }
+
+  /** Call under the room input gate for a fresh upload that never entered the document. */
+  async discardStagedFile(board: string, hash: string) {
+    await this.bucket.delete(fileKey(board, hash));
+    this.sql.exec("DELETE FROM files WHERE hash = ? AND staged = 1", hash);
+  }
+
+  keepStagedFile(hash: string) {
+    this.sql.exec("UPDATE files SET staged = 0 WHERE hash = ?", hash);
+  }
+
+  async recoverStagedFiles(board: string, savedAssetSources: ReadonlySet<string>) {
+    for (const { hash } of this.sql
+      .exec<{ hash: string }>("SELECT hash FROM files WHERE staged = 1")
+      .toArray()) {
+      if (savedAssetSources.has(boardFilePath(board, hash))) this.keepStagedFile(hash);
+      else await this.discardStagedFile(board, hash);
+    }
   }
 
   // WARNING: Sweep only public boards after a grace interval because uploads and canvas updates can arrive separately.

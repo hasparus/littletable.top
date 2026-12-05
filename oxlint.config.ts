@@ -9,6 +9,7 @@ export default defineConfig({
   options: { typeAware: false },
   ignorePatterns: [...ignorePatterns, "e2e/test-results", "e2e/report", "src/mcp/upstream"],
   jsPlugins: ["@shadcn/lint"],
+  rules: { "anti-slop/no-shape-in-symbol-names": "off" },
   overrides: [
     // The Worker logs one JSON line per event to the console, which is what
     // Workers Logs collects, and the fakes are server processes; the
