@@ -354,6 +354,7 @@ export default defineConfig({
       input: [
         fileURLToPath(new URL("client/index.html", import.meta.url)),
         fileURLToPath(new URL("client/docs/index.html", import.meta.url)),
+        fileURLToPath(new URL("client/mcp-render.html", import.meta.url)),
       ],
     },
     sourcemap: true,

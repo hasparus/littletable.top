@@ -22,7 +22,7 @@ import { cleanName, cleanTitle } from "../names";
 import { secretLayerOf } from "../secret-layer";
 import { isThumbnail, thumbnailKey } from "../thumbnail-store";
 import { AssistantGrants } from "./assistant-grants";
-import { type Keys, seal, signPass, unseal } from "./keys";
+import { type Keys, randomCode, seal, signPass, unseal } from "./keys";
 import { ProviderError } from "./provider";
 import { type Session, Store } from "./store";
 import { workOs } from "./workos";
@@ -49,19 +49,6 @@ const GUEST_AUDIENCE = "tabletop-guest";
 
 const PUBLIC_GUEST_COLORS = colors.filter((word) => word.length <= 12);
 const PUBLIC_GUEST_ANIMALS = animals.filter((word) => word.length < MAX_NAME_LENGTH - 12);
-
-const ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-
-// WARNING: Taking a random byte modulo the alphabet size would bias share codes.
-function randomCode(length: number): string {
-  let code = "";
-  const byte = new Uint8Array(1);
-  while (code.length < length) {
-    crypto.getRandomValues(byte);
-    if (byte[0]! < 248) code += ALPHANUMERIC[byte[0]! % 62];
-  }
-  return code;
-}
 
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));

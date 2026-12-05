@@ -79,6 +79,19 @@ it.each([1, 1000])(
     });
     writer.send({ clientClock: 1, presence: ["put", presence], type: "push" });
     await until(() => JSON.stringify(peer.received).includes(selected.at(-1)!));
+    const readUsers = () =>
+      room.readBoardUsers({
+        access: "read",
+        board,
+        grant: 0,
+        role: "owner",
+        title: null,
+      });
+    expect(await readUsers()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ selectedShapeIds: selected, userId: createUserId("u:1") }),
+      ]),
+    );
     const stored = () =>
       runInDurableObject(
         room,
@@ -97,6 +110,11 @@ it.each([1, 1000])(
       JSON.stringify(peer.received.slice(start)).includes('"selectedShapeIds":["put",[]]'),
     );
     expect(await stored()).toBe(0);
+    expect(await readUsers()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ selectedShapeIds: [], userId: createUserId("u:1") }),
+      ]),
+    );
 
     const beforeSelection = peer.received.length;
     writer.send({ clientClock: 3, presence: ["put", presence], type: "push" });
