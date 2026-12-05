@@ -106,8 +106,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    outputs:
-      commit: ${{ steps.source.outputs.commit }}
     defaults:
       run:
         shell: bash
@@ -120,33 +118,22 @@ jobs:
           path: deployment
           persist-credentials: false
 
-      - name: Check out preview source
-        id: source
+      - name: Check out preview base
         uses: actions/checkout@v7.0.1
         with:
-          ref: refs/pull/${{ env.PULL_REQUEST }}/merge
+          ref: refs/heads/${{ needs.authorize.outputs.base_ref }}
           path: source
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify preview checkout
+      - name: Merge the authorized PR head
         working-directory: source
         env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_HEAD: ${{ needs.authorize.outputs.head }}
-          BASE_REF: ${{ needs.authorize.outputs.base_ref }}
-        # WARNING: The base parent is checked against the live base branch, not the PR's recorded base.sha, which lags behind the merge ref.
+          HEAD_COMMIT: ${{ needs.authorize.outputs.head }}
+        # WARNING: Fetch the head by its authorized SHA, never by ref: a push after authorization must not reach the build.
         run: |
-          read -r base head extra <<< "$(git show --no-patch --format=%P HEAD)"
-          if [[ "$head" != "$EXPECTED_HEAD" || -n "$extra" ]]; then
-            echo '::error::The preview merge ref no longer merges the authorized PR head.'
-            exit 1
-          fi
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$BASE_REF" --jq .status)
-          if [[ "$status" != identical && "$status" != ahead ]]; then
-            echo "::error::The preview merge ref's base parent is not on $BASE_REF."
-            exit 1
-          fi
+          git fetch --no-tags origin "$HEAD_COMMIT"
+          git -c user.name=preview -c user.email=preview@invalid merge --no-edit "$HEAD_COMMIT"
 
       - uses: oven-sh/setup-bun@v2.2.0
         with:
@@ -266,7 +253,7 @@ jobs:
           WORKOS_CLIENT_ID: ${{ vars.WORKOS_CLIENT_ID || secrets.WORKOS_CLIENT_ID }}
           MCP_AUTHKIT_ORIGIN: ${{ vars.MCP_AUTHKIT_ORIGIN }}
           MCP_DOMAIN: ${{ vars.MCP_DOMAIN }}
-          PREVIEW_COMMIT: ${{ needs.build.outputs.commit }}
+          PREVIEW_COMMIT: ${{ needs.authorize.outputs.head }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           : "${CLOUDFLARE_ACCOUNT_ID:?Set preview variable CLOUDFLARE_ACCOUNT_ID}"
