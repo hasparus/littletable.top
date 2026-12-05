@@ -22,6 +22,7 @@ export type FrontPage =
   | { initialPage: "failed" | AssistantsPage; view: "assistants" };
 
 export const ASSISTANTS_SIGN_IN = "/auth/sign-in?return=/assistants";
+export const BOARDS_SIGN_IN = "/auth/sign-in?return=/boards";
 
 export type AssistantAccess = "off" | "read" | "write";
 

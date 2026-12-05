@@ -4,15 +4,15 @@ import type { DieKind } from "../client/src/dice-solids";
 
 import { dot, multiply, normalize, rotate, sub } from "../client/src/dice-math";
 import {
-  FLICK_REACH_X,
-  FLICK_REACH_Z,
+  BASE_TRAY,
+  flickReach,
   FRAME_STRIDE,
   hashThrow,
   simulate,
-  TRAY_DEPTH,
-  TRAY_WIDTH,
+  type Tray,
+  trayOf,
 } from "../client/src/dice-physics";
-import { EYE } from "../client/src/dice-renderer";
+import { eyeOf, trayRect } from "../client/src/dice-renderer";
 import { solid } from "../client/src/dice-solids";
 import {
   bodiesOf,
@@ -87,8 +87,8 @@ describe("the shared throw", () => {
     ends.forEach(([x, , z], i) => {
       // A ball is all inside the walls; the others' corners may lean over.
       const reach = solid(kinds[i]!).ball ? solid(kinds[i]!).inradius - 0.01 : 0;
-      expect(Math.abs(x)).toBeLessThan(TRAY_WIDTH / 2 - reach);
-      expect(Math.abs(z)).toBeLessThan(TRAY_DEPTH / 2 - reach);
+      expect(Math.abs(x)).toBeLessThan(BASE_TRAY.width / 2 - reach);
+      expect(Math.abs(z)).toBeLessThan(BASE_TRAY.depth / 2 - reach);
     });
     ends.forEach((a, i) =>
       ends.slice(i + 1).forEach((b, k) => {
@@ -131,8 +131,8 @@ describe("the shared throw", () => {
         const reach = kinds.map((kind, i) => solid(kind).inradius * thrown.sizes[i]!);
         ends.forEach(([x, y, z], i) => {
           expect(y).toBeCloseTo(reach[i]!, 9);
-          expect(Math.abs(x)).toBeLessThan(TRAY_WIDTH / 2 - reach[i]! + 0.01);
-          expect(Math.abs(z)).toBeLessThan(TRAY_DEPTH / 2 - reach[i]! + 0.01);
+          expect(Math.abs(x)).toBeLessThan(BASE_TRAY.width / 2 - reach[i]! + 0.01);
+          expect(Math.abs(z)).toBeLessThan(BASE_TRAY.depth / 2 - reach[i]! + 0.01);
           ends.slice(i + 1).forEach((other, k) => {
             const touch = (reach[i]! + reach[i + 1 + k]!) * 0.98;
             expect(Math.hypot(x - other[0], z - other[2])).toBeGreaterThan(touch);
@@ -175,25 +175,86 @@ describe("the shared throw", () => {
     run.advance(Infinity);
     const planned = run.planned();
     const spun = multiply(finalRotation(planned.thrown, 0), planned.numbering[0]!);
-    const shown = multiply(cameraFacingOf(planned, EYE)[0]!, spun);
-    const direction = normalize(sub(EYE, lastPosition(planned.thrown.frames[0]!)));
+    const eye = eyeOf(BASE_TRAY);
+    const shown = multiply(cameraFacingOf(planned, eye)[0]!, spun);
+    const direction = normalize(sub(eye, lastPosition(planned.thrown.frames[0]!)));
     const face = solid("d100").features.find((feature) => feature.value === value)!;
     expect(dot(rotate(shown, face.dir), direction)).toBeCloseTo(1, 9);
   });
 
-  it("starts a flick at the release point and moves in the flick's direction", () => {
-    const launch = { vx: 0.5, vz: -0.25, x: 0.4, z: -0.35 };
-    const run = throwDice([{ sides: 6, value: 4 }], 7, launch);
-    run.advance(Number.POSITIVE_INFINITY);
-    const { numbering: turns, thrown } = run.planned();
-    const frames = thrown.frames[0]!;
-    expect(frames[0]).toBeCloseTo(launch.x * FLICK_REACH_X, 9);
-    expect(frames[2]).toBeCloseTo(launch.z * FLICK_REACH_Z, 9);
-    expect(frames[FRAME_STRIDE]).toBeGreaterThan(frames[0]!);
-    expect(frames[FRAME_STRIDE + 2]).toBeLessThan(frames[2]!);
-    const landed = multiply(finalRotation(thrown, 0), turns[0]!);
-    const target = solid("d6").features.find(({ value }) => value === 4)!;
-    expect(rotate(landed, target.dir)[1]).toBeCloseTo(1, 9);
+  it.each([
+    ["the base", BASE_TRAY],
+    ["a wide", trayOf(2.5)],
+  ] as [string, Tray][])(
+    "starts a flick in %s tray at the release point and moves in the flick's direction",
+    (_, tray) => {
+      const launch = { vx: 0.5, vz: -0.25, x: 0.4, z: -0.35 };
+      const run = throwDice([{ sides: 6, value: 4 }], 7, { launch, tray });
+      run.advance(Number.POSITIVE_INFINITY);
+      const { numbering: turns, thrown } = run.planned();
+      const frames = thrown.frames[0]!;
+      const reach = flickReach(tray);
+      expect(frames[0]).toBeCloseTo(launch.x * reach.x, 9);
+      expect(frames[2]).toBeCloseTo(launch.z * reach.z, 9);
+      expect(frames[FRAME_STRIDE]).toBeGreaterThan(frames[0]!);
+      expect(frames[FRAME_STRIDE + 2]).toBeLessThan(frames[2]!);
+      const landed = multiply(finalRotation(thrown, 0), turns[0]!);
+      const target = solid("d6").features.find(({ value }) => value === 4)!;
+      expect(rotate(landed, target.dir)[1]).toBeCloseTo(1, 9);
+    },
+  );
+
+  it.each([
+    [1440, 760],
+    [390, 640],
+    [1024, 1100],
+  ])("fills a %i×%i dice area with the tray at the base tray's scale", (width, height) => {
+    const filled = trayRect(width, height, trayOf(width / height));
+    expect(filled.width).toBeCloseTo(width, 6);
+    expect(filled.height).toBeCloseTo(height, 6);
+    expect(filled.pxPerUnit).toBeCloseTo(trayRect(width, height, BASE_TRAY).pxPerUnit, 6);
+  });
+
+  it.each([
+    ["wide", trayOf(2.5)],
+    ["tall", trayOf(0.4)],
+  ] as [string, Tray][])("keeps every die in a %s tray, apart and lying flat", (_, tray) => {
+    for (const seed of SEEDS.slice(0, 12)) {
+      const kinds = bodiesOf(pool(seed).map((sides) => ({ sides, value: 1 }))).map(
+        (body) => body.kind,
+      );
+      const thrown = simulate(kinds, seed, tray);
+      const ends = thrown.frames.map(lastPosition);
+      ends.forEach(([x, , z], i) => {
+        const shape = solid(kinds[i]!);
+        const reach = shape.ball ? shape.inradius * thrown.sizes[i]! - 0.01 : 0;
+        expect(Math.abs(x)).toBeLessThan(tray.width / 2 - reach);
+        expect(Math.abs(z)).toBeLessThan(tray.depth / 2 - reach);
+        const lowest = Math.min(
+          ...shape.faces.map((face) => rotate(finalRotation(thrown, i), face.normal)[1]),
+        );
+        expect(lowest).toBeLessThan(shape.ball ? -0.97 : -0.9994);
+        ends.slice(i + 1).forEach((other, k) => {
+          const touch =
+            (shape.inradius * thrown.sizes[i]! +
+              solid(kinds[i + 1 + k]!).inradius * thrown.sizes[i + 1 + k]!) *
+            0.9;
+          expect(Math.hypot(x - other[0], z - other[2])).toBeGreaterThan(touch);
+        });
+      });
+    }
+  });
+
+  // The dice start in the bottom right corner, so a throw that is too weak for
+  // the tray leaves the far halves nearly empty.
+  it.each([
+    ["the left half of a wide", trayOf(2.5), 0],
+    ["the top half of a tall", trayOf(0.4), 2],
+  ] as [string, Tray, 0 | 2][])("spreads dice into %s tray", (_, tray, axis) => {
+    const ends = SEEDS.slice(0, 20).flatMap((seed) =>
+      simulate(KINDS, seed, tray).frames.map((frames) => lastPosition(frames)[axis]),
+    );
+    expect(ends.filter((end) => end < 0).length).toBeGreaterThan(ends.length / 4);
   });
 
   it("reads a d4 at the corner that points up", () => {

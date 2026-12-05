@@ -19,11 +19,12 @@ import {
 } from "./dice-math";
 import { type DieKind, solid, type Solid } from "./dice-solids";
 
-/** Tray width in die units. X goes across the screen, z goes down, and y goes up. */
-export const TRAY_WIDTH = 10;
-export const TRAY_DEPTH = 14;
-export const FLICK_REACH_X = TRAY_WIDTH / 2 - 1.3;
-export const FLICK_REACH_Z = TRAY_DEPTH / 2 - 1.3;
+/** Tray size in die units. X goes across the screen, z goes down, and y goes up. */
+export type Tray = { depth: number; width: number };
+/** The smallest tray, used as is for rolls that carry no aspect. */
+export const BASE_TRAY: Tray = { depth: 14, width: 10 };
+/** The space the renderer keeps around the tray, in die units. */
+export const TRAY_MARGIN = 0.4;
 export const FLICK_SPEED = 16;
 export const FPS = 60;
 /** Numbers per frame per die in order x, y, z, qx, qy, qz, qw. */
@@ -83,12 +84,7 @@ type Contact = {
 
 type Pair = { a: number; b: number; depth: number; impulse: number; normal: Vec; target: number };
 
-const WALLS: { normal: Vec; offset: number }[] = [
-  { normal: [1, 0, 0], offset: -TRAY_WIDTH / 2 },
-  { normal: [-1, 0, 0], offset: -TRAY_WIDTH / 2 },
-  { normal: [0, 0, 1], offset: -TRAY_DEPTH / 2 },
-  { normal: [0, 0, -1], offset: -TRAY_DEPTH / 2 },
-];
+type Wall = { normal: Vec; offset: number };
 const UP: Vec = [0, 1, 0];
 
 export type Throw = {
@@ -101,6 +97,32 @@ export type Throw = {
   /** Number of dice eased onto a face because they did not settle flat. */
   snapped: number;
 };
+
+/**
+ * Grows the base tray along one side until the tray and its margin have the given width-to-height
+ * ratio. The thrower's screen then shows the dice at the same size as the base tray would.
+ */
+export function trayOf(aspect: number | undefined) {
+  if (aspect === undefined) return BASE_TRAY;
+  const across = BASE_TRAY.width + 2 * TRAY_MARGIN;
+  const down = BASE_TRAY.depth + 2 * TRAY_MARGIN;
+  return aspect >= across / down
+    ? { depth: BASE_TRAY.depth, width: down * aspect - 2 * TRAY_MARGIN }
+    : { depth: across / aspect - 2 * TRAY_MARGIN, width: BASE_TRAY.width };
+}
+
+/** How far from the centre a flicked die may start, in die units. */
+export const flickReach = ({ depth, width }: Tray) => ({ x: width / 2 - 1.3, z: depth / 2 - 1.3 });
+
+function wallsOf({ depth, width }: Tray) {
+  const walls: Wall[] = [
+    { normal: [1, 0, 0], offset: -width / 2 },
+    { normal: [-1, 0, 0], offset: -width / 2 },
+    { normal: [0, 0, 1], offset: -depth / 2 },
+    { normal: [0, 0, -1], offset: -depth / 2 },
+  ];
+  return walls;
+}
 
 function sphereOf(shape: Solid): number {
   if (shape.ball) return shape.inradius;
@@ -120,7 +142,7 @@ export function ballSize(kinds: DieKind[]): number {
   return Math.min(1, radius / solid("d100").inradius);
 }
 
-function spawn(kinds: DieKind[], seed: number): Body[] {
+function spawn(kinds: DieKind[], seed: number, tray: Tray): Body[] {
   const random = generator(seed);
   const ball = ballSize(kinds);
   return kinds.map((kind, i) => {
@@ -129,13 +151,18 @@ function spawn(kinds: DieKind[], seed: number): Body[] {
     const column = i % 3;
     const layer = Math.floor(i / 3);
     const position: Vec = [
-      TRAY_WIDTH / 2 - 1.3 - column * 1.6 - random() * 0.4,
+      tray.width / 2 - 1.3 - column * 1.6 - random() * 0.4,
       2.2 + (layer % 3) * 1.9 + random() * 0.6,
-      TRAY_DEPTH / 2 - 1.4 - Math.floor(layer / 3) * 1.7 - random() * 0.4,
+      tray.depth / 2 - 1.4 - Math.floor(layer / 3) * 1.7 - random() * 0.4,
     ];
     const speed = 9 + random() * 5;
     const sideways = 0.35 + random() * 0.35;
-    const velocity: Vec = [-speed * sideways, -1 - random() * 2, -speed];
+    // WARNING: Speed must grow with the tray, or the dice bunch up in the corner they start from.
+    const velocity: Vec = [
+      -speed * sideways * (tray.width / BASE_TRAY.width),
+      -1 - random() * 2,
+      -speed * (tray.depth / BASE_TRAY.depth),
+    ];
     const angular: Vec = [(random() - 0.5) * 36, (random() - 0.5) * 36, (random() - 0.5) * 36];
     const mean = ((shape.inradius + shape.radius) / 2) * size;
     return {
@@ -212,8 +239,8 @@ function floorContacts(body: Body, index: number, contacts: Contact[]) {
   }
 }
 
-function wallContacts(body: Body, index: number, contacts: Contact[]) {
-  for (const wall of WALLS) {
+function wallContacts(body: Body, index: number, walls: Wall[], contacts: Contact[]) {
+  for (const wall of walls) {
     const distance = dot(wall.normal, body.position) - wall.offset - body.sphere;
     if (distance > SLOP) continue;
     const speed = dot(body.velocity, wall.normal);
@@ -302,12 +329,12 @@ function solvePair(pair: Pair, first: Body, second: Body) {
   second.velocity = add(second.velocity, scale(pair.normal, change));
 }
 
-function step(bodies: Body[]) {
+function step(bodies: Body[], walls: Wall[]) {
   const contacts: Contact[] = [];
   for (const [index, body] of bodies.entries()) {
     if (body.asleep) continue;
     body.velocity[1] -= GRAVITY * DT;
-    wallContacts(body, index, contacts);
+    wallContacts(body, index, walls, contacts);
     floorContacts(body, index, contacts);
   }
   const pairs = pairsOf(bodies);
@@ -366,11 +393,17 @@ export type Simulation = {
 };
 
 /** Pausing at different deadlines produces the same recorded frames. */
-export function simulation(kinds: DieKind[], seed: number, launch?: DiceLaunch): Simulation {
-  const bodies = spawn(kinds, seed);
+export function simulation(
+  kinds: DieKind[],
+  seed: number,
+  { launch, tray = BASE_TRAY }: { launch?: DiceLaunch; tray?: Tray } = {},
+): Simulation {
+  const bodies = spawn(kinds, seed, tray);
+  const walls = wallsOf(tray);
   const die = bodies[0];
   if (launch !== undefined && bodies.length === 1 && die !== undefined) {
-    die.position = [launch.x * FLICK_REACH_X, die.sphere + 0.9, launch.z * FLICK_REACH_Z];
+    const reach = flickReach(tray);
+    die.position = [launch.x * reach.x, die.sphere + 0.9, launch.z * reach.z];
     die.velocity = [launch.vx * FLICK_SPEED, 2, launch.vz * FLICK_SPEED];
   }
   const frames: number[][] = bodies.map(() => []);
@@ -405,7 +438,7 @@ export function simulation(kinds: DieKind[], seed: number, launch?: DiceLaunch):
     advance(deadline) {
       while (!done) {
         frame += 1;
-        for (let k = 0; k < SUBSTEPS; k += 1) step(bodies);
+        for (let k = 0; k < SUBSTEPS; k += 1) step(bodies, walls);
         record();
         if (bodies.every((body) => body.asleep)) settledAt = frame / FPS;
         if (bodies.every((body) => body.asleep) || frame >= cap) finish();
@@ -422,8 +455,8 @@ export function simulation(kinds: DieKind[], seed: number, launch?: DiceLaunch):
   };
 }
 
-export function simulate(kinds: DieKind[], seed: number): Throw {
-  const run = simulation(kinds, seed);
+export function simulate(kinds: DieKind[], seed: number, tray?: Tray): Throw {
+  const run = simulation(kinds, seed, { tray });
   run.advance(Number.POSITIVE_INFINITY);
   return run.result();
 }

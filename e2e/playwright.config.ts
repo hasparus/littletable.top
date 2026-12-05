@@ -11,6 +11,9 @@ const proxyServer = process.env.HTTPS_PROXY ?? process.env.https_proxy;
 
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false" } as Record<string, string>;
 
+// WARNING: The Worker limits board passes per visitor address, and every local browser has the same one. Each test worker is its own visitor, or a busy shard uses up the limit.
+const visitor = `192.0.2.${1 + (Number(process.env.TEST_WORKER_INDEX ?? 0) % 250)}`;
+
 const tabletop = (mode: string, port: number, extra: string, setUp: string[] = []) =>
   [
     `rm -rf .wrangler/e2e-${mode} dist-e2e/${mode}`,
@@ -42,6 +45,7 @@ export default defineConfig({
   testDir: "./tests",
   timeout: 120_000,
   use: {
+    extraHTTPHeaders: { "CF-Connecting-IP": visitor },
     // WARNING: Chromium’s sandbox requires user namespaces that some CI containers disable.
     launchOptions: { chromiumSandbox: false },
     trace: "retain-on-failure",

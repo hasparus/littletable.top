@@ -2,7 +2,18 @@ import type { TLPageId, TLShapeId } from "tldraw";
 
 import MiniSearch, { type SearchResult } from "minisearch";
 
-import { closeness, type Closeness, excerpt, type ExcerptPart, fold, oneLine } from "./search-text";
+import type { Findable } from "../../src/search-list";
+import type { TextResult } from "../../src/text-result";
+
+import {
+  closeness,
+  type Closeness,
+  excerpt,
+  type ExcerptPart,
+  fold,
+  oneLine,
+} from "../../src/search-text";
+import { linesToIndex } from "./text-filter";
 
 export type Point = { x: number; y: number };
 
@@ -46,6 +57,35 @@ function samePlace(a: readonly Point[], b: readonly Point[]): boolean {
 
 const typos = (term: string) => (term.length <= 3 ? false : term.length <= 5 ? 1 : 2);
 
+/** A search document before the index files it under its drawing's page. */
+export type DocDraft = Omit<SearchDoc, "page">;
+
+/** Builds the search documents for a drawing's place name and its own text. */
+export function docsFor({ id, place, text }: Findable) {
+  const docs: DocDraft[] = [];
+  if (place !== undefined) docs.push({ id: `${id}#place`, kind: "place", shape: id, text: place });
+  if (text !== undefined) docs.push({ id: `${id}#text`, kind: "native", shape: id, text });
+  return docs;
+}
+
+/** Turns the readings of one image into a search document per line, for one drawing showing it. */
+export function readDocs(id: SearchDoc["shape"], readings: readonly TextResult[]) {
+  return linesToIndex(readings).map((line, at) => {
+    const doc: DocDraft = {
+      id: `${id}#ocr:${at}`,
+      kind: "ocr",
+      region: line.region,
+      shape: id,
+      text: line.text,
+      words: line.words,
+    };
+    return doc;
+  });
+}
+
+/** Orders hits from one index or several: the closest spelling first, then the better score. */
+export const byRelevance = (a: Hit, b: Hit) => b.closeness - a.closeness || b.score - a.score;
+
 const PLACE_BOOST = 3;
 export const MAX_HITS = 50;
 
@@ -71,7 +111,7 @@ export class BoardIndex {
     }
   }
 
-  #add(docs: readonly SearchDoc[], page: TLPageId): string[] {
+  #add(docs: readonly DocDraft[], page: TLPageId): string[] {
     const seen = new Set<string>();
     const kept: string[] = [];
     for (const doc of docs) {
@@ -91,7 +131,7 @@ export class BoardIndex {
   }
 
   /** Moves existing OCR lines to the new page and retains the first copy of duplicate non-OCR text. */
-  setShape(shape: TLShapeId, page: TLPageId, docs: readonly SearchDoc[]): void {
+  setText(shape: TLShapeId, page: TLPageId, docs: readonly DocDraft[]): void {
     const entry = this.#shapes.get(shape);
     if (entry !== undefined) {
       this.#drop(entry.own);
@@ -102,14 +142,14 @@ export class BoardIndex {
   }
 
   /** Replaces one image’s OCR reading in full. Ignores shapes that are not indexed. */
-  setImageText(shape: TLShapeId, docs: readonly SearchDoc[]): void {
+  setImageText(shape: TLShapeId, docs: readonly DocDraft[]): void {
     const entry = this.#shapes.get(shape);
     if (entry === undefined) return;
     this.#drop(entry.read);
     entry.read = this.#add(docs, entry.page);
   }
 
-  removeShape(shape: TLShapeId): void {
+  remove(shape: TLShapeId): void {
     const entry = this.#shapes.get(shape);
     if (entry === undefined) return;
     this.#drop([...entry.own, ...entry.read]);
@@ -117,7 +157,7 @@ export class BoardIndex {
   }
 
   removePage(page: TLPageId): void {
-    for (const [shape, entry] of this.#shapes) if (entry.page === page) this.removeShape(shape);
+    for (const [id, entry] of this.#shapes) if (entry.page === page) this.remove(id);
   }
 
   #run(query: string, combineWith: "AND" | "OR"): SearchResult[] {
@@ -149,7 +189,7 @@ export class BoardIndex {
         },
       ];
     });
-    hits.sort((a, b) => b.closeness - a.closeness || b.score - a.score);
+    hits.sort(byRelevance);
     const shown = new Set<TLShapeId>();
     const places: SearchDoc[] = [];
     return hits

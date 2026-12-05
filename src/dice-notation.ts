@@ -9,6 +9,8 @@ export const MAX_MODIFIER = 1000;
 export type DiceLaunch = { vx: number; vz: number; x: number; z: number };
 
 export type Roll = {
+  /** The thrower's width-to-height ratio, which shapes the tray. It is omitted from history. */
+  aspect?: number;
   at: number;
   chat?: true;
   dice: Die[];
@@ -23,7 +25,9 @@ export type Roll = {
   sub: string;
 };
 
-export type RollRequest = { dice: number[]; launch?: DiceLaunch } | { expression: string };
+export type RollRequest = ({ dice: number[]; launch?: DiceLaunch } | { expression: string }) & {
+  aspect?: number;
+};
 
 type Rule = { count: number; kind: "dh" | "dl" | "kh" | "kl" };
 type Group = { count: number; rule: Rule | null; sides: number };

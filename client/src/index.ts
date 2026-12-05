@@ -4,9 +4,11 @@ import type { ClientSettings, Language } from "../settings";
 
 import { type Door, knock } from "./bootstrap";
 import { COPY, fill } from "./copy";
+import { framed } from "./framed";
 import { FRONT_COPY, LANDING_COPY } from "./front-copy";
 import { frontView } from "./front-page";
 import { landingPreview } from "./landing-preview";
+import { dropPrerender, preparePrerender } from "./prerender";
 
 declare const __TABLETOP__: ClientSettings;
 const settings = __TABLETOP__;
@@ -48,9 +50,9 @@ const language = isPublic ? "en" : preferredLanguage;
 const copy = COPY[language];
 document.documentElement.lang = language;
 // WARNING: The board cannot read the host’s storage across origins. Use the device theme instead.
-if (matchMedia("(prefers-color-scheme: dark)").matches) {
-  document.documentElement.classList.add("dark");
-}
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+if (dark) document.documentElement.classList.add("dark");
+preparePrerender({ dark, share: copy.share });
 
 const root = document.querySelector<HTMLElement>("[data-board-root]")!;
 function warmBoardLinks() {
@@ -61,7 +63,11 @@ function warmBoardLinks() {
     if (!(event.target instanceof Element) || !event.target.closest('a[href^="/b/"]')) return;
     listeners.abort();
     for (const asset of hints.content.querySelectorAll<HTMLLinkElement>("link")) {
-      if (asset.as === "font") continue;
+      // WARNING: A stylesheet would restyle the board list. Fetch it without applying it.
+      if (asset.rel === "stylesheet") {
+        asset.rel = "preload";
+        asset.as = "style";
+      }
       asset.fetchPriority = "low";
       document.head.append(asset);
     }
@@ -69,6 +75,13 @@ function warmBoardLinks() {
   };
   root.addEventListener("pointerover", warm, { signal: listeners.signal });
   root.addEventListener("focusin", warm, { signal: listeners.signal });
+}
+
+// WARNING: Only board pages may be framed. A link followed inside the frame would show a refused page, so links open a new tab.
+if (framed) {
+  const base = document.createElement("base");
+  base.target = "_blank";
+  document.head.append(base);
 }
 
 async function mount(): Promise<void> {
@@ -115,8 +128,15 @@ async function mount(): Promise<void> {
       root.replaceChildren(landingPreview(landing.copy));
     }
   }
-  const { mountBoard } = await import("./board");
-  mountBoard(root, {
+  // WARNING: Without the editor nothing replaces the prerendered interface, which would look like a board that ignores every tap.
+  let board: typeof import("./board");
+  try {
+    board = await import("./board");
+  } catch (error) {
+    dropPrerender();
+    throw error;
+  }
+  board.mountBoard(root, {
     copy,
     door,
     fallbackExit,

@@ -10,11 +10,13 @@ import type { Exit } from "./board";
 import type { PassKeeper } from "./bootstrap";
 import type { Copy } from "./copy";
 import type { PublicLanding } from "./public-landing";
+import type { StoredText } from "./stored-text";
 
 import { secretLayerOf } from "../../src/secret-layer";
 import { BoardFiles } from "./assets";
 import { BoardEditors } from "./board-editors";
 import { BoardStatus } from "./board-files";
+import { PublicBoardControls } from "./board-frame";
 import { BoardLoading } from "./board-loading";
 import { keepThumbnail } from "./board-thumbnail";
 import { ChatButton, ChatSheet, useChat } from "./chat";
@@ -22,17 +24,16 @@ import { colorFor } from "./colors";
 import { DiceSheet } from "./dice";
 import { rollSentence } from "./dice-labels";
 import { makeHighlight } from "./highlight";
-import { Icon } from "./icons";
 import { ImageText } from "./image-text";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { Notice } from "./notice";
 import { PeopleSheet } from "./people";
 import { useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
-import { SEARCH_FIELD_ID, SearchSheet } from "./search-sheet";
+import { useSearchLayers } from "./search-layers";
+import { SEARCH_FIELD_ID, SearchSheet, useSearchJumps } from "./search-sheet";
 import { useSummon } from "./summon";
 import { useBoardStore } from "./sync";
-import { textEngines } from "./text-support";
 import { type BoardUi, BoardUiContext, type Panel } from "./ui";
 
 const DiceStage = lazy(async () => {
@@ -89,6 +90,7 @@ export function BoardCanvas({
   language,
   licenseKey,
   onEditor,
+  texts,
 }: {
   active: boolean;
   backdrop?: boolean;
@@ -103,6 +105,8 @@ export function BoardCanvas({
   language: string;
   licenseKey: string;
   onEditor?: (editor: Editor | null) => void;
+  /** The text stored for this layer's images, which outlives the canvas. */
+  texts: StoredText;
 }) {
   const { person } = keeper.bootstrap;
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
@@ -120,6 +124,7 @@ export function BoardCanvas({
     receiveChat: chat.receive,
     receiveSummon,
     rolls,
+    texts,
   });
   const usable = active && store.status === "synced-remote";
   const online = usable && store.connectionStatus === "online";
@@ -168,23 +173,25 @@ export function BoardCanvas({
   const [naming, setNaming] = useState<BoardUi["naming"]>(null);
   const [rollDraft, setRollDraft] = useState<BoardUi["rollDraft"]>({ expression: "", pool: [] });
   const highlight = useMemo(() => makeHighlight(), []);
-  const [search, setSearch] = useState<BoardSearch | null>(null);
+  const { put } = useSearchLayers();
+  const search = useMemo(
+    () => (editor === null ? null : new BoardSearch(editor, { secret: keeper.secret, texts })),
+    [editor, keeper.secret, texts],
+  );
   useEffect(() => {
-    if (editor === null) return;
-    const made = new BoardSearch(editor);
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish the editor-bound index after its subscriptions are installed.
-    setSearch(made);
-    return () => made.dispose();
-  }, [editor]);
-  const [imageText, setImageText] = useState<ImageText | null>(null);
+    if (search === null) return;
+    const stop = search.start();
+    put(search.secret, search);
+    return () => {
+      put(search.secret, null);
+      stop();
+    };
+  }, [put, search]);
+  useSearchJumps({ active, copy, highlight, search });
   useEffect(() => {
-    if (editor === null || search === null || !usable) return;
-    const made = new ImageText({ editor, engines: textEngines(), files, keeper, search });
-    made.start();
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish the OCR resource only after it starts listening to the active editor.
-    setImageText(made);
-    return () => made.dispose();
-  }, [editor, files, keeper, search, usable]);
+    if (search === null || !usable) return;
+    return new ImageText({ files, keeper, texts }).start();
+  }, [files, keeper, search, texts, usable]);
   const ui = useMemo<BoardUi>(
     () => ({
       board,
@@ -198,7 +205,6 @@ export function BoardCanvas({
       exit,
       files,
       highlight,
-      imageText,
       locale: language,
       naming,
       open: (next, options) => {
@@ -212,7 +218,6 @@ export function BoardCanvas({
       person,
       rollDraft,
       rolls,
-      search,
       setNaming,
       setRollDraft,
       summon,
@@ -227,14 +232,12 @@ export function BoardCanvas({
       exit,
       files,
       highlight,
-      imageText,
       language,
       naming,
       panel,
       person,
       rollDraft,
       rolls,
-      search,
       summon,
       typing,
     ],
@@ -283,22 +286,7 @@ export function BoardCanvas({
           store={store}
         />
         {landing && editor === null && <LandingPlaceholder copy={landing.copy} />}
-        {landing !== undefined && (
-          <div className="absolute z-10 flex gap-1" data-public-board-controls>
-            {chatButton}
-            <a
-              aria-label="Source code on GitHub"
-              data-public-board-github
-              href="https://github.com/hasparus/littletable.top"
-              title="Source code on GitHub"
-            >
-              <Icon name="GitHub" />
-            </a>
-            <a data-public-board-account href={exit.href}>
-              {exit.label}
-            </a>
-          </div>
-        )}
+        {landing !== undefined && <PublicBoardControls account={exit} chat={chatButton} />}
         {active && <BoardStatus offline={offline} />}
         {active && chatSlot !== null && createPortal(chatButton, chatSlot)}
         {active && !keeper.secret && <ChatSheet chat={chat} shown={panel === "chat"} />}

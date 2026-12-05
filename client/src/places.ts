@@ -2,15 +2,13 @@ import type { BoxLike, Editor, IndexKey, TLPageId, TLShape, TLShapeId } from "tl
 
 import { useCallback, useState } from "react";
 
-const PLACE_KEY = "place";
+import { PLACE_KEY, placeNameOf } from "../../src/search-list";
+
 export const MAX_PLACE_NAME = 60;
 
 export type Place = { id: TLShapeId; name: string; page: TLPageId; pageIndex: IndexKey };
 
-export const placeName = (shape: TLShape): string | null => {
-  const name = shape.meta[PLACE_KEY];
-  return typeof name === "string" && name.length > 0 ? name : null;
-};
+export const placeName = (shape: TLShape): string | null => placeNameOf(shape.meta);
 
 export function placesOn(editor: Editor): Place[] {
   return editor.getPages().flatMap((page) =>
@@ -107,9 +105,14 @@ export function useMyPlace(board: string): [TLShapeId | null, (id: TLShapeId | n
 const byPage = (a: Place, b: Place) =>
   a.pageIndex < b.pageIndex ? -1 : a.pageIndex > b.pageIndex ? 1 : 0;
 
-export function ordered(places: Place[], mine: TLShapeId | null, locale: string): Place[] {
-  return places.toSorted(
-    (a, b) =>
+/** Puts the starred place first, then sorts by page and name. */
+export function ordered<T extends { place: Place }>(
+  list: T[],
+  mine: TLShapeId | null,
+  locale: string,
+): T[] {
+  return list.toSorted(
+    ({ place: a }, { place: b }) =>
       Number(b.id === mine) - Number(a.id === mine) ||
       byPage(a, b) ||
       a.name.localeCompare(b.name, locale),

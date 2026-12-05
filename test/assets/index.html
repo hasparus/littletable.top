@@ -3,8 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <title>Board shell fixture</title>
+    <template data-for="landing"
+      ><link rel="preload" as="font" href="/assets/handwriting-fixture.woff2"
+    /></template>
+    <template data-for="landing board" data-board-preloads
+      ><link rel="stylesheet" href="/assets/board-fixture.css"
+    /></template>
+    <template data-for="boards assistants"
+      ><link rel="modulepreload" href="/assets/front-fixture.js"
+    /></template>
   </head>
   <body>
-    <div data-board-root></div>
+    <div data-board-root>
+      <template data-for="landing"><section data-landing-preview></section></template>
+    </div>
+    <template data-for="landing"
+      ><div data-board-prerender>
+        <a data-public-board-account href="/auth/sign-in?return=/boards">Sign in</a>
+      </div></template
+    >
+    <template data-for="board" data-board-prerender
+      ><div data-board-prerender><button data-prerender-share>Share</button></div></template
+    >
   </body>
 </html>

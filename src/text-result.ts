@@ -1,3 +1,5 @@
+import { T } from "@tldraw/validate";
+
 import { MAX_TEXT_RESULT_BYTES, MAX_TEXT_WORDS, MAX_WORD_LENGTH } from "./limits";
 
 export const TEXT_FORMAT = "ocr/1";
@@ -30,6 +32,36 @@ export type TextListing = {
 };
 
 export const isEngineKey = (key: string): key is EngineKey => Object.hasOwn(TEXT_ENGINES, key);
+
+export const ENGINE_KEYS = Object.keys(TEXT_ENGINES).filter(isEngineKey);
+
+export const KEY_OF: Record<EngineName, EngineKey> = {
+  ppocr: "ppocr-v6tiny.1",
+  tesseract: "tesseract-6.0.1",
+};
+
+const listed = T.arrayOf(T.object({ engine: T.string, hash: T.string }).allowUnknownProperties());
+
+/** The room's list of which images have text stored, being read, or given up on, as a browser receives it. */
+export const textListing = T.object({
+  failed: listed,
+  reading: listed,
+  recoveryDelay: T.number.optional(),
+  stored: listed,
+}).allowUnknownProperties();
+
+/** The room's word to every browser that readings are being made, were released, or are stored. */
+export const textNotice = T.object({
+  readings: listed,
+  state: T.literalEnum("idle", "reading", "stored"),
+  type: T.literal("image-text"),
+}).allowUnknownProperties();
+
+export type TextNotice = T.TypeOf<typeof textNotice>;
+
+/** Keeps the readings of engines this build knows; a newer room may name others. */
+export const knownReadings = (list: readonly { engine: string; hash: string }[]) =>
+  list.flatMap(({ engine, hash }) => (isEngineKey(engine) ? [{ engine, hash }] : []));
 
 /** [x0, y0, x1, y1], upright. */
 export type Box = [number, number, number, number];

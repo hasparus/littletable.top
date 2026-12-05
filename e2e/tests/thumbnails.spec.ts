@@ -2,6 +2,7 @@ import type { Editor, TLPageId } from "tldraw";
 
 import { expect, type Page, test } from "@playwright/test";
 
+import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../../src/board-thumbnail";
 import { boardAt, STANDALONE } from "../ports";
 import {
   collectCspViolations,
@@ -34,7 +35,7 @@ async function expectThumbnail(page: Page) {
         naturalHeight,
       ]),
     )
-    .toEqual([320, 180]);
+    .toEqual([THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT]);
 }
 
 function thumbnailPixels(page: Page, url: string | null) {
@@ -202,9 +203,9 @@ test("a thumbnail shows a remote drawing on another page and clears when it is e
     expect(await thumbnailPixels(page, null)).toEqual({
       hasDrawing: false,
       hasTransparency: true,
-      height: 180,
+      height: THUMBNAIL_HEIGHT,
       type: "image/png",
-      width: 320,
+      width: THUMBNAIL_WIDTH,
     });
   } finally {
     await guest.close();

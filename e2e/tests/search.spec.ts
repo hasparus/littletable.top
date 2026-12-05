@@ -214,7 +214,7 @@ const KEYBOARD_PX = 340;
 
 const below = (box: { height: number; y: number }) => box.y + box.height;
 
-test("phone search fits a panned keyboard viewport and restores the board controls when closed", async ({
+test("phone search stands on the keyboard, also when Safari pans the page, and gives the board controls back", async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -226,16 +226,26 @@ test("phone search fits a panned keyboard viewport and restores the board contro
     await installKeyboard(context);
     const page = await context.newPage();
     await page.goto(STANDALONE);
-    const toolbar = page.locator("[data-board-toolbar]");
+    const { height } = page.viewportSize()!;
+    const toolbar = page.locator("[data-board-root] [data-board-toolbar]");
     await expect(toolbar).toBeVisible();
     const original = await toolbar.boundingBox();
     const search = await openSheet(page, "Search");
-    await field(page).tap();
-    await withKeyboard(page, 340, 260);
+    const drawer = async () => (await search.boundingBox())!;
+    await expect.poll(async () => below(await drawer())).toBe(height);
 
-    await expect.poll(async () => below((await search.boundingBox())!)).toBe(652);
-    const active = await search.boundingBox();
-    expect(active?.y).toBeGreaterThanOrEqual(268);
+    await field(page).tap();
+    await withKeyboard(page, KEYBOARD_PX);
+    await expect.poll(async () => below(await drawer())).toBe(height - KEYBOARD_PX);
+    const onKeyboard = await drawer();
+    expect(onKeyboard.y).toBeGreaterThanOrEqual(0);
+    await expect(field(page)).toBeInViewport();
+
+    const PAN_PX = 260;
+    await withKeyboard(page, KEYBOARD_PX, PAN_PX);
+    await expect.poll(async () => below(await drawer())).toBe(height - KEYBOARD_PX + PAN_PX);
+    const panned = await drawer();
+    expect(panned.y).toBeGreaterThanOrEqual(PAN_PX);
 
     // WARNING: Simulate Safari scrolling the layout viewport while an input is focused.
     await page.evaluate(() => {

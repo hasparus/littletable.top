@@ -141,3 +141,6 @@ export const LANDING_COPY = {
 };
 
 export type LandingCopy = typeof LANDING_COPY;
+
+/** The name the public board's room gives its first page (src/board-room.ts). */
+export const LANDING_PAGE_NAME = "Landing Page";

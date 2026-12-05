@@ -5,10 +5,12 @@ import type { PreviewBindings } from "./share-preview";
 import type { Standalone } from "./standalone/routes";
 import type { Board } from "./standalone/store";
 
+import { COPY } from "../client/src/copy";
 import { FRONT_COPY, FRONT_TITLES } from "../client/src/front-copy";
 import { ASSISTANTS_SIGN_IN } from "../client/src/front-page";
 import { renderFront } from "./render-front";
 import { composeBoardPreview } from "./share-preview";
+import { claimsOf } from "./standalone/routes";
 import { Store } from "./standalone/store";
 
 /** Redirects aliases to the same path on the primary host before routing. */
@@ -24,7 +26,14 @@ export function aliasRedirect(request: Request, hosts: Hosts): Response | null {
 const SCRIPT_SRC = ["'self'", "'wasm-unsafe-eval'"];
 const WORKER_SRC = ["'self'"];
 
-export function contentSecurityPolicy(request: Request, config: Config): string {
+// WARNING: The editor offers embeds only for these sites (EMBEDS in client/src/board-editors.tsx). Keep the two lists in step.
+const EMBED_FRAMES = [
+  "https://www.youtube.com",
+  "https://www.figma.com",
+  "https://embed.figma.com",
+];
+
+export function contentSecurityPolicy(request: Request, config: Config, framable = false): string {
   const { host, protocol } = new URL(request.url);
   const socket = `${protocol === "https:" ? "wss" : "ws"}://${host}`;
   const connect = ["'self'", socket];
@@ -35,7 +44,8 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
     "default-src": ["'none'"],
     "font-src": ["'self'"],
     "form-action": ["'none'"],
-    "frame-ancestors": ["'none'"],
+    "frame-ancestors": [framable ? "*" : "'none'"],
+    "frame-src": EMBED_FRAMES,
     // WARNING: Blocking blob: images breaks tldraw's preview while the upload is in flight.
     "img-src": ["'self'", "data:", "blob:"],
     "manifest-src": ["'self'"],
@@ -51,14 +61,24 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
 }
 
 // WARNING: Apply the policy to static files too so direct requests for index.html cannot bypass it.
-export function harden(response: Response, request: Request, config: Config): Response {
+/**
+ * A framable page may be shown inside another site's page. Only a standalone
+ * board is: its cookies are not sent inside another site, so the person in the
+ * frame is a guest with no more rights than the share link gives its holder.
+ */
+export function harden(
+  response: Response,
+  request: Request,
+  config: Config,
+  framable = false,
+): Response {
   const hardened = new Response(response.body, response);
   const { headers } = hardened;
-  headers.set("Content-Security-Policy", contentSecurityPolicy(request, config));
+  headers.set("Content-Security-Policy", contentSecurityPolicy(request, config, framable));
   headers.set("X-Content-Type-Options", "nosniff");
   // WARNING: Sending referrers could leak the share code in the board URL.
   headers.set("Referrer-Policy", "no-referrer");
-  headers.set("X-Frame-Options", "DENY");
+  if (!framable) headers.set("X-Frame-Options", "DENY");
   headers.set("Cross-Origin-Opener-Policy", "same-origin");
   headers.set(
     "Permissions-Policy",
@@ -77,11 +97,17 @@ const WEBSITE_DESCRIPTION =
 // WARNING: Only use immutable caching for paths that carry content hashes in their file or folder name.
 const HASHED = /^\/assets\//u;
 
-async function shell(request: Request, assets: Fetcher, config: Config): Promise<Response> {
+async function shell(
+  request: Request,
+  assets: Fetcher,
+  config: Config,
+  framable = false,
+): Promise<Response> {
   const page = harden(
     await assets.fetch(new URL("/index.html", request.url), { method: request.method }),
     request,
     config,
+    framable,
   );
   page.headers.set("Cache-Control", "no-cache");
   page.headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -95,8 +121,40 @@ const htmlAttribute = (text: string) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 
+type PageView = "board" | "landing" | FrontView;
+
+const unwrap = { element: (template: Element) => void template.removeAndKeepContent() };
+const drop = { element: (template: Element) => void template.remove() };
+
+function withPartsFor(page: HTMLRewriter, view: PageView, prerender = true) {
+  const mine = `template[data-for~="${view}"]`;
+  // WARNING: The board list warms the editor on intent from the preloads template (client/src/index.ts).
+  const kept = view === "boards" ? ":not([data-board-preloads])" : "";
+  const parts = page
+    .on(`template[data-for]:not([data-for~="${view}"])${kept}`, drop)
+    .on(`${mine}${prerender ? "" : ":not([data-board-prerender])"}`, unwrap);
+  return prerender ? parts : parts.on(`${mine}[data-board-prerender]`, drop);
+}
+
+function localeOf(request: Request) {
+  const requested = [
+    new URL(request.url).searchParams.get("lang"),
+    ...(request.headers.get("Accept-Language") ?? "")
+      .split(",")
+      .map((tag) => tag.split(";")[0]?.trim().split("-")[0]),
+  ];
+  return requested.find((tag) => tag === "en" || tag === "pl");
+}
+
 // WARNING: Link preview crawlers need metadata in the HTML before client JavaScript runs.
-function withOpenGraph(page: Response, url: URL, config: StandaloneConfig, board?: Board) {
+function withOpenGraph(
+  page: Response,
+  request: Request,
+  config: StandaloneConfig,
+  board: Board | null = null,
+) {
+  const url = new URL(request.url);
+  const view = url.pathname === "/" ? "landing" : "board";
   const boardTitle = board?.title;
   const illustrated = board?.hasThumbnail === true;
   if (!page.ok || page.body === null) return page;
@@ -120,17 +178,28 @@ function withOpenGraph(page: Response, url: URL, config: StandaloneConfig, board
     type: "website",
     url: new URL(url.pathname.replace(/\/$/u, "") || "/", url).href,
   };
-  return new HTMLRewriter()
-    .on("template[data-board-preloads]", {
-      element: (template) => {
-        if (url.pathname === "/") template.removeAndKeepContent();
-        else template.remove();
+  const claims = claimsOf(request);
+  // WARNING: A guest without a name meets the name form, and a missing board its notice: neither shows the board's interface.
+  const known = view === "landing" || (board !== null && (claims.member || claims.guest));
+  let locale = localeOf(request);
+  // WARNING: The page now differs by cookie, so a shared cache must not keep it.
+  page.headers.set("Cache-Control", "private, no-cache");
+  return withPartsFor(new HTMLRewriter(), view, known)
+    .on("html", {
+      element(html) {
+        locale ??= html.getAttribute("lang") === "pl" ? "pl" : "en";
       },
     })
-    .on("template[data-landing-prerender]", {
-      element: (template) => {
-        if (url.pathname === "/") template.removeAndKeepContent();
-        else template.remove();
+    .on("a[data-public-board-account]", {
+      element(link) {
+        if (!claims.member) return;
+        link.setAttribute("href", "/boards");
+        link.setInnerContent(COPY.en.myBoards);
+      },
+    })
+    .on("button[data-prerender-share]", {
+      element(button) {
+        button.setInnerContent(COPY[locale ?? "en"].share);
       },
     })
     .on("head", {
@@ -196,21 +265,9 @@ export async function serveFront(
   const page = await shell(request, assets, config);
   page.headers.set("Cache-Control", "private, no-store");
   if (!page.ok || page.body === null || data === null || data === "signed-out") return page;
-  const url = new URL(request.url);
-  const requested = [
-    url.searchParams.get("lang"),
-    ...(request.headers.get("Accept-Language") ?? "")
-      .split(",")
-      .map((tag) => tag.split(";")[0]?.trim().split("-")[0]),
-  ];
-  let locale = requested.find((tag) => tag === "en" || tag === "pl");
+  let locale = localeOf(request);
   const name = config.displayName;
-  return new HTMLRewriter()
-    .on("template[data-landing-prerender]", {
-      element: (template) => {
-        template.remove();
-      },
-    })
+  return withPartsFor(new HTMLRewriter(), view)
     .on("html", {
       element(html) {
         locale ??= html.getAttribute("lang") === "pl" ? "pl" : "en";
@@ -254,7 +311,7 @@ export async function serveSite(
     if (config.mode === "hosted") {
       return harden(Response.redirect(config.homeUrl, 302), request, config);
     }
-    return withOpenGraph(await shell(request, assets, config), url, config);
+    return withOpenGraph(await shell(request, assets, config), request, config);
   }
   const imageCode = BOARD_PREVIEW.exec(url.pathname)?.[1];
   if (imageCode !== undefined && config.mode === "standalone") {
@@ -278,13 +335,13 @@ export async function serveSite(
   }
   const shareCode = SHELL.exec(url.pathname)?.[1];
   if (shareCode !== undefined) {
-    const page = await shell(request, assets, config);
+    const page = await shell(request, assets, config, config.mode === "standalone");
     if (config.mode === "hosted" || !page.ok || page.body === null) return page;
     const board =
       database === undefined
         ? null
         : await new Store(database, env.BOARD_DATA_SCOPE).byShareCode(shareCode);
-    return withOpenGraph(page, url, config, board ?? undefined);
+    return withOpenGraph(page, request, config, board);
   }
   const assetRequest =
     url.pathname === "/docs" || url.pathname === "/docs/"

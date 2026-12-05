@@ -1,7 +1,11 @@
 import { type RefObject, useEffect } from "react";
 
-export const BOARD_DIALOG =
-  "fixed right-(--board-toolbar-right) [&_button:enabled]:cursor-pointer left-(--board-left) bottom-(--sheet-keyboard-bottom,var(--board-sheet-bottom)) max-h-[min(70dvh,36rem)] rounded-2xl bg-bg-secondary text-foreground shadow-sheet ring-1 ring-border outline-none sm:right-auto sm:bottom-(--sheet-keyboard-bottom,5rem) sm:left-1/2 sm:max-h-[calc(100dvh-7rem)] sm:-translate-x-1/2";
+const BOARD_SURFACE =
+  "bg-bg-secondary text-foreground shadow-sheet ring-1 ring-border outline-none [&_button:enabled]:cursor-pointer";
+/** A panel floating above the toolbar. */
+export const BOARD_DIALOG = `${BOARD_SURFACE} fixed right-(--board-toolbar-right) left-(--board-left) bottom-(--sheet-keyboard-bottom,var(--board-sheet-bottom)) max-h-[min(70dvh,36rem)] rounded-2xl sm:right-auto sm:bottom-(--sheet-keyboard-bottom,5rem) sm:left-1/2 sm:max-h-[calc(100dvh-7rem)] sm:-translate-x-1/2`;
+/** A phone's panel on the bottom edge of the screen. */
+export const BOARD_DRAWER = `${BOARD_SURFACE} fixed inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]`;
 export const BOARD_DIALOG_HEADER = "flex items-center gap-2";
 export const BOARD_DIALOG_TITLE = "flex-1 text-lg font-semibold outline-none";
 export const BOARD_DIALOG_CLOSE =

@@ -1,7 +1,9 @@
 import { useEffect } from "react";
-import { type Editor, react, type TLPageId, useEditor, useToasts, useValue } from "tldraw";
+import { type Editor, type TLPageId, useEditor, useToasts, useValue } from "tldraw";
 
 import { type Copy, fill } from "./copy";
+import { rememberPageName } from "./prerender";
+import { rememberView } from "./view";
 
 /**
  * Pages are tldraw's own records, so the page menu, sync and undo are
@@ -17,27 +19,6 @@ export function usePageNames(editor: Editor | null): Map<TLPageId, string> | nul
     },
     [editor],
   );
-}
-
-// WARNING: Keep the current page in the tab's storage, because a new visitor following the same share link should start on the first page.
-function rememberPage(editor: Editor, board: string): () => void {
-  const key = `board:${board}:page`;
-  try {
-    const kept = sessionStorage.getItem(key) as TLPageId | null;
-    if (kept !== null && kept !== editor.getCurrentPageId() && editor.getPage(kept) !== undefined) {
-      editor.setCurrentPage(kept);
-    }
-  } catch {
-    // WARNING: A browser can block sessionStorage. Keep the editor on its initial page when the read fails.
-  }
-  return react("remember page", () => {
-    const page = editor.getCurrentPageId();
-    try {
-      sessionStorage.setItem(key, page);
-    } catch {
-      // WARNING: A browser can block sessionStorage. A failed write must not interrupt navigation.
-    }
-  });
 }
 
 function noticeDeletedPage(editor: Editor, say: (gone: string, page: string) => void): () => void {
@@ -59,7 +40,9 @@ function noticeDeletedPage(editor: Editor, say: (gone: string, page: string) => 
 export function PageKeeper({ board, copy }: { board: string; copy: Copy }) {
   const editor = useEditor();
   const { addToast } = useToasts();
-  useEffect(() => rememberPage(editor, board), [board, editor]);
+  useEffect(() => rememberView(editor, board), [board, editor]);
+  const page = useValue("current page name", () => editor.getCurrentPage().name, [editor]);
+  useEffect(() => rememberPageName(page), [page]);
   useEffect(
     () =>
       noticeDeletedPage(editor, (gone, page) =>

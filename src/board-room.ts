@@ -24,9 +24,11 @@ import type {
   DocumentScope,
   DocumentSnapshot,
 } from "./room-contract";
+import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
+import { LANDING_PAGE_NAME } from "../client/src/front-copy";
 import { AVATAR, copyAvatar, hostRule, logAvatar } from "./avatars";
 import { type BoardColor, isBoardColor } from "./board-palette";
 import { boardSeat } from "./board-seat";
@@ -514,6 +516,7 @@ export class BoardRoom extends DurableObject<Env> {
     const { sql } = storage;
     const seed = drawSeed();
     const launch = "launch" in request ? request.launch : undefined;
+    const { aspect } = request;
     const text = expression?.trim();
     const { name, sub } = pass;
     const { roll, message } = storage.transactionSync(() => {
@@ -533,6 +536,7 @@ export class BoardRoom extends DurableObject<Env> {
       const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
       if (inChat) roll.chat = true;
       if (text !== undefined) roll.expression = text;
+      if (aspect !== undefined) roll.aspect = aspect;
       if (launch !== undefined) roll.launch = launch;
       if (outcome !== undefined) roll.outcome = outcome;
       sql.exec("DELETE FROM rolls WHERE id <= ?", roll.id - ROLL_LOG_LENGTH);
@@ -596,13 +600,13 @@ export class BoardRoom extends DurableObject<Env> {
     return recentChat(this.ctx.storage.sql);
   }
 
-  sendChat(pass: Pass, text: string) {
+  sendChat(pass: Pass, text: string, aspect?: number) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
     if (!this.chatWindows.take(pass.sub, MAX_CHAT_MESSAGES_PER_MINUTE, 60_000)) return "too-fast";
     const expression = rollCommand(text);
     if (expression !== null) {
-      const result = this.rollWithChat(pass, { expression }, true);
+      const result = this.rollWithChat(pass, { aspect, expression }, true);
       if ("refusal" in result) return result.refusal;
       return "error" in result ? result : result.message!;
     }
@@ -741,6 +745,11 @@ export class BoardRoom extends DurableObject<Env> {
     }
   }
 
+  /** Lists what the owner's search can find on this layer without opening it. */
+  searchList(pass: Pass): "link-reset" | SearchList {
+    return this.admit(pass) ?? this.document.searchList();
+  }
+
   textListing(pass: Pass): "link-reset" | TextListing {
     return this.admit(pass) ?? this.texts.listing();
   }
@@ -807,8 +816,8 @@ export class BoardRoom extends DurableObject<Env> {
         .filter((record) => record.typeName === "page")
         .sort(sortByIndex)[0];
       if (first === undefined) return;
-      if (namePage && first.name !== "Landing Page") {
-        store.set(first.id, { ...first, name: "Landing Page" });
+      if (namePage && first.name !== LANDING_PAGE_NAME) {
+        store.set(first.id, { ...first, name: LANDING_PAGE_NAME });
       }
       placePublicSignature(store, first.id);
       return first.id;

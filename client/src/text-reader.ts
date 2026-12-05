@@ -16,6 +16,7 @@ export class TextReader {
   #idle: ReturnType<typeof setTimeout> | null = null;
   #next = 0;
   #busy: Promise<unknown> = Promise.resolve();
+  #endRead: (() => void) | null = null;
 
   #spawn(): Worker {
     if (this.#idle !== null) clearTimeout(this.#idle);
@@ -27,10 +28,14 @@ export class TextReader {
     return this.#worker;
   }
 
+  // WARNING: A terminated worker sends nothing more. End the read it was doing here, or its caller waits for the time limit.
   stop(): void {
     this.#worker?.terminate();
     this.#worker = null;
     this.#started.clear();
+    const end = this.#endRead;
+    this.#endRead = null;
+    end?.();
   }
 
   #rest(): void {
@@ -59,13 +64,17 @@ export class TextReader {
     const left = new Set(engines);
     const { promise, resolve } = Promise.withResolvers<null>();
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const finish = (ended: boolean) => {
+    const settle = () => {
       if (timer !== null) clearTimeout(timer);
       worker.removeEventListener("message", listen);
       worker.removeEventListener("error", crashed);
+      this.#endRead = null;
+      resolve(null);
+    };
+    const finish = (ended: boolean) => {
+      settle();
       if (ended) this.stop();
       else this.#rest();
-      resolve(null);
     };
     const fail = (reason: string) => {
       for (const engine of left) onEngine({ engine, failed: reason });
@@ -95,6 +104,7 @@ export class TextReader {
     const crashed = (event: ErrorEvent) => fail(event.message || "worker error");
     worker.addEventListener("message", listen);
     worker.addEventListener("error", crashed);
+    this.#endRead = settle;
     arm();
     worker.postMessage({ bytes, engines, id, type: "read" } satisfies ReadRequest, [bytes]);
     return promise;
