@@ -1,0 +1,140 @@
+import {
+  BaseBoxShapeTool,
+  BaseBoxShapeUtil,
+  Box,
+  type Editor,
+  HTMLContainer,
+  RichTextLabel,
+  RichTextSVG,
+  type TLShape,
+  type TLUiOverrides,
+  toRichText,
+  useEditor,
+  useIsEditing,
+  useValue,
+} from "tldraw";
+
+import { DOC_TYPE, docProps } from "../../src/board-schema";
+import { richTextWords } from "../../src/search-text";
+import { COPY } from "./copy";
+
+type Doc = TLShape<typeof DOC_TYPE>;
+
+const PADDING = 20;
+
+const FONT = { fontFamily: "var(--tl-font-sans)", fontSize: 16, lineHeight: 1.4 };
+
+function DocCard({ doc }: { doc: Doc }) {
+  const editor = useEditor();
+  const language = useValue("language", () => editor.user.getLocale(), [editor]);
+  const editing = useIsEditing(doc.id);
+  const empty = richTextWords(doc.props.richText).trim() === "";
+  return (
+    <HTMLContainer
+      className="overflow-hidden rounded-lg border border-(--tl-color-divider) bg-(--tl-color-panel) shadow-sm"
+      style={{ height: doc.props.h, width: doc.props.w }}
+    >
+      <div
+        className="relative size-full overflow-y-auto overscroll-contain"
+        data-board-doc
+        style={{ pointerEvents: editing ? "all" : "none" }}
+      >
+        <RichTextLabel
+          {...FONT}
+          isSelected={editing}
+          labelColor="var(--tl-color-text)"
+          padding={PADDING}
+          richText={doc.props.richText}
+          shapeId={doc.id}
+          textAlign="start"
+          type={DOC_TYPE}
+          verticalAlign="start"
+          wrap
+        />
+        {empty && !editing && (
+          <p className="p-5 text-(--tl-color-text-3)">
+            {(language === "pl" ? COPY.pl : COPY.en).docEmpty}
+          </p>
+        )}
+      </div>
+    </HTMLContainer>
+  );
+}
+
+/** A long rich-text document: a fixed card that scrolls while someone writes in it. */
+export class DocUtil extends BaseBoxShapeUtil<Doc> {
+  static override type = DOC_TYPE;
+  static override props = docProps;
+
+  override getDefaultProps() {
+    return { h: 420, richText: toRichText(""), w: 320 };
+  }
+
+  override canEdit() {
+    return true;
+  }
+
+  override canScroll() {
+    return true;
+  }
+
+  override component(doc: Doc) {
+    return <DocCard doc={doc} />;
+  }
+
+  override toSvg(doc: Doc) {
+    const colors = this.editor.getCurrentTheme().colors[this.editor.getColorMode()];
+    const { h, richText, w } = doc.props;
+    return (
+      <g>
+        <rect
+          fill={colors.background}
+          height={h}
+          rx={8}
+          stroke={colors.text}
+          strokeOpacity={0.15}
+          width={w}
+        />
+        <RichTextSVG
+          {...FONT}
+          bounds={new Box(0, 0, w, h)}
+          labelColor={colors.text}
+          padding={PADDING}
+          richText={richText}
+          textAlign="start"
+          verticalAlign="start"
+          wrap
+        />
+      </g>
+    );
+  }
+
+  override getIndicatorPath(doc: Doc) {
+    const path = new Path2D();
+    path.roundRect(0, 0, doc.props.w, doc.props.h, 8);
+    return path;
+  }
+}
+
+/** Draws a document where the person clicks or drags; Enter or typing starts writing. */
+export class DocTool extends BaseBoxShapeTool {
+  static override id = DOC_TYPE;
+  override shapeType = DOC_TYPE;
+}
+
+/** Puts the document tool in the toolbar, named in each of the board's languages. */
+export const docOverrides: TLUiOverrides = {
+  tools(editor: Editor, tools) {
+    tools[DOC_TYPE] = {
+      icon: "manual",
+      id: DOC_TYPE,
+      label: "tool.doc",
+      onSelect: () => editor.setCurrentTool(DOC_TYPE),
+    };
+    return tools;
+  },
+  translations: {
+    en: { "tool.doc": COPY.en.docTool },
+    pl: { "tool.doc": COPY.pl.docTool },
+  },
+};

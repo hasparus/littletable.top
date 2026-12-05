@@ -8,6 +8,7 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
+import { boardSchema } from "../../src/board-schema";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
@@ -65,6 +66,7 @@ export function useBoardStore({
         if (summonMessage.isValid(message)) receiveSummon(message);
         if (textNotice.isValid(message)) texts.note(message);
       },
+      schema: boardSchema,
       uri: async () => keeper.socketUri(),
       users,
     };
