@@ -275,6 +275,19 @@ The rule does not bind the renderer: nothing it computes feeds the frames.
 Numerals are centred by their ink, from `client/src/dice-numeral-centres.ts`;
 after changing the font, `node e2e/numeral-centres.ts` rewrites it.
 
+## Pings
+
+"Ping here" in the board's context menu sends `POST /rooms/<board>/ping`
+with the page and point. The room keeps the ping as a chat line with an empty
+text and a `ping` column (JSON: `page`, `x`, `y`) and sends that line to
+everyone, so the chat is the record and the drawing is untouched. Each screen
+names the page and the smallest place holding the point when it shows the
+line, so later renames carry through.
+
+The room accepts one ping every 3 seconds from each person. On the public
+board the Worker also accepts 20 a minute from each address. The secret
+layer has no chat, so it has no pings.
+
 ## Standalone mode
 
 The Worker answers the host contract itself: `POST /api/b/<share

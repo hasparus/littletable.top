@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowToolbarItem,
   AssetToolbarItem,
@@ -52,6 +52,8 @@ import { leaveTo } from "./framed";
 import { FoundHighlight } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { usePresent } from "./people";
+import { spotUnderPointer } from "./ping-spots";
+import { PingLayer } from "./pings";
 import { placeName, removePlace } from "./places";
 import { PHONE_TOOLBAR_FIT, TOOLBAR_FIT } from "./toolbar-fit";
 import { type Panel, PANEL_ID, useBoardUi } from "./ui";
@@ -272,9 +274,36 @@ export function BoardMainMenu({ hideExit = false }: { hideExit?: boolean }) {
   );
 }
 
+function PingMenuItem() {
+  const editor = useEditor();
+  const { copy, pings } = useBoardUi();
+  // WARNING: Read the spot as the menu opens; choosing an item moves the pointer onto the menu.
+  const spot = useMemo(() => spotUnderPointer(editor), [editor]);
+  if (pings === undefined) return null;
+  return (
+    <TldrawUiMenuGroup id="board-ping">
+      <TldrawUiMenuItem
+        id="board-ping"
+        label={copy.pingHere}
+        onSelect={() => void pings.send(spot)}
+      />
+    </TldrawUiMenuGroup>
+  );
+}
+
+function BoardInFront() {
+  return (
+    <>
+      <FoundHighlight />
+      <PingLayer />
+    </>
+  );
+}
+
 function BoardContextMenu(props: TLUiContextMenuProps) {
   return (
     <DefaultContextMenu {...props}>
+      <PingMenuItem />
       <PlaceMenuItems />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
@@ -284,7 +313,7 @@ function BoardContextMenu(props: TLUiContextMenuProps) {
 export const components: TLComponents = {
   ActionsMenu: BoardActionsMenu,
   ContextMenu: BoardContextMenu,
-  InFrontOfTheCanvas: FoundHighlight,
+  InFrontOfTheCanvas: BoardInFront,
   MainMenu: () => <BoardMainMenu />,
   QuickActions: BoardQuickActions,
   SharePanel: null,

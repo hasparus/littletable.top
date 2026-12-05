@@ -17,6 +17,7 @@ import type { ThumbnailType } from "./board-thumbnail";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
 import type { Pass } from "./pass";
+import type { PingSpot } from "./ping";
 import type {
   BoardGrant,
   CommitOutcome,
@@ -45,7 +46,12 @@ import {
   type StoredFile,
 } from "./file-store";
 import { FixedWindows } from "./limiter";
-import { AVATAR_RETRY_MS, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
+import {
+  AVATAR_RETRY_MS,
+  MIN_PING_INTERVAL_MS,
+  MIN_ROLL_INTERVAL_MS,
+  ROLL_LOG_LENGTH,
+} from "./limits";
 import { stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
@@ -148,6 +154,7 @@ export class BoardRoom extends DurableObject<Env> {
   private destruction?: Promise<void>;
   private lastRollAt = new Map<string, number>();
   private chatWindows = new FixedWindows();
+  private lastPingAt = new Map<string, number>();
   private files!: FileLedger;
   private texts!: TextLedger;
   private readonly textUploads = new Map<string, number>();
@@ -200,6 +207,7 @@ export class BoardRoom extends DurableObject<Env> {
     this.drawingRoom = undefined;
     this.lastRollAt = new Map();
     this.chatWindows = new FixedWindows();
+    this.lastPingAt = new Map();
     // WARNING: The image ledger queries the texts table for its quota, so initialize that table first.
     this.texts = new TextLedger(sql, this.env.Files);
     this.files = new FileLedger(sql, this.env.Files);
@@ -568,6 +576,22 @@ export class BoardRoom extends DurableObject<Env> {
       room.sendCustomMessage(session.sessionId, { ...view, type: "summon" });
     }
     return recipients.length === 0 ? ("participant-missing" as const) : null;
+  }
+
+  ping(pass: Pass, ping: PingSpot) {
+    const refusal = this.admit(pass);
+    if (refusal !== null) return refusal;
+    if (this.room.getRecord(ping.page)?.typeName !== "page") return "page-missing" as const;
+    const at = Date.now();
+    if (at - (this.lastPingAt.get(pass.sub) ?? 0) < MIN_PING_INTERVAL_MS) return "too-fast";
+    this.lastPingAt.set(pass.sub, at);
+    const { storage } = this.ctx;
+    const { name, sub } = pass;
+    const message = storage.transactionSync(() =>
+      appendChat(storage.sql, { at, name, ping, sub, text: "" }),
+    );
+    this.announceChat(message);
+    return message;
   }
 
   rolls(pass: Pass): Refusal | Roll[] {

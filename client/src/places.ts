@@ -1,4 +1,4 @@
-import type { BoxLike, Editor, IndexKey, TLPageId, TLShape, TLShapeId } from "tldraw";
+import type { BoxLike, Editor, IndexKey, TLPageId, TLShape, TLShapeId, VecLike } from "tldraw";
 
 import { useCallback, useState } from "react";
 
@@ -8,13 +8,13 @@ export const MAX_PLACE_NAME = 60;
 
 export type Place = { id: TLShapeId; name: string; page: TLPageId; pageIndex: IndexKey };
 
-export const placeName = (shape: TLShape): string | null => placeNameOf(shape.meta);
+export const placeName = (drawing: TLShape): string | null => placeNameOf(drawing.meta);
 
 export function placesOn(editor: Editor): Place[] {
   return editor.getPages().flatMap((page) =>
     [...editor.getPageShapeIds(page)].flatMap((id) => {
-      const shape = editor.getShape(id);
-      const name = shape === undefined ? null : placeName(shape);
+      const drawing = editor.getShape(id);
+      const name = drawing === undefined ? null : placeName(drawing);
       return name === null ? [] : [{ id, name, page: page.id, pageIndex: page.index }];
     }),
   );
@@ -24,22 +24,22 @@ export function placesOn(editor: Editor): Place[] {
  * What a new place is called before anyone types: a frame's own name, else
  * nothing, so the field shows its placeholder.
  */
-export function suggestedName(shape: TLShape): string {
-  const props = shape.props as { name?: unknown };
-  return shape.type === "frame" && typeof props.name === "string" ? props.name : "";
+export function suggestedName(drawing: TLShape): string {
+  const props = drawing.props as { name?: unknown };
+  return drawing.type === "frame" && typeof props.name === "string" ? props.name : "";
 }
 
 function setMeta(editor: Editor, id: TLShapeId, name: string | null): void {
-  const shape = editor.getShape(id);
-  if (shape === undefined) return;
-  const { [PLACE_KEY]: _previous, ...meta } = shape.meta;
+  const drawing = editor.getShape(id);
+  if (drawing === undefined) return;
+  const { [PLACE_KEY]: _previous, ...meta } = drawing.meta;
   // WARNING: Allow naming locked shapes without unlocking them. Maps often serve as a fixed background.
   editor.run(
     () => {
       editor.updateShape({
         id,
         meta: name === null ? meta : { ...meta, [PLACE_KEY]: name },
-        type: shape.type,
+        type: drawing.type,
       });
     },
     { ignoreShapeLock: true },
@@ -65,6 +65,18 @@ export function goToBounds(editor: Editor, page: TLPageId, bounds: BoxLike): voi
 
     targetZoom: 1,
   });
+}
+
+/** The smallest place on `page` that holds `point`, so a ping can say where it lies. */
+export function placeAt(editor: Editor, page: TLPageId, point: VecLike) {
+  let smallest: { area: number; place: Place } | undefined;
+  for (const place of placesOn(editor)) {
+    const bounds = place.page === page ? editor.getShapePageBounds(place.id) : undefined;
+    if (bounds === undefined || !bounds.containsPoint(point)) continue;
+    const area = bounds.w * bounds.h;
+    if (smallest === undefined || area < smallest.area) smallest = { area, place };
+  }
+  return smallest?.place;
 }
 
 export function goTo(editor: Editor, id: TLShapeId): void {
