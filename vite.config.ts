@@ -18,7 +18,7 @@ import {
 } from "./client/settings";
 import { BoardPrerender, type BoardPrerenderProps } from "./client/src/board-prerender";
 import { COPY } from "./client/src/copy";
-import { LANDING_COPY, LANDING_PAGE_NAME } from "./client/src/front-copy";
+import { FRONT_COPY, LANDING_COPY, LANDING_PAGE_NAME } from "./client/src/front-copy";
 import { BOARDS_SIGN_IN, frontView } from "./client/src/front-page";
 import { FRONT_SHELLS } from "./client/src/front-skeleton";
 
@@ -238,6 +238,12 @@ function tabletop(): Plugin {
           .replace("</head>", `${head.join("")}</head>`);
       }
       return html
+        .replace(
+          "<!-- boards-link -->",
+          settings.mode === "standalone"
+            ? `<li><a href="/boards">${escapeHtml(FRONT_COPY.en.yourBoards)}</a></li>`
+            : "",
+        )
         .replaceAll("%TABLETOP_NAME%", escapeHtml(settings.name))
         .replaceAll("%TABLETOP_SHORT_NAME%", escapeHtml(settings.shortName))
         .replaceAll("%TABLETOP_LANGUAGE%", settings.language)

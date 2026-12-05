@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { ChatMessage } from "../../src/chat";
 
-import { HOST, STANDALONE } from "../ports";
+import { HOST, HOSTED, STANDALONE } from "../ports";
 import { installKeyboard, joinAs, openSheet, PHONE, withKeyboard } from "./helpers";
 
 test("phone chat follows the latest message across keyboard resizes while at the bottom", async ({
@@ -122,4 +122,25 @@ test("the static dice reference includes commands and their origins", async ({ p
     "href",
     /^https:\/\/help\.roll20\.net\//u,
   );
+});
+
+test("the docs and board list footers link to each other and to the source", async ({ page }) => {
+  await page.goto(STANDALONE + "/docs");
+  const footer = page.getByRole("contentinfo");
+  await expect(footer.getByRole("link", { name: "GitHub" })).toHaveAttribute(
+    "href",
+    "https://github.com/hasparus/littletable.top",
+  );
+  await footer.getByRole("link", { name: "Your boards" }).click();
+  await expect(page).toHaveURL(`${STANDALONE}/boards`);
+  await expect(footer.getByRole("link", { name: "Your boards" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await footer.getByRole("link", { name: "Docs" }).click();
+  await expect(page.getByRole("heading", { name: "Dice notation" })).toBeVisible();
+
+  await page.goto(HOSTED + "/docs");
+  await expect(footer.getByRole("link", { name: "Docs" })).toBeVisible();
+  await expect(footer.getByRole("link", { name: "Your boards" })).toHaveCount(0);
 });
