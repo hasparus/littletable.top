@@ -40,7 +40,7 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.current.outputs.run }}
-      base: ${{ steps.current.outputs.base }}
+      base_ref: ${{ steps.current.outputs.base_ref }}
       head: ${{ steps.current.outputs.head }}
     steps:
       - name: Check permission and current PR state
@@ -50,7 +50,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ACTION: ${{ github.event.action }}
           REQUESTER: ${{ github.actor }}
-          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
           EXPECTED_BASE_REF: ${{ github.event.pull_request.base.ref }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           REVIEWED_HEAD: ${{ inputs.reviewed_head }}
@@ -74,7 +73,7 @@ jobs:
           fi
 
           head=$(jq -er .head.sha <<< "$pr")
-          base=$(jq -er .base.sha <<< "$pr")
+          base_ref=$(jq -er .base.ref <<< "$pr")
           access=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$REQUESTER/permission")
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             if ! jq -e '.role_name == "maintain" or .permission == "admin"' <<< "$access" >/dev/null; then
@@ -90,13 +89,12 @@ jobs:
               echo '::notice::Automatic previews require Write access.'
               exit 0
             fi
-            base_ref=$(jq -er .base.ref <<< "$pr")
-            if [[ "$head" != "$EXPECTED_HEAD" || "$base" != "$EXPECTED_BASE" || "$base_ref" != "$EXPECTED_BASE_REF" ]]; then
+            if [[ "$head" != "$EXPECTED_HEAD" || "$base_ref" != "$EXPECTED_BASE_REF" ]]; then
               echo '::notice::A newer PR event superseded this run.'
               exit 0
             fi
           fi
-          printf 'run=true\nbase=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
+          printf 'run=true\nbase_ref=%s\nhead=%s\n' "$base_ref" "$head" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build preview
@@ -134,11 +132,19 @@ jobs:
       - name: Verify preview checkout
         working-directory: source
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPECTED_HEAD: ${{ needs.authorize.outputs.head }}
-          EXPECTED_BASE: ${{ needs.authorize.outputs.base }}
+          BASE_REF: ${{ needs.authorize.outputs.base_ref }}
+        # WARNING: The base parent is checked against the live base branch, not the PR's recorded base.sha, which lags behind the merge ref.
         run: |
-          if [[ "$(git show --no-patch --format=%P HEAD)" != "$EXPECTED_BASE $EXPECTED_HEAD" ]]; then
-            echo '::error::The preview merge ref parents no longer match the authorized commits.'
+          read -r base head extra <<< "$(git show --no-patch --format=%P HEAD)"
+          if [[ "$head" != "$EXPECTED_HEAD" || -n "$extra" ]]; then
+            echo '::error::The preview merge ref no longer merges the authorized PR head.'
+            exit 1
+          fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$BASE_REF" --jq .status)
+          if [[ "$status" != identical && "$status" != ahead ]]; then
+            echo "::error::The preview merge ref's base parent is not on $BASE_REF."
             exit 1
           fi
 
