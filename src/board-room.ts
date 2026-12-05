@@ -31,6 +31,7 @@ import type { EngineKey, Reading, TextListing } from "./text-result";
 import { LANDING_PAGE_NAME } from "../client/src/front-copy";
 import { AVATAR, copyAvatar, hostRule, logAvatar } from "./avatars";
 import { type BoardColor, isBoardColor } from "./board-palette";
+import { boardSchema } from "./board-schema";
 import { boardSeat } from "./board-seat";
 import { type ChatMessage, MAX_CHAT_MESSAGES_PER_MINUTE, rollCommand } from "./chat";
 import { appendChat, openChat, recentChat } from "./chat-store";
@@ -235,6 +236,7 @@ export class BoardRoom extends DurableObject<Env> {
       kv.put(PUBLIC_ORDER_NORMALIZED, true);
     }
     const room = new TLSocketRoom<TLRecord, Person>({
+      schema: boardSchema,
       // WARNING: tldraw's periodic idle polling keeps the object awake even with no sockets.
       clientTimeout: Infinity,
       authorizeRecord: {
