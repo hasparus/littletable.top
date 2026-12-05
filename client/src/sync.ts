@@ -8,6 +8,7 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
+import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
@@ -31,6 +32,7 @@ export function useBoardStore({
   files,
   keeper,
   receiveChat,
+  receivePing,
   receiveSummon,
   rolls,
   texts,
@@ -40,6 +42,7 @@ export function useBoardStore({
   files: BoardFiles;
   keeper: PassKeeper;
   receiveChat: (message: unknown) => void;
+  receivePing: (line: PingLine) => void;
   receiveSummon: (view: BoardView) => void;
   rolls: Rolls;
   texts: StoredText;
@@ -62,13 +65,25 @@ export function useBoardStore({
       onCustomMessageReceived: (message: unknown) => {
         receive(message);
         receiveChat(message);
+        if (pingMessage.isValid(message)) receivePing(message.message);
         if (summonMessage.isValid(message)) receiveSummon(message);
         if (textNotice.isValid(message)) texts.note(message);
       },
       uri: async () => keeper.socketUri(),
       users,
     };
-  }, [attempt, color, files, keeper, person, receive, receiveChat, receiveSummon, texts]);
+  }, [
+    attempt,
+    color,
+    files,
+    keeper,
+    person,
+    receive,
+    receiveChat,
+    receivePing,
+    receiveSummon,
+    texts,
+  ]);
   const store = useSync({
     ...syncOptions,
     getUserPresence: active ? getDefaultUserPresence : () => null,

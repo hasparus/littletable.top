@@ -159,14 +159,24 @@ test("a board thumbnail warms the shared editor and opens its board", async ({ p
   expect(box).not.toBeNull();
   const x = box!.x + box!.width / 2;
   const y = box!.y + box!.height / 2;
-  const editor = page.waitForResponse(/\/assets\/board-[^/]+\.js$/u);
+  // WARNING: Shared chunks can also start with "board-"; the editor's own chunk is "board-" and its 8-character hash.
+  const editorChunk = /\/assets\/board-[\w-]{8}\.js$/u;
+  const editor = page.waitForResponse(editorChunk);
   await page.mouse.move(x, y);
   const editorResponse = await editor;
   expect(editorResponse.ok()).toBe(true);
-  const warmed = page.locator('head > link[rel="modulepreload"][href*="/board-"]');
-  await expect(warmed).toHaveCount(1);
+  const warmed = () =>
+    page
+      .locator('head > link[rel="modulepreload"]')
+      .evaluateAll(
+        (links, source) =>
+          links.filter((link) => new RegExp(source, "u").test(link.getAttribute("href") ?? ""))
+            .length,
+        editorChunk.source,
+      );
+  await expect.poll(warmed).toBe(1);
   await page.getByRole("link", { name: "Created 1", exact: true }).focus();
-  await expect(warmed).toHaveCount(1);
+  await expect.poll(warmed).toBe(1);
   await expect(page).toHaveURL(`${STANDALONE}/boards`);
   const target = await firstBoard.getAttribute("href");
   await page.mouse.click(x, y);

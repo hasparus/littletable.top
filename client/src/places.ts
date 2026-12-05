@@ -69,14 +69,14 @@ export function goToBounds(editor: Editor, page: TLPageId, bounds: BoxLike): voi
 
 /** The smallest place on `page` that holds `point`, so a ping can say where it lies. */
 export function placeAt(editor: Editor, page: TLPageId, point: VecLike) {
-  let smallest: { area: number; id: Place["id"] } | undefined;
+  let smallest: { area: number; place: Place } | undefined;
   for (const place of placesOn(editor)) {
     const bounds = place.page === page ? editor.getShapePageBounds(place.id) : undefined;
     if (bounds === undefined || !bounds.containsPoint(point)) continue;
     const area = bounds.w * bounds.h;
-    if (smallest === undefined || area < smallest.area) smallest = { area, id: place.id };
+    if (smallest === undefined || area < smallest.area) smallest = { area, place };
   }
-  return smallest?.id;
+  return smallest?.place;
 }
 
 export function goTo(editor: Editor, id: TLShapeId): void {

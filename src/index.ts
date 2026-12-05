@@ -19,6 +19,7 @@ import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
 import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
+import { MAX_PINGS_PER_MINUTE } from "./limits";
 import {
   type Pass,
   publicKeyFrom,
@@ -27,7 +28,7 @@ import {
   verifyLinkReset,
   verifyPass,
 } from "./pass";
-import { MAX_PING_BYTES, PING_WINDOW_MS, type PingSpot, pingSpot } from "./ping";
+import { MAX_PING_BYTES, type PingSpot, pingSpot } from "./ping";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
 import { aliasRedirect, serveFront, serveSite } from "./site";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
@@ -160,8 +161,6 @@ async function ping(
   limiter: Env["Limiter"],
 ) {
   if (request.method !== "POST") return new Response(null, { status: 404 });
-  const address = limiter?.get(limiter.idFromName(await addressKey(request)));
-  if (address && !(await address.take("ping", 1, PING_WINDOW_MS))) return answer("too-fast");
   const body = await readCapped(request.body, {
     declared: Number(request.headers.get("Content-Length")),
     max: MAX_PING_BYTES,
@@ -172,6 +171,10 @@ async function ping(
     spot = pingSpot.validate(JSON.parse(new TextDecoder().decode(body)));
   } catch {
     return new Response(null, { status: 400 });
+  }
+  const address = limiter?.get(limiter.idFromName(await addressKey(request)));
+  if (address && !(await address.take("ping", MAX_PINGS_PER_MINUTE, 60_000))) {
+    return answer("too-fast");
   }
   const result = await room.ping(pass, spot);
   return result === "page-missing" ? new Response(null, { status: 409 }) : answer(result);

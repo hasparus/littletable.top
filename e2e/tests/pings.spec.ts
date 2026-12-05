@@ -73,12 +73,22 @@ test("a ping reaches people at the spot, beside it and on another page, and the 
   await expect(onBoard(cee!, "Gate")).not.toBeInViewport();
   await goToPage(dee!, "Crypt");
 
-  await onBoard(ada, "Gate").click({ button: "right" });
-  await ada.getByRole("menuitem", { name: "Ping here" }).click();
+  const ping = async () => {
+    await onBoard(ada, "Gate").click({ button: "right" });
+    await ada.getByRole("menuitem", { name: "Ping here" }).click();
+  };
+  await ping();
+  await ping();
+  await expect(
+    ada.getByRole("status").filter({ hasText: "Wait a moment before pinging again." }),
+  ).toHaveCount(1);
 
   const pulse = bea!.getByRole("img", { name: "Ada pinged here" });
   await expect(pulse).toBeVisible();
   await expect(pulse.locator("span").first()).toHaveCSS("animation-name", "none");
+  await expect(
+    bea!.getByRole("status").filter({ hasText: "Ada pinged Gate on Page 1" }),
+  ).toHaveCount(1);
   await reviewShot(bea!, "pings-here");
   await expect(ada.getByRole("img", { name: "Ada pinged here" })).toBeVisible();
 
@@ -88,10 +98,10 @@ test("a ping reaches people at the spot, beside it and on another page, and the 
   await arrow.click();
   await expect(cee!.getByRole("img", { name: "Ada pinged here" })).toBeInViewport();
 
-  const notice = dee!.getByRole("status").filter({ hasText: "Ada pinged Gate on Page 1" });
+  const notice = dee!.getByRole("group", { name: "Ada pinged Gate on Page 1" });
   await expect(notice).toBeInViewport({ ratio: 1 });
   await reviewShot(dee!, "pings-elsewhere-phone");
-  await press(dee!, notice.getByRole("button", { name: "Go to" }));
+  await press(dee!, notice.getByRole("button", { name: "Go to Gate on Page 1" }));
   await expect(pageButton(dee!)).toHaveText("Page 1");
   await expect(onBoard(dee!, "Gate")).toBeInViewport();
 
@@ -99,13 +109,7 @@ test("a ping reaches people at the spot, beside it and on another page, and the 
   const chat = await openSheet(bea!, "Chat");
   const line = chat.getByRole("article").filter({ hasText: "Pinged Gate on Page 1" });
   await reviewShot(bea!, "pings-chat");
-  await line.getByRole("button", { name: "Go to" }).click();
+  await line.getByRole("button", { name: "Go to Gate on Page 1" }).click();
   await expect(pageButton(bea!)).toHaveText("Page 1");
   await expect(onBoard(bea!, "Gate")).toBeInViewport();
-
-  await onBoard(ada, "Gate").click({ button: "right" });
-  await ada.getByRole("menuitem", { name: "Ping here" }).click();
-  await expect(
-    ada.getByRole("status").filter({ hasText: "Wait a moment before pinging again." }),
-  ).toBeVisible();
 });

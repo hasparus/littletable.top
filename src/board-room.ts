@@ -17,6 +17,7 @@ import type { ThumbnailType } from "./board-thumbnail";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
 import type { Pass } from "./pass";
+import type { PingSpot } from "./ping";
 import type {
   BoardGrant,
   CommitOutcome,
@@ -24,6 +25,7 @@ import type {
   DocumentScope,
   DocumentSnapshot,
 } from "./room-contract";
+import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
@@ -44,8 +46,12 @@ import {
   type StoredFile,
 } from "./file-store";
 import { FixedWindows } from "./limiter";
-import { AVATAR_RETRY_MS, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
-import { PING_WINDOW_MS, type PingSpot } from "./ping";
+import {
+  AVATAR_RETRY_MS,
+  MIN_PING_INTERVAL_MS,
+  MIN_ROLL_INTERVAL_MS,
+  ROLL_LOG_LENGTH,
+} from "./limits";
 import { stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
@@ -66,7 +72,6 @@ import {
 import { openRoomAllowances } from "./room-allowance";
 import { RoomDocument } from "./room-document";
 import { closeRoomSessions } from "./room-sessions";
-import { placeNameOf, type SearchList } from "./search-list";
 import { isSecretLayer } from "./secret-layer";
 import {
   readSocketAttachment,
@@ -149,7 +154,7 @@ export class BoardRoom extends DurableObject<Env> {
   private destruction?: Promise<void>;
   private lastRollAt = new Map<string, number>();
   private chatWindows = new FixedWindows();
-  private pingWindows = new FixedWindows();
+  private lastPingAt = new Map<string, number>();
   private files!: FileLedger;
   private texts!: TextLedger;
   private readonly textUploads = new Map<string, number>();
@@ -202,7 +207,7 @@ export class BoardRoom extends DurableObject<Env> {
     this.drawingRoom = undefined;
     this.lastRollAt = new Map();
     this.chatWindows = new FixedWindows();
-    this.pingWindows = new FixedWindows();
+    this.lastPingAt = new Map();
     // WARNING: The image ledger queries the texts table for its quota, so initialize that table first.
     this.texts = new TextLedger(sql, this.env.Files);
     this.files = new FileLedger(sql, this.env.Files);
@@ -573,31 +578,20 @@ export class BoardRoom extends DurableObject<Env> {
     return recipients.length === 0 ? ("participant-missing" as const) : null;
   }
 
-  ping(pass: Pass, { place, ...spot }: PingSpot) {
+  ping(pass: Pass, ping: PingSpot) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
-    if (this.room.getRecord(spot.page)?.typeName !== "page") return "page-missing" as const;
-    if (!this.pingWindows.take(pass.sub, 1, PING_WINDOW_MS)) return "too-fast";
-    const ping: PingSpot = this.placeOn(spot.page, place) ? { ...spot, place } : spot;
+    if (this.room.getRecord(ping.page)?.typeName !== "page") return "page-missing" as const;
+    const at = Date.now();
+    if (at - (this.lastPingAt.get(pass.sub) ?? 0) < MIN_PING_INTERVAL_MS) return "too-fast";
+    this.lastPingAt.set(pass.sub, at);
     const { storage } = this.ctx;
     const { name, sub } = pass;
     const message = storage.transactionSync(() =>
-      appendChat(storage.sql, { at: Date.now(), name, ping, sub, text: "" }),
+      appendChat(storage.sql, { at, name, ping, sub, text: "" }),
     );
     this.announceChat(message);
     return message;
-  }
-
-  private placeOn(page: TLPageId, id: string | undefined) {
-    const place = id === undefined ? undefined : this.room.getRecord(id);
-    if (place?.typeName !== "shape" || placeNameOf(place.meta) === null) return false;
-    const seen = new Set<string>();
-    let parent: TLRecord | undefined = place;
-    while (parent?.typeName === "shape" && !seen.has(parent.id)) {
-      seen.add(parent.id);
-      parent = this.room.getRecord(parent.parentId);
-    }
-    return parent?.id === page;
   }
 
   rolls(pass: Pass): Refusal | Roll[] {

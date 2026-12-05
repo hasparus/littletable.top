@@ -114,7 +114,7 @@ export function BoardCanvas({
   const color = colorFor(person.id);
   const rolls = useRolls(keeper);
   const pings = usePings(keeper);
-  const chat = useChat(keeper, pings.arrive);
+  const chat = useChat(keeper);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
   const files = useMemo(() => new BoardFiles(keeper, landing !== undefined), [keeper, landing]);
@@ -124,6 +124,7 @@ export function BoardCanvas({
     files,
     keeper,
     receiveChat: chat.receive,
+    receivePing: pings.receive,
     receiveSummon,
     rolls,
     texts,
@@ -194,7 +195,7 @@ export function BoardCanvas({
     if (search === null || !usable) return;
     return new ImageText({ files, keeper, texts }).start();
   }, [files, keeper, search, texts, usable]);
-  const sharedPings = keeper.secret ? undefined : pings;
+  const shownPings = active && !keeper.secret ? pings : undefined;
   const ui = useMemo<BoardUi>(
     () => ({
       board,
@@ -219,7 +220,7 @@ export function BoardCanvas({
       },
       panel,
       person,
-      pings: sharedPings,
+      pings: shownPings,
       rollDraft,
       rolls,
       setNaming,
@@ -240,7 +241,7 @@ export function BoardCanvas({
       naming,
       panel,
       person,
-      sharedPings,
+      shownPings,
       rollDraft,
       rolls,
       summon,
