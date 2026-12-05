@@ -362,6 +362,9 @@ export default defineConfig({
       input: [
         fileURLToPath(new URL("client/index.html", import.meta.url)),
         fileURLToPath(new URL("client/docs/index.html", import.meta.url)),
+        fileURLToPath(
+          new URL("client/research/gizmos/psychoscript-demo/index.html", import.meta.url),
+        ),
       ],
     },
     sourcemap: true,

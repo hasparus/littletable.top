@@ -2,7 +2,7 @@
 import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type Editor, Tldraw } from "tldraw";
+import { createShapeId, type Editor, type TLGeoShape, Tldraw, toRichText } from "tldraw";
 
 import type { InstalledGizmo } from "../../src/gizmo-packages";
 import type { Language } from "../settings";
@@ -146,6 +146,12 @@ function PracticeTable({
 export function mountGizmoPlayground(root: HTMLElement, locale: Language, licenseKey: string) {
   document.title = locale === "pl" ? "Stół próbny · Gizmos" : "Practice table · Gizmos";
   const view = createRoot(root);
+  if (new URLSearchParams(location.search).has("owlbear")) {
+    void import("./owlbear-practice").then(({ OwlbearPractice }) =>
+      view.render(<OwlbearPractice assets={assetUrls} license={licenseKey} />),
+    );
+    return;
+  }
   const copy = COPY[locale];
   function load() {
     view.render(<BoardLoading text={copy.loading} />);
@@ -176,4 +182,64 @@ export function mountGizmoPlayground(root: HTMLElement, locale: Language, licens
     );
   }
   load();
+}
+
+const key = "rodeo.owlbear.initiative-tracker/metadata";
+
+const party = [
+  { name: "Ash", color: "green", x: 0, y: 0 },
+  { name: "Rowan", color: "violet", x: 155, y: 90 },
+  { name: "Wren", color: "blue", x: 10, y: 180 },
+] as const;
+const ids = party.map((member) => createShapeId("initiative-" + member.name));
+export function practiceActors(editor: Editor) {
+  return ids.flatMap((id, i) => {
+    const token = editor.getShape(id);
+    if (!token) return [];
+    return [
+      {
+        id,
+        type: "IMAGE",
+        layer: "CHARACTER",
+        name: party[i]!.name,
+        text: { plainText: party[i]!.name },
+        visible: true,
+        metadata: token.meta,
+      },
+    ];
+  });
+}
+
+export function practiceInitiative(
+  editor: Editor,
+  incoming: string,
+  value?: { count: string; active: boolean },
+) {
+  const id = ids.find((candidate) => candidate === incoming);
+  if (!id) return;
+  editor.updateShape<TLGeoShape>({
+    id,
+    type: "geo",
+    meta: { [key]: value ? { count: value.count, active: value.active } : undefined },
+    props: { fill: value?.active ? "solid" : "semi" },
+  });
+}
+export function startPracticeEncounter(mounted: Editor) {
+  const { w, h } = mounted.getViewportScreenBounds();
+  mounted.createShapes<TLGeoShape>(
+    party.map((member, i) => ({
+      id: ids[i]!,
+      type: "geo",
+      x: w * 0.5 + member.x,
+      y: h * 0.25 + member.y,
+      props: {
+        geo: "ellipse",
+        w: 122,
+        h: 122,
+        fill: "semi",
+        color: member.color,
+        richText: toRichText(member.name),
+      },
+    })),
+  );
 }

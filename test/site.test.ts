@@ -50,6 +50,20 @@ describe("the board shell", () => {
     });
   });
 
+  it("allows the tracker publisher only on the Owlbear practice route", async () => {
+    const extension = "https://initiative-tracker.owlbear.rodeo";
+    const fixture = "http://127.0.0.1:4329";
+    const publicLab = directives(await get("https://board.test/dev/gizmos/?owlbear"));
+    expect(publicLab.get("frame-src")).toEqual([extension]);
+    expect(publicLab.get("connect-src")).toContain(extension);
+    expect(publicLab.get("connect-src")).not.toContain(fixture);
+    const localLab = directives(await get("http://127.0.0.1/dev/gizmos/?owlbear"));
+    expect(localLab.get("frame-src")).toEqual([extension, fixture]);
+    const board = directives(await get("https://board.test/b/AbC123xyz789?owlbear"));
+    expect(board.has("frame-src")).toBe(false);
+    expect(board.get("connect-src")).not.toContain(extension);
+  });
+
   it("opens its socket in plain text where the page is plain text", async () => {
     const policy = directives(await get("http://localhost:8788/b/AbC123xyz789"));
 

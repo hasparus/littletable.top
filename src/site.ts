@@ -3,6 +3,7 @@ import type { PreviewBindings } from "./share-preview";
 import type { Standalone } from "./standalone/routes";
 import type { Board } from "./standalone/store";
 
+import { trackerOrigins } from "./owlbear-practice-source";
 import { renderBoards } from "./render-boards";
 import { composeBoardPreview } from "./share-preview";
 import { Store } from "./standalone/store";
@@ -47,6 +48,12 @@ export function contentSecurityPolicy(request: Request, config: Config): string 
     "style-src": ["'self'", "'unsafe-inline'"],
     "worker-src": WORKER_SRC,
   };
+  const page = new URL(request.url);
+  if (/^\/dev\/gizmos\/?$/u.test(page.pathname) && page.searchParams.has("owlbear")) {
+    const origins = trackerOrigins(page);
+    directives["frame-src"] = origins;
+    connect.push(...origins);
+  }
   return Object.entries(directives)
     .map(([name, sources]) => `${name} ${sources.join(" ")}`)
     .join("; ");
