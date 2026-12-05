@@ -198,43 +198,50 @@ export function browserScreenshotRenderer(
       throw new Error("Invalid renderer template");
     }
     let assetBytes = 0;
-    let missingImages = 0;
-    const records: TLRecord[] = [];
     const boardPath = `/rooms/${boardId}/files/`;
-    const sources = new Map<string, string>();
+    const boardHash = (source: string | null) => {
+      const hash = source?.startsWith(boardPath) ? source.slice(boardPath.length) : null;
+      return hash && /^[a-f0-9]{64}$/u.test(hash) ? hash : null;
+    };
+    const hashes = new Set(
+      snapshot.records.flatMap((record) => {
+        if (record.typeName !== "asset" || record.type !== "image") return [];
+        const hash = boardHash(record.props.src);
+        return hash ? [hash] : [];
+      }),
+    );
+    const sources = new Map(
+      await Promise.all(
+        [...hashes].map(async (hash) => {
+          const object = await files?.get(fileKey(boardId, hash));
+          if (!object) return [hash, null] as const;
+          const type = object.httpMetadata?.contentType;
+          if (!IMAGE_TYPES.some((allowed) => allowed === type)) {
+            await object.body.cancel();
+            return [hash, null] as const;
+          }
+          if (object.size > MAX_FILE_BYTES || assetBytes + object.size > MAX_RENDER_BYTES) {
+            await object.body.cancel();
+            throw new ScreenshotTooLarge(
+              "The selected images are too large to render together. Request fewer clusters.",
+            );
+          }
+          assetBytes += object.size;
+          return [hash, `data:${type};base64,${encodeBase64(await object.arrayBuffer())}`] as const;
+        }),
+      ),
+    );
+    const records: TLRecord[] = [];
+    let missingImages = 0;
     for (const record of snapshot.records) {
       if (record.typeName !== "asset") {
         records.push(record);
-        continue;
+      } else if (record.type === "image") {
+        const hash = boardHash(record.props.src);
+        const data = hash ? (sources.get(hash) ?? null) : null;
+        if (data === null) missingImages++;
+        records.push({ ...record, props: { ...record.props, src: data } });
       }
-      if (record.type !== "image") continue;
-      let data: string | null = null;
-      const source = record.props.src;
-      if (source?.startsWith(boardPath)) {
-        const hash = source.slice(boardPath.length);
-        if (/^[a-f0-9]{64}$/u.test(hash)) {
-          data = sources.get(hash) ?? null;
-          if (data === null) {
-            const object = await files?.get(fileKey(boardId, hash));
-            const type = object?.httpMetadata?.contentType;
-            if (object && type && IMAGE_TYPES.some((allowed) => allowed === type)) {
-              if (object.size > MAX_FILE_BYTES || assetBytes + object.size > MAX_RENDER_BYTES) {
-                await object.body.cancel();
-                throw new ScreenshotTooLarge(
-                  "The selected images are too large to render together. Request fewer clusters.",
-                );
-              }
-              assetBytes += object.size;
-              data = `data:${type};base64,${encodeBase64(await object.arrayBuffer())}`;
-              sources.set(hash, data);
-            } else if (object) {
-              await object.body.cancel();
-            }
-          }
-        }
-      }
-      if (data === null) missingImages++;
-      records.push({ ...record, props: { ...record.props, src: data } });
     }
 
     const input = JSON.stringify({ ...snapshot, records }).replaceAll("<", String.raw`\u003c`);

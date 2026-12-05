@@ -902,10 +902,15 @@ export class BoardRoom extends DurableObject<Env> {
     grant: BoardGrant,
     apply: () => T,
   ): Promise<"revoked" | Awaited<T>> {
-    if (this.retired) return "revoked";
+    if (this.retired || this.destruction) return "revoked";
     const epoch = this.assistantGrants.generation;
     const board = await this.assistantGrants.authorize(grant);
-    if (this.retired || board === null || !this.assistantGrants.isCurrent(grant, epoch))
+    if (
+      this.retired ||
+      this.destruction ||
+      board === null ||
+      !this.assistantGrants.isCurrent(grant, epoch)
+    )
       return "revoked";
     if (board.first_page_name !== null) this.initializeDrawing(board.first_page_name);
     return await apply();
@@ -952,22 +957,20 @@ export class BoardRoom extends DurableObject<Env> {
     body: ArrayBuffer,
     placement: ImagePlacement,
   ) {
-    return this.ctx.blockConcurrencyWhile(
-      async () =>
-        await this.withDocumentGrant(grant, () =>
-          grant.access === "write"
-            ? storeAndPlaceImage(
-                this.files,
-                this.document,
-                grant.board,
-                account,
-                body,
-                placement,
-                (diff) => this.withDocumentGrant(grant, () => this.document.commit(diff)),
-              )
-            : ("read-only" as const),
+    return this.withDocumentGrant(grant, () => {
+      if (grant.access !== "write") return "read-only";
+      return this.trackUpload(
+        storeAndPlaceImage(
+          this.files,
+          this.document,
+          grant.board,
+          account,
+          body,
+          placement,
+          (place) => this.withDocumentGrant(grant, place),
         ),
-    );
+      );
+    });
   }
 
   boardComments(grant: BoardGrant, actor: CommentActor, request: CommentRequest) {

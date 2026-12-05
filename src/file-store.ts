@@ -105,6 +105,7 @@ export function isFileRefusal(result: FileRefusal | StoredFile): result is FileR
 export type StoredFile = { bytes: number; duplicate: boolean; hash: string; type: ImageType };
 
 export class FileLedger {
+  private readonly fileUsers = new Map<string, number>();
   private readonly writing = new Map<string, Promise<unknown>>();
   private readonly removing = new Map<string, Promise<unknown>>();
 
@@ -154,16 +155,27 @@ export class FileLedger {
     const type = sniff(new Uint8Array(body));
     if (type === null) return "unsupported";
     const hash = await sha256Hex(body);
+    return this.storeByHash(board, hash, body, type, at, staged);
+  }
+
+  private async storeByHash(
+    board: string,
+    hash: string,
+    body: ArrayBuffer,
+    type: ImageType,
+    at: number,
+    staged: boolean,
+  ): Promise<FileRefusal | StoredFile> {
+    const removal = this.removing.get(hash);
+    if (removal) {
+      await removal;
+      return this.storeByHash(board, hash, body, type, at, staged);
+    }
     const bytes = body.byteLength;
-    await this.removing.get(hash);
     const duplicate =
       this.sql.exec("SELECT 1 FROM files WHERE hash = ?", hash).toArray().length > 0;
     if (duplicate) {
-      this.sql.exec(
-        "UPDATE files SET unused_at = NULL, staged = CASE WHEN ? THEN staged ELSE 0 END WHERE hash = ?",
-        Number(staged),
-        hash,
-      );
+      this.sql.exec("UPDATE files SET unused_at = NULL WHERE hash = ?", hash);
     } else {
       if (this.storedBytes() + bytes > MAX_BOARD_FILE_BYTES) return "over-quota";
       // WARNING: Awaiting before reservation would let concurrent uploads bypass the board quota.
@@ -177,6 +189,26 @@ export class FileLedger {
       );
     }
 
+    this.fileUsers.set(hash, (this.fileUsers.get(hash) ?? 0) + 1);
+    let uploaded = false;
+    try {
+      await this.writeObject(board, hash, body, type, duplicate, staged);
+      if (!staged && duplicate) this.keepStagedFile(hash);
+      uploaded = true;
+      return { bytes, duplicate, hash, type };
+    } finally {
+      if (!staged || !uploaded) this.releaseFileUser(hash);
+    }
+  }
+
+  private async writeObject(
+    board: string,
+    hash: string,
+    body: ArrayBuffer,
+    type: ImageType,
+    duplicate: boolean,
+    staged: boolean,
+  ) {
     const active = this.writing.get(hash);
     if (active === undefined) {
       const key = fileKey(board, hash);
@@ -193,7 +225,6 @@ export class FileLedger {
     } else {
       await active;
     }
-    return { bytes, duplicate, hash, type };
   }
 
   private async ensureObject(
@@ -207,23 +238,48 @@ export class FileLedger {
     await this.bucket.put(key, body, { httpMetadata: { contentType: type }, sha256: hash });
   }
 
-  /** Call under the room input gate for a fresh upload that never entered the document. */
-  async discardStagedFile(board: string, hash: string) {
-    await this.bucket.delete(fileKey(board, hash));
-    this.sql.exec("DELETE FROM files WHERE hash = ? AND staged = 1", hash);
+  private releaseFileUser(hash: string) {
+    const users = this.fileUsers.get(hash) ?? 0;
+    if (users <= 1) this.fileUsers.delete(hash);
+    else this.fileUsers.set(hash, users - 1);
   }
 
-  keepStagedFile(hash: string) {
+  private async discardStagedFile(board: string, hash: string) {
+    if (this.fileUsers.has(hash) || this.writing.has(hash) || this.removing.has(hash)) return;
+    const staged = this.sql
+      .exec("SELECT 1 FROM files WHERE hash = ? AND staged = 1", hash)
+      .toArray();
+    if (staged.length === 0) return;
+    const removal = this.bucket.delete(fileKey(board, hash));
+    this.removing.set(hash, removal);
+    try {
+      await removal;
+      this.sql.exec("DELETE FROM files WHERE hash = ? AND staged = 1", hash);
+    } finally {
+      this.removing.delete(hash);
+    }
+  }
+
+  async finishStagedFile(board: string, hash: string, keep: boolean) {
+    if (keep) this.keepStagedFile(hash);
+    this.releaseFileUser(hash);
+    if (!keep) await this.discardStagedFile(board, hash);
+  }
+
+  private keepStagedFile(hash: string) {
     this.sql.exec("UPDATE files SET staged = 0 WHERE hash = ?", hash);
   }
 
   async recoverStagedFiles(board: string, savedAssetSources: ReadonlySet<string>) {
-    for (const { hash } of this.sql
+    const staged = this.sql
       .exec<{ hash: string }>("SELECT hash FROM files WHERE staged = 1")
-      .toArray()) {
+      .toArray();
+    const discarded: string[] = [];
+    for (const { hash } of staged) {
       if (savedAssetSources.has(boardFilePath(board, hash))) this.keepStagedFile(hash);
-      else await this.discardStagedFile(board, hash);
+      else discarded.push(hash);
     }
+    await Promise.all(discarded.map((hash) => this.discardStagedFile(board, hash)));
   }
 
   // WARNING: Sweep only public boards after a grace interval because uploads and canvas updates can arrive separately.
@@ -238,7 +294,13 @@ export class FileLedger {
     for (const { hash, unused_at: unusedAt } of this.sql
       .exec<{ hash: string; unused_at: number | null }>("SELECT hash, unused_at FROM files")
       .toArray()) {
-      if (live.has(hash) || this.writing.has(hash) || textBusy(hash)) {
+      if (
+        live.has(hash) ||
+        this.writing.has(hash) ||
+        this.fileUsers.has(hash) ||
+        this.removing.has(hash) ||
+        textBusy(hash)
+      ) {
         if (unusedAt !== null)
           this.sql.exec("UPDATE files SET unused_at = NULL WHERE hash = ?", hash);
       } else if (unusedAt === null) {

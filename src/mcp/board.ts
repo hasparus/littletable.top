@@ -92,11 +92,12 @@ export function computeOps(
   const page = pageOf(doc, request.page);
   if ("error" in page) return { kind: "no-page", message: page.error };
   const { selection } = request;
+  const selectionIds = new Set(selection?.shapeIds);
   const selected =
     selection?.pageId === page.id
       ? doc
           .shapesOnPage(page.id)
-          .filter(({ id }) => selection.shapeIds.includes(id))
+          .filter(({ id }) => selectionIds.has(id))
           .map(({ id }) => id)
       : [];
   const editor = new StandInEditor(doc, page.id as TLPageId, { selected });

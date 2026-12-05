@@ -40,8 +40,13 @@ async function render(editor: Editor, { pageId, shapeIds, size, theme }: Screens
   });
   const image = new Image();
   image.style.display = "block";
-  image.src = URL.createObjectURL(blob);
-  await image.decode();
+  const url = URL.createObjectURL(blob);
+  try {
+    image.src = url;
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
   image.id = "mcp-screenshot-ready";
   document.body.append(image);
 }
