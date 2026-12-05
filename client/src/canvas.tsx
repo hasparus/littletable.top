@@ -28,6 +28,7 @@ import { ImageText } from "./image-text";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { Notice } from "./notice";
 import { PeopleSheet } from "./people";
+import { usePings } from "./pings";
 import { useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
 import { useSearchLayers } from "./search-layers";
@@ -112,7 +113,8 @@ export function BoardCanvas({
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
   const color = colorFor(person.id);
   const rolls = useRolls(keeper);
-  const chat = useChat(keeper);
+  const pings = usePings(keeper);
+  const chat = useChat(keeper, pings.arrive);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
   const files = useMemo(() => new BoardFiles(keeper, landing !== undefined), [keeper, landing]);
@@ -192,6 +194,7 @@ export function BoardCanvas({
     if (search === null || !usable) return;
     return new ImageText({ files, keeper, texts }).start();
   }, [files, keeper, search, texts, usable]);
+  const sharedPings = keeper.secret ? undefined : pings;
   const ui = useMemo<BoardUi>(
     () => ({
       board,
@@ -216,6 +219,7 @@ export function BoardCanvas({
       },
       panel,
       person,
+      pings: sharedPings,
       rollDraft,
       rolls,
       setNaming,
@@ -236,6 +240,7 @@ export function BoardCanvas({
       naming,
       panel,
       person,
+      sharedPings,
       rollDraft,
       rolls,
       summon,

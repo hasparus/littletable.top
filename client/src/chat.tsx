@@ -13,9 +13,11 @@ import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expressi
 import { Avatar } from "./avatar";
 import { ChatWindow } from "./chat-window";
 import { colorFor } from "./colors";
+import { fill } from "./copy";
 import { diceAreaAspect } from "./dice-area";
 import { notationMessage } from "./dice-labels";
 import { Icon } from "./icons";
+import { goToSpot, spotName } from "./pings";
 import { PANEL_ID, useBoardUi } from "./ui";
 
 type Refusal = "failed" | "too-fast" | ExpressionError;
@@ -26,7 +28,7 @@ const isChatMessage = (event: unknown): event is { message: ChatMessage; type: "
   (event as { type?: unknown }).type === "chat" &&
   typeof (event as { message?: { id?: unknown } }).message?.id === "number";
 
-export function useChat(keeper: PassKeeper) {
+export function useChat(keeper: PassKeeper, arrive: (message: ChatMessage) => void) {
   const enabled = !keeper.secret;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [load, setLoad] = useState<"failed" | "loading" | "ready">("loading");
@@ -101,9 +103,10 @@ export function useChat(keeper: PassKeeper) {
       if (!enabled || !isChatMessage(event)) return;
       const { message } = event;
       add([message]);
+      arrive(message);
       if (message.sub !== id) setLatestIncoming((previous) => Math.max(previous, message.id));
     },
-    [add, enabled, id],
+    [add, arrive, enabled, id],
   );
 
   return { latestIncoming, load, messages, receive, refresh, send };
@@ -143,6 +146,38 @@ function sameRun(previous: ChatMessage | undefined, next: ChatMessage | undefine
     previous.sub === next.sub &&
     previous.name === next.name &&
     next.at - previous.at < MESSAGE_GROUP_GAP
+  );
+}
+
+function LineText({ diceTotal, ping, text }: Pick<ChatMessage, "diceTotal" | "ping" | "text">) {
+  const { copy, editor, open } = useBoardUi();
+  if (ping !== undefined) {
+    const spot = fill(copy.pinged, { spot: spotName(copy, editor, ping) });
+    if (editor?.getPage(ping.page) === undefined) return spot;
+    return (
+      <>
+        {spot}{" "}
+        <button
+          className="font-semibold underline underline-offset-2"
+          onClick={() => {
+            open(null);
+            goToSpot(editor, ping);
+          }}
+          type="button"
+        >
+          {copy.pingGoTo}
+        </button>
+      </>
+    );
+  }
+  if (diceTotal === undefined) return text;
+  return (
+    <>
+      <code className="text-[0.875em]">{text}</code>
+      <span aria-hidden="true"> = </span>
+      <span className="sr-only"> {copy.total} </span>
+      <strong className="tabular-nums">{diceTotal}</strong>
+    </>
   );
 }
 
@@ -248,7 +283,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
         tabIndex={0}
       >
         {chat.messages.map((message, index, messages) => {
-          const { at, diceTotal, id, name, sub, text } = message;
+          const { at, diceTotal, id, name, ping, sub, text } = message;
           const own = sub === person.id;
           const first = !sameRun(messages[index - 1], message);
           const last = !sameRun(message, messages[index + 1]);
@@ -288,16 +323,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
                   title={timestamp}
                 >
                   <span className="block" dir="auto">
-                    {diceTotal === undefined ? (
-                      text
-                    ) : (
-                      <>
-                        <code className="text-[0.875em]">{text}</code>
-                        <span aria-hidden="true"> = </span>
-                        <span className="sr-only"> {copy.total} </span>
-                        <strong className="tabular-nums">{diceTotal}</strong>
-                      </>
-                    )}
+                    <LineText diceTotal={diceTotal} ping={ping} text={text} />
                   </span>
                 </p>
               </div>

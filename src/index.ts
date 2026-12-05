@@ -27,6 +27,7 @@ import {
   verifyLinkReset,
   verifyPass,
 } from "./pass";
+import { MAX_PING_BYTES, PING_WINDOW_MS, type PingSpot, pingSpot } from "./ping";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
 import { aliasRedirect, serveFront, serveSite } from "./site";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
@@ -123,7 +124,7 @@ async function newLinkOf(request: Request, verifier: Verifier | null, board: str
 const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
 const ACTION =
-  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|rolls?|search|summon)$/u;
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|ping|rolls?|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -150,6 +151,30 @@ async function summon(request: Request, room: DurableObjectStub<BoardRoom>, pass
   if (refusal === "page-missing" || refusal === "participant-missing")
     return new Response(null, { status: 409 });
   return refusal === null ? new Response(null, { status: 204 }) : answer(refusal);
+}
+
+async function ping(
+  request: Request,
+  room: DurableObjectStub<BoardRoom>,
+  pass: Pass,
+  limiter: Env["Limiter"],
+) {
+  if (request.method !== "POST") return new Response(null, { status: 404 });
+  const address = limiter?.get(limiter.idFromName(await addressKey(request)));
+  if (address && !(await address.take("ping", 1, PING_WINDOW_MS))) return answer("too-fast");
+  const body = await readCapped(request.body, {
+    declared: Number(request.headers.get("Content-Length")),
+    max: MAX_PING_BYTES,
+  });
+  if (body === "too-large") return new Response(null, { status: 413 });
+  let spot: PingSpot;
+  try {
+    spot = pingSpot.validate(JSON.parse(new TextDecoder().decode(body)));
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  const result = await room.ping(pass, spot);
+  return result === "page-missing" ? new Response(null, { status: 409 }) : answer(result);
 }
 
 async function chat(
@@ -189,7 +214,9 @@ async function rooms(
   const [, board = filesOf, action] = ACTION.exec(url.pathname) ?? [];
   if (board === undefined) return new Response("Not found", { status: 404 });
   const secret = isSecretLayer(board);
-  if (action === "chat" && secret) return new Response("Not found", { status: 404 });
+  if ((action === "chat" || action === "ping") && secret) {
+    return new Response("Not found", { status: 404 });
+  }
   if (secret && (config.mode !== "standalone" || board === secretLayerOf(PUBLIC_BOARD))) {
     return new Response("Not found", { status: 404 });
   }
@@ -239,6 +266,10 @@ async function rooms(
   const pass = await passOf(bearer(request) ?? url.searchParams.get("pass"));
   if (pass === null) return new Response("Forbidden", { status: 403 });
   if (action === "summon") return summon(request, room, pass);
+
+  if (action === "ping") {
+    return ping(request, room, pass, board === PUBLIC_BOARD ? env.Limiter : undefined);
+  }
 
   if (action === "chat") {
     // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
