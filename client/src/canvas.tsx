@@ -1,7 +1,7 @@
 import type { Editor } from "tldraw";
 
 import { unlock } from "cuelume";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import "./board.css";
@@ -35,6 +35,8 @@ import { Notice } from "./notice";
 import { TrackerAnchorContext } from "./owlbear-placement";
 import { PeopleSheet } from "./people";
 import { usePings } from "./pings";
+import { pin, pinForEveryone } from "./pin-store";
+import { PinnedLayer } from "./pins";
 import { useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
 import { useSearchLayers } from "./search-layers";
@@ -125,6 +127,24 @@ export function BoardCanvas({
   const chat = useChat(keeper);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
+  const receivePin = useCallback((id: string) => pin(board, id), [board]);
+  const [pinFailed, setPinFailed] = useState(false);
+  useEffect(() => {
+    if (!pinFailed) return;
+    const timer = setTimeout(() => setPinFailed(false), PIN_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [pinFailed]);
+  const showToEveryone = useMemo(
+    () =>
+      summon === undefined
+        ? undefined
+        : async (id: string) => {
+            const shown = await pinForEveryone(keeper, id);
+            setPinFailed(!shown);
+            return shown;
+          },
+    [keeper, summon],
+  );
   const files = useMemo(() => new BoardFiles(keeper, landing !== undefined), [keeper, landing]);
   const installations = useMemo(() => boardLookup(keeper), [keeper]);
   const { refusal, store, gizmoRevision, drawerRevision } = useBoardStore({
@@ -135,6 +155,7 @@ export function BoardCanvas({
     removeGizmo: installations.remove,
     receiveChat: chat.receive,
     receivePing: pings.receive,
+    receivePin,
     receiveSummon,
     rolls,
     texts,
@@ -238,6 +259,7 @@ export function BoardCanvas({
       rolls,
       setNaming,
       setRollDraft,
+      showToEveryone,
       summon,
       typing,
     }),
@@ -258,6 +280,7 @@ export function BoardCanvas({
       shownPings,
       rollDraft,
       rolls,
+      showToEveryone,
       summon,
       typing,
     ],
@@ -345,6 +368,15 @@ export function BoardCanvas({
             />
           </Suspense>
         )}
+        {editor !== null && <PinnedLayer editor={editor} />}
+        {pinFailed && (
+          <p
+            className="fixed top-16 left-1/2 z-60 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl bg-bg-secondary px-4 py-2 text-sm shadow-toast"
+            role="status"
+          >
+            {copy.showFailed}
+          </p>
+        )}
         <div aria-live="polite" className="sr-only">
           {rolls.arrived !== null && rollSentence(copy, rolls.arrived)}
         </div>
@@ -354,6 +386,7 @@ export function BoardCanvas({
 }
 
 const STALLED_AFTER_MS = 8000;
+const PIN_NOTICE_MS = 4000;
 
 // WARNING: Listen during capture so tldraw and the browser do not intercept board search first.
 function searchFromKeyboard(open: BoardUi["open"]): () => void {

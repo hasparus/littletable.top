@@ -2,7 +2,6 @@ import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
 import { type Ref, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   type Editor,
-  DEFAULT_EMBED_DEFINITIONS,
   EmbedShapeUtil,
   Tldraw,
   type TLStoreWithStatus,
@@ -19,6 +18,7 @@ import { BoardLoading } from "./board-loading";
 import { BoardMainMenu, components } from "./chrome";
 import { type DeckActions, DeckContext } from "./deck";
 import { DeckImageUtil } from "./deck-piece";
+import { EMBEDS } from "./embeds";
 import { MEDIA_PROPS } from "./file-flows";
 import { GizmoGeoUtil } from "./gizmo-geo";
 import { fitPublicBoardIntro } from "./landing-preview";
@@ -47,10 +47,6 @@ function PrerenderHandOver() {
   return null;
 }
 
-// WARNING: The Content-Security-Policy allows frames only from these sites (EMBED_FRAMES in src/site.ts). Add a site there before adding its embed here.
-const EMBEDS = DEFAULT_EMBED_DEFINITIONS.filter(
-  (embed) => embed.type === "youtube" || embed.type === "figma",
-);
 const BASE_UTILS = [EmbedShapeUtil.configure({ embedDefinitions: EMBEDS }), DeckImageUtil, DocUtil];
 const SHAPE_UTILS = [...BASE_UTILS, GizmoGeoUtil];
 const TOOLS = [DocTool];

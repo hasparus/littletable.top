@@ -11,6 +11,7 @@ import type { StoredText } from "./stored-text";
 import { boardSchema } from "../../src/board-schema";
 import { gizmoRemoval } from "../../src/gizmo-contract";
 import { type PingLine, pingMessage } from "../../src/ping";
+import { pinMessage } from "../../src/pin";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
@@ -36,6 +37,7 @@ export function useBoardStore({
   removeGizmo,
   receiveChat,
   receivePing,
+  receivePin,
   receiveSummon,
   rolls,
   texts,
@@ -47,6 +49,7 @@ export function useBoardStore({
   removeGizmo: (url: string) => void;
   receiveChat: (message: unknown) => void;
   receivePing: (line: PingLine) => void;
+  receivePin: (id: string) => void;
   receiveSummon: (view: BoardView) => void;
   rolls: Rolls;
   texts: StoredText;
@@ -77,6 +80,7 @@ export function useBoardStore({
         receiveChat(message);
         if (pingMessage.isValid(message)) receivePing(message.message);
         if (summonMessage.isValid(message)) receiveSummon(message);
+        if (pinMessage.isValid(message)) receivePin(message.id);
         if (textNotice.isValid(message)) texts.note(message);
       },
       schema: boardSchema,
@@ -93,6 +97,7 @@ export function useBoardStore({
     removeGizmo,
     receiveChat,
     receivePing,
+    receivePin,
     receiveSummon,
     texts,
   ]);

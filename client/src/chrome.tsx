@@ -56,6 +56,7 @@ import { Icon, type IconName } from "./icons";
 import { usePresent } from "./people";
 import { spotUnderPointer } from "./ping-spots";
 import { PingLayer } from "./pings";
+import { PinMenuItems } from "./pins";
 import { placeName, removePlace } from "./places";
 import { PHONE_TOOLBAR_FIT, TOOLBAR_FIT } from "./toolbar-fit";
 import { type Panel, PANEL_ID, useBoardUi } from "./ui";
@@ -312,6 +313,7 @@ function BoardContextMenu(props: TLUiContextMenuProps) {
   return (
     <DefaultContextMenu {...props}>
       <PingMenuItem />
+      <PinMenuItems />
       <PlaceMenuItems />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
