@@ -1,7 +1,6 @@
 import type { TLSyncStorage } from "@tldraw/sync-core";
 
 import {
-  createTLSchema,
   isPageId,
   type TLAsset,
   type TLAssetId,
@@ -11,6 +10,7 @@ import {
 
 import type { CommitOutcome, DocumentDiff, DocumentScope, DocumentSnapshot } from "./room-contract";
 
+import { boardSchema } from "./board-schema";
 import { findableOf, type SearchList } from "./search-list";
 
 // The board's document as another Worker may use it: read a consistent
@@ -21,7 +21,7 @@ import { findableOf, type SearchList } from "./search-list";
 // and remembers, per run, which shapes that run made.
 
 const RUN_DAYS = 7;
-const schema = createTLSchema();
+const schema = boardSchema;
 
 const referencesOf = (record: TLRecord): string[] => {
   if (record.typeName === "shape") return [record.parentId];
