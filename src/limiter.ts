@@ -14,6 +14,19 @@ export class FixedWindows {
   }
 }
 
+/** Admits one take per key in each interval, counted from that key's last admitted take. */
+export class Spacing {
+  private last = new Map<string, number>();
+
+  constructor(private readonly intervalMs: number) {}
+
+  take(key: string, at: number) {
+    if (at - (this.last.get(key) ?? -Infinity) < this.intervalMs) return false;
+    this.last.set(key, at);
+    return true;
+  }
+}
+
 /** Counts requests in a fixed window per hashed client address without storing raw addresses. */
 export class Limiter extends DurableObject {
   private windows = new FixedWindows();

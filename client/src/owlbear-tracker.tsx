@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw identifies tokens by TLShapeId. */
 import type { Editor, TLShapeId } from "tldraw";
 
 import { useEffect, useId, useEffectEvent, useRef, useState } from "react";

@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw API names refer to its shape records. */
 import { createContext } from "react";
 import { createShapeId, type Editor, type TLGeoShape, toRichText } from "tldraw";
 

@@ -1,5 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw names its editor APIs for shape geometry and locks. */
-
 import {
   type PointerEvent,
   type ReactNode,

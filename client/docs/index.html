@@ -5,17 +5,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Dice expressions and chat commands supported by Little Table."
+      content="What Little Table does, and the dice notation it understands."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/docs.css" />
-    <title>Dice notation · %TABLETOP_NAME%</title>
+    <title>Features and dice notation · %TABLETOP_NAME%</title>
   </head>
   <body>
     <main>
       <a href="/">%TABLETOP_NAME%</a>
+      <section aria-labelledby="features">
+        <h1 id="features">Features</h1>
+        <ul>
+          <li>Join from a link with just a name. Sign in to make boards and find them again.</li>
+          <li>Throw dice across the board with a mouse or finger, or type <code>/r 3d6</code>.</li>
+          <li>Chat with the table.</li>
+          <li>
+            Follow someone from People. The owner and managers can summon a person to their view.
+          </li>
+          <li>Add a shape to Places to jump back to it.</li>
+          <li>
+            Search finds text on the board and inside images, such as maps and character sheets.
+          </li>
+          <li>
+            On your own board, draw on the secret layer. Only you see it. Paste shapes onto the
+            shared board to reveal them.
+          </li>
+          <li>
+            Share the board link or export a page as PNG. Owners can publish the PNG at a read-only
+            link.
+          </li>
+          <li>Download the board as a <code>.tldr</code> file. Import one to add its pages.</li>
+          <li>
+            Make a player a manager in My boards. Managers can connect an AI assistant over MCP.
+          </li>
+        </ul>
+      </section>
       <header>
-        <h1 id="dice">Dice notation</h1>
+        <h2 id="dice">Dice notation</h2>
         <p>
           In board chat, type <code>/r 2d20kl1</code> or <code>/roll 2d20kl1</code>. You can also
           enter the expression in the dice panel.
@@ -517,5 +544,21 @@
         </p>
       </footer>
     </main>
+    <footer>
+      <svg aria-hidden="true" fill="currentColor" viewBox="0 0 120 120">
+        <path
+          d="M76.98 17.71C94.18 19.6 100.4 25.82 102.29 43.02C84.24 43.85 84.24 76.15 102.29 76.98C100.4 94.18 94.18 100.4 76.98 102.29C76.15 84.24 43.85 84.24 43.02 102.29C25.82 100.4 19.6 94.18 17.71 76.98C35.76 76.15 35.76 43.85 17.71 43.02C19.6 25.82 25.82 19.6 43.02 17.71C43.85 35.76 76.15 35.76 76.98 17.71ZM60 51a9 9 0 1 0 0 18 9 9 0 1 0 0-18Z"
+          fill-rule="evenodd"
+        />
+        <path
+          d="M47.5 17H72.5C72.5 30 47.5 30 47.5 17ZM103 47.5V72.5C90 72.5 90 47.5 103 47.5ZM72.5 103H47.5C47.5 90 72.5 90 72.5 103ZM17 72.5V47.5C30 47.5 30 72.5 17 72.5Z"
+        />
+      </svg>
+      <ul>
+        <li><a href="https://github.com/hasparus/littletable.top">GitHub</a></li>
+        <li><a aria-current="page" href="/docs">Docs</a></li>
+        <!-- boards-link -->
+      </ul>
+    </footer>
   </body>
 </html>

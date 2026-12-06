@@ -88,6 +88,38 @@ export function FrontHeader({
   );
 }
 
+const REPOSITORY = "https://github.com/hasparus/littletable.top";
+const FOOTER_LINK =
+  "flex min-h-11 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-border-focus";
+
+/** The front pages' last row: the mark, the source code, the docs, and the board list. */
+export function FrontFooter({ copy, current }: { copy: FrontCopy; current: boolean }) {
+  return (
+    <footer className="border-t border-border pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto flex max-w-6xl items-center gap-x-4 px-4 py-2 text-sm text-foreground-muted sm:px-6 lg:px-10">
+        <TableMark className="size-5 shrink-0" />
+        <ul className="flex flex-wrap items-center gap-x-4">
+          <li>
+            <a className={FOOTER_LINK} href={REPOSITORY}>
+              {copy.github}
+            </a>
+          </li>
+          <li>
+            <a className={FOOTER_LINK} href="/docs">
+              {copy.docs}
+            </a>
+          </li>
+          <li>
+            <a aria-current={current ? "page" : undefined} className={FOOTER_LINK} href="/boards">
+              {copy.yourBoards}
+            </a>
+          </li>
+        </ul>
+      </div>
+    </footer>
+  );
+}
+
 export function FrontMain({
   actions,
   children,

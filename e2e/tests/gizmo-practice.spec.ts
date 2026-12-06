@@ -292,7 +292,6 @@ test("a Spotlight slider accepts an arrow and stays attached through grouping", 
   await expect(slider).toHaveValue("0");
   const result = await page.evaluate(() => {
     const editor = globalThis.__editor;
-    /* oxlint-disable anti-slop/no-shape-in-symbol-names -- Exercise tldraw’s public shape and binding APIs. */
     const arrow = editor.getCurrentPageShapes().find((piece) => piece.type === "arrow")!;
     const target = editor.getCurrentPageShapes().find((piece) => piece.meta.gizmo)!;
     const follows = () =>
@@ -306,7 +305,6 @@ test("a Spotlight slider accepts an arrow and stays attached through grouping", 
     editor.updateShape({ id: group.id, type: group.type, x: group.x + 96 });
     const distance = editor.getShapePageBounds(target.id)!.x - before;
     editor.ungroupShapes([group.id]);
-    /* oxlint-enable anti-slop/no-shape-in-symbol-names */
     return { initiallyBound, distance, stillBound: follows(), group: group.type };
   });
   expect(result).toEqual({ initiallyBound: true, distance: 96, stillBound: true, group: "group" });

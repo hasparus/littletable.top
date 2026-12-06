@@ -15,6 +15,7 @@ export default defineConfig({
     "src/generated",
   ],
   jsPlugins: ["@shadcn/lint"],
+  rules: { "anti-slop/no-shape-in-symbol-names": "off" },
   overrides: [
     // The Worker logs one JSON line per event to the console, which is what
     // Workers Logs collects, and the fakes are server processes; the

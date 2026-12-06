@@ -5,7 +5,7 @@ import type { Config } from "./config";
 import type { Pass } from "./pass";
 
 import { avatarKey } from "./avatars";
-import { fileKey, readCapped, textKey } from "./file-store";
+import { boardFilesPath, fileKey, readCapped, textKey } from "./file-store";
 import { MAX_FILE_BYTES, MAX_TEXT_RESULT_BYTES } from "./limits";
 import { harden } from "./site";
 import { type EngineKey, isEngineKey } from "./text-result";
@@ -16,7 +16,7 @@ export const FILE_COOKIE = "tabletop-files";
 
 const HASH = /^[0-9a-f]{64}$/u;
 
-export const filesPath = (board: string) => `/rooms/${board}/files`;
+export { boardFilesPath as filesPath } from "./file-store";
 
 type FileRoute = {
   avatars: AvatarSource;
@@ -89,7 +89,7 @@ async function upload(request: Request, route: FileRoute): Promise<Response> {
   const { bytes, duplicate, hash, type } = result;
   logUpload({ board, bytes, outcome: duplicate ? "duplicate" : "stored", pass, type });
   return Response.json(
-    { bytes, hash, src: `${filesPath(board)}/${hash}`, type },
+    { bytes, hash, src: `${boardFilesPath(board)}/${hash}`, type },
     { headers: { "Cache-Control": "no-store" }, status: duplicate ? 200 : 201 },
   );
 }
@@ -107,11 +107,11 @@ async function access(request: Request, route: FileRoute): Promise<Response> {
     ? "SameSite=None; Partitioned"
     : "SameSite=Strict";
   return Response.json(
-    { avatar: avatar === null ? null : `${filesPath(route.board)}/avatars/${avatar}` },
+    { avatar: avatar === null ? null : `${boardFilesPath(route.board)}/avatars/${avatar}` },
     {
       headers: {
         "Cache-Control": "no-store",
-        "Set-Cookie": `${FILE_COOKIE}=${token}; Max-Age=${lifetime}; Path=${filesPath(route.board)}; Secure; HttpOnly; ${reach}`,
+        "Set-Cookie": `${FILE_COOKIE}=${token}; Max-Age=${lifetime}; Path=${boardFilesPath(route.board)}; Secure; HttpOnly; ${reach}`,
       },
     },
   );

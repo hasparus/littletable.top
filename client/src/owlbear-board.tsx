@@ -5,7 +5,6 @@ import { type Editor, useValue } from "tldraw";
 import type { PassKeeper } from "./bootstrap";
 
 import { trackerPresentation, type TrackerPresentation } from "../../src/owlbear-practice-source";
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw exposes its scene and token metadata through its Shape API. */
 import {
   initiativeValue,
   type Listing,

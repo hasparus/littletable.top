@@ -31,6 +31,15 @@ export type DocumentSnapshot = {
   records: TLRecord[];
 };
 
+export type BoardUserState = {
+  userId: string;
+  name: string;
+  pageId: string | null;
+  selectedShapeIds: string[];
+  camera: { x: number; y: number; z: number } | null;
+  screenBounds: { x: number; y: number; w: number; h: number } | null;
+};
+
 export type DocumentDiff = {
   /** Ids the diff creates: none may exist yet. */
   absent: string[];

@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- Editor.getShapePageBounds returns a token's document bounds. */
 import { Box, type Editor, type TLShapeId } from "tldraw";
 
 import { z } from "./zod";

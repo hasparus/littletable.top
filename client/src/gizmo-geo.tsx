@@ -1,5 +1,4 @@
 import { T } from "@tldraw/validate";
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- ShapeUtil is the tldraw extension API this piece implements. */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {

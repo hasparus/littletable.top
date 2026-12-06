@@ -34,6 +34,7 @@ import { LandingPlaceholder } from "./landing-placeholder";
 import { Notice } from "./notice";
 import { TrackerAnchorContext } from "./owlbear-placement";
 import { PeopleSheet } from "./people";
+import { usePings } from "./pings";
 import { useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
 import { useSearchLayers } from "./search-layers";
@@ -120,6 +121,7 @@ export function BoardCanvas({
   const rolls = useRolls(keeper);
   const canUseGizmos = !keeper.secret && landing === undefined;
   const deck = useBoardDeck(keeper, canUseGizmos);
+  const pings = usePings(keeper);
   const chat = useChat(keeper);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
@@ -132,6 +134,7 @@ export function BoardCanvas({
     keeper,
     removeGizmo: installations.remove,
     receiveChat: chat.receive,
+    receivePing: pings.receive,
     receiveSummon,
     rolls,
     texts,
@@ -203,6 +206,8 @@ export function BoardCanvas({
     if (search === null || !usable) return;
     return new ImageText({ files, keeper, texts }).start();
   }, [files, keeper, search, texts, usable]);
+  const talking = active && !keeper.secret;
+  const shownPings = talking ? pings : undefined;
   const ui = useMemo<BoardUi>(
     () => ({
       board,
@@ -228,6 +233,7 @@ export function BoardCanvas({
       },
       panel,
       person,
+      pings: shownPings,
       rollDraft,
       rolls,
       setNaming,
@@ -249,6 +255,7 @@ export function BoardCanvas({
       naming,
       panel,
       person,
+      shownPings,
       rollDraft,
       rolls,
       summon,
@@ -311,7 +318,7 @@ export function BoardCanvas({
         {landing !== undefined && <PublicBoardControls account={exit} chat={chatButton} />}
         {active && <BoardStatus offline={offline} />}
         {active && chatSlot !== null && createPortal(chatButton, chatSlot)}
-        {active && !keeper.secret && <ChatSheet chat={chat} shown={panel === "chat"} />}
+        {talking && <ChatSheet chat={chat} shown={panel === "chat"} />}
         {active && panel === "dice" && <DiceSheet />}
         {active && panel === "search" && <SearchSheet />}
         {active && panel === "people" && <PeopleSheet />}

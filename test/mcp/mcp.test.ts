@@ -64,6 +64,62 @@ const modernMeta = {
 };
 
 describe("the MCP endpoint", () => {
+  it("stores images and threaded comments on a closed board, while reporting no live presence", async () => {
+    const boardId = "mcp-closed-tools";
+    const write = await token([{ access: "write", board: boardId, title: "Closed board" }]);
+    const read = await token([{ access: "read", board: boardId, title: "Closed board" }]);
+    const call = async (name: string, args: object = {}, bearer = write) => {
+      const { result: response } = await result(
+        await post(
+          bearer,
+          rpc("tools/call", {
+            arguments: { boardId, ...args },
+            name,
+          }),
+          { "MCP-Protocol-Version": "2025-11-25" },
+        ),
+      );
+      return response;
+    };
+    const data = (response: { content: { text: string }[] }) =>
+      JSON.parse(response.content.at(-1)!.text);
+
+    expect(data(await call("get_board_users"))).toEqual({ users: [] });
+    expect(data(await call("get_user_state"))).toEqual({ active: false });
+    const {
+      pages: [{ id: pageId }],
+    } = data(await call("get_board_info"));
+    const pixel =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lZkAAAAASUVORK5CYII=";
+    expect((await call("add_image", { base64: pixel }, read)).isError).toBe(true);
+    const image = data(
+      await call("add_image", { at: { x: 10, y: 20 }, base64: pixel, page: pageId }),
+    );
+    expect(image).toMatchObject({ pageId, x: 10, y: 20, w: 1, h: 1 });
+    const snapshot = await roomOf(boardId).readDocument(
+      { access: "read", board: boardId, grant: 0, role: "owner", title: null },
+      { scope: "document" },
+    );
+    if (snapshot === "revoked") throw new Error("The test board was unexpectedly revoked.");
+    expect(snapshot.records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: image.assetId, typeName: "asset" }),
+        expect.objectContaining({ id: image.shapeId, type: "image", typeName: "shape" }),
+      ]),
+    );
+
+    const message = { at: { x: 10, y: 20 }, pageId, requestId: "first", text: "Mark the entrance" };
+    expect((await call("create_comment", message, read)).isError).toBe(true);
+    const { thread } = data(await call("create_comment", message));
+    expect(data(await call("create_comment", message)).thread.id).toBe(thread.id);
+    const reply = { text: "Done", threadId: thread.id };
+    expect(data(await call("reply_to_comment", reply)).reply.text).toBe("Done");
+    expect(data(await call("get_comments", { threadId: thread.id }, read))).toMatchObject({
+      replies: [{ text: "Done" }],
+      thread: { at: { x: 10, y: 20 }, comment: { text: "Mark the entrance" }, pageId },
+    });
+  });
+
   it("points a client without a token at the host's authorization server", async () => {
     const response = await post(null, rpc("tools/list"));
     expect(response.status).toBe(401);
@@ -115,6 +171,14 @@ describe("the MCP endpoint", () => {
       "search_shapes",
       "validate_gizmo",
       "propose_gizmo",
+      "add_image",
+      "get_board_users",
+      "get_user_state",
+      "get_comment_people",
+      "get_comments",
+      "create_comment",
+      "reply_to_comment",
+      "get_cluster_screenshot",
     ]);
     const ops = JSON.stringify(tools[4]!.inputSchema.properties.ops);
     for (const name of [
@@ -184,7 +248,7 @@ describe("the MCP endpoint", () => {
       await post(bearer, rpc("tools/list", { _meta: modernMeta }), headers),
     );
 
-    expect(list.result.tools).toHaveLength(8);
+    expect(list.result.tools).toHaveLength(16);
     const applied = await result(
       await post(
         bearer,

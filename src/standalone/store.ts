@@ -1,6 +1,6 @@
 import type { Identity } from "./provider";
 
-import { MAX_BOARDS_PER_ACCOUNT, MAX_BOARDS_PER_HOUR } from "../limits";
+import { MAX_BOARDS_PER_ACCOUNT, MAX_BOARDS_PER_HOUR, MAX_GRANTED_BOARDS } from "../limits";
 
 /** Stores the copied avatar’s SHA-256 alongside its original provider URL. */
 export type Account = { avatar: string | null; avatarUrl: string | null; id: string; name: string };
@@ -155,7 +155,10 @@ export class Store {
     await this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
   }
 
-  async createBoard(input: Omit<Board, "hasThumbnail" | "linkVersion">) {
+  async createBoard(
+    input: Omit<Board, "hasThumbnail" | "linkVersion">,
+    assistantClient: string | null = null,
+  ) {
     // WARNING: The count and insert have to share a transaction with the creation-history trigger.
     const eligibility = `CASE
       WHEN (SELECT count(*) FROM boards WHERE owner_id = ?1 AND deployment = ?2) >= ?4
@@ -163,6 +166,15 @@ export class Store {
       WHEN (SELECT count(*) FROM board_creations
         WHERE owner_id = ?1 AND deployment = ?2 AND created_at > ?3 - 3600) >= ?5
         THEN 'too-many-requests'
+      WHEN ?6 IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM assistant_clients WHERE account_id = ?1 AND client_id = ?6
+      ) THEN 'account-required'
+      WHEN ?6 IS NOT NULL AND (
+        SELECT count(*) FROM assistant_grants g JOIN boards b ON b.id = g.board_id
+        LEFT JOIN visits v ON v.board_id = b.id AND v.account_id = ?1
+        WHERE g.account_id = ?1 AND g.client_id = ?6 AND g.access != 'off' AND b.deployment = ?2
+          AND (b.owner_id = ?1 OR (v.role = 'manager' AND v.share_code = b.share_code))
+      ) >= ?7 THEN 'assistant-board-limit'
     END`;
     const scope = [
       input.ownerId,
@@ -170,21 +182,38 @@ export class Store {
       input.createdAt,
       MAX_BOARDS_PER_ACCOUNT,
       MAX_BOARDS_PER_HOUR,
+      assistantClient,
+      MAX_GRANTED_BOARDS,
     ] as const;
-    const [created, reason] = await this.db.batch<{
-      error?: "too-many-boards" | "too-many-requests";
+    const results = await this.db.batch<{
+      error?:
+        | "too-many-boards"
+        | "too-many-requests"
+        | "account-required"
+        | "assistant-board-limit";
     }>([
       this.db
         .prepare(
           `INSERT INTO boards (owner_id, deployment, created_at, id, title, share_code, first_page_name)
-         SELECT ?1, ?2, ?3, ?6, ?7, ?8, ?9 WHERE (${eligibility}) IS NULL`,
+         SELECT ?1, ?2, ?3, ?8, ?9, ?10, ?11 WHERE (${eligibility}) IS NULL`,
         )
         .bind(...scope, input.id, input.title, input.shareCode, input.firstPageName),
+      // WARNING: Keep the board insert and assistant grant in the same batch.
+      ...(assistantClient === null
+        ? []
+        : [
+            this.db
+              .prepare(
+                `INSERT INTO assistant_grants (account_id, client_id, board_id, access, revision)
+                 SELECT ?1, ?2, ?3, 'write', 1 WHERE changes() = 1`,
+              )
+              .bind(input.ownerId, assistantClient, input.id),
+          ]),
       this.db.prepare(`SELECT ${eligibility} AS error`).bind(...scope),
     ]);
-    if (created!.meta.changes > 0)
+    if (results[0]!.meta.changes > 0)
       return { board: { ...input, hasThumbnail: false, linkVersion: 0 } };
-    return { error: reason!.results[0]!.error! };
+    return { error: results.at(-1)!.results[0]!.error! };
   }
 
   async byShareCode(shareCode: string): Promise<Board | null> {

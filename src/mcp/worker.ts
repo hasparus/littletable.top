@@ -4,6 +4,7 @@ import { publicKeyFrom } from "../pass";
 import { verifyMcpToken } from "./grant";
 import { httpsOrigin } from "./origin";
 import { isMcpPath, type McpSettings, SCOPES, serveMcp } from "./route";
+import { browserScreenshotRenderer } from "./screenshot";
 import { standaloneMcp } from "./standalone";
 
 // The MCP Worker: assistants' door to the boards. It holds everything
@@ -15,7 +16,9 @@ import { standaloneMcp } from "./standalone";
 export type McpEnv = {
   BOARD_DATA_SCOPE?: string;
   BoardRoom: Rooms;
+  BROWSER?: BrowserRun;
   DB?: D1Database;
+  Files?: R2Bucket;
   MCP_BOARD_ORIGIN?: string;
   MCP_RESOURCE?: string;
   // The host's issuer name and public key (SPKI PEM), as the board Worker has them.
@@ -47,6 +50,10 @@ let standalone:
 export async function handle(request: Request, env: McpEnv): Promise<Response> {
   const url = new URL(request.url);
   if (!isMcpPath(url.pathname)) return new Response("Not found", { status: 404 });
+  const screenshot =
+    env.BROWSER && env.MCP_BOARD_ORIGIN
+      ? browserScreenshotRenderer(env.BROWSER, env.MCP_BOARD_ORIGIN, env.Files)
+      : undefined;
   if (env.MCP_RESOURCE !== undefined || env.DB !== undefined) {
     const { DB: db, MCP_AUTHORIZATION_SERVER: configuredIssuer, MCP_RESOURCE: resource } = env;
     if (!db || !configuredIssuer || !resource)
@@ -85,7 +92,7 @@ export async function handle(request: Request, env: McpEnv): Promise<Response> {
         settings: standaloneMcp(issuer, resource, db, manageUrl, deployment),
       };
     }
-    return serveMcp(request, env.BoardRoom, standalone.settings);
+    return serveMcp(request, env.BoardRoom, { ...standalone.settings, screenshot });
   }
   const missing = (["ISSUER", "ISSUER_PUBLIC_KEY", "MCP_AUTHORIZATION_SERVER"] as const).filter(
     (name) => env[name] === undefined || env[name] === "",
@@ -102,6 +109,7 @@ export async function handle(request: Request, env: McpEnv): Promise<Response> {
     authenticate: (token) => verifyMcpToken(token, verifier).catch(() => null),
     authorizationServer: env.MCP_AUTHORIZATION_SERVER!,
     scopes: SCOPES,
+    screenshot,
   });
 }
 

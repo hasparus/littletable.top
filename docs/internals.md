@@ -104,6 +104,15 @@ player's browser contacts the identity provider or the host.
   TODO: deleting an account (not built yet) must delete its picture once no
   account and no board's `people` row names its hash.
 
+## Documents
+
+A document is a board record of type `doc`: a fixed card with rich text
+that scrolls while someone writes in it. `src/board-schema.ts` adds it to
+tldraw's schema, and the room, the MCP ops, .tldr import and the browser
+all use that one schema. Its text may take up to 200,000 bytes of JSON.
+Two people writing in the same paragraph at once keep only the later
+edit, as with any tldraw text.
+
 ## Search
 
 Search runs in the person's own browser (`client/src/search-*.ts`, on
@@ -274,6 +283,19 @@ also need a wider Content-Security-Policy.
 The rule does not bind the renderer: nothing it computes feeds the frames.
 Numerals are centred by their ink, from `client/src/dice-numeral-centres.ts`;
 after changing the font, `node e2e/numeral-centres.ts` rewrites it.
+
+## Pings
+
+"Ping here" in the board's context menu sends `POST /rooms/<board>/ping`
+with the page and point. The room keeps the ping as a chat line with an empty
+text and a `ping` column (JSON: `page`, `x`, `y`) and sends that line to
+everyone, so the chat is the record and the drawing is untouched. Each screen
+names the page and the smallest place holding the point when it shows the
+line, so later renames carry through.
+
+The room accepts one ping every 3 seconds from each person. On the public
+board the Worker also accepts 20 a minute from each address. The secret
+layer has no chat, so it has no pings.
 
 ## Standalone mode
 

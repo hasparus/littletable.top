@@ -3,7 +3,8 @@ import { T } from "@tldraw/validate";
 
 export const MAX_SUMMON_BYTES = 1024;
 
-const coordinate = T.number.check((value) => {
+/** A point on a page, bounded so JSON stays exact. */
+export const coordinate = T.number.check((value) => {
   if (Math.abs(value) > Number.MAX_SAFE_INTEGER) throw new Error("View is out of bounds");
 });
 

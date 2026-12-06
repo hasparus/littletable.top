@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw's editor uses Shape for its drawing records. */
 import { type Editor, HTMLContainer, type TLGeoShape, useValue } from "tldraw";
 
 import type { ArtifactSnapshot } from "../../src/gizmo-packages";

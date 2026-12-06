@@ -10,6 +10,7 @@ export const MAX_NAME_LENGTH = 40;
 export const MAX_TITLE_LENGTH = 80;
 export const MAX_BOARDS_PER_ACCOUNT = 100;
 export const MAX_BOARDS_PER_HOUR = 20;
+export const MAX_GRANTED_BOARDS = 100;
 export const MAX_PASSES_PER_MINUTE = 30;
 export const MAX_SIGN_INS_PER_MINUTE = 10;
 /** The client re-encodes phone photos to fit this limit before uploading. */
@@ -30,3 +31,6 @@ export const MAX_TEXT_WRITES_PER_MINUTE = 60;
 export const MAX_TEXT_CLAIMS_PER_MINUTE = 60;
 export const TEXT_LEASE_MS = 30_000;
 export const MAX_TEXT_FAILURES = 3;
+/** One ping per person in this time, so a ping stays a call and not a stream. */
+export const MIN_PING_INTERVAL_MS = 3000;
+export const MAX_PINGS_PER_MINUTE = 20;

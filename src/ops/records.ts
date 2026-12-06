@@ -1,7 +1,6 @@
 import {
   createBindingId,
   createShapeId,
-  createTLSchema,
   type TLArrowBinding,
   type TLParentId,
   type TLRecord,
@@ -11,11 +10,13 @@ import {
 } from "@tldraw/tlschema";
 import { type IndexKey } from "@tldraw/utils";
 
+import { boardSchema } from "../board-schema";
+
 // Builds records exactly as tldraw 5.6 stores them (every prop its schema
 // requires, at the current version), and checks each one against that
 // schema before the room sees it.
 
-const schema = createTLSchema();
+const schema = boardSchema;
 
 export class InvalidRecord extends Error {}
 

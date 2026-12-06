@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw provides the TLGeoShape record type. */
 import { useContext } from "react";
 import { HTMLContainer, type TLGeoShape } from "tldraw";
 

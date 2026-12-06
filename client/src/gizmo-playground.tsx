@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw registers its ShapeUtil extensions via the shapeUtils prop. */
 import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
 import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";

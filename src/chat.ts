@@ -1,3 +1,5 @@
+import type { PingSpot } from "./ping";
+
 export const CHAT_HISTORY_LENGTH = 100;
 export const MAX_CHAT_LENGTH = 500;
 export const MAX_CHAT_MESSAGES_PER_MINUTE = 20;
@@ -12,6 +14,8 @@ export type ChatMessage = {
   diceTotal?: number;
   id: number;
   name: string;
+  /** A ping's chat line carries its spot and has no text. */
+  ping?: PingSpot;
   sub: string;
   text: string;
 };

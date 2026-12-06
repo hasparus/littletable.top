@@ -1,6 +1,5 @@
 /// <reference lib="webworker" />
 
-import { createTLSchema } from "@tldraw/tlschema";
 import {
   MigrationFailureReason,
   parseTldrawJsonFile,
@@ -13,6 +12,7 @@ import {
 import type { ImportProblem } from "./tldr";
 
 import { type BoardColor, isBoardColor } from "../../src/board-palette";
+import { boardSchema } from "../../src/board-schema";
 import { fileFromDataUrl } from "./data-url-file";
 
 export type BoardDocument = {
@@ -33,8 +33,7 @@ export type ImportReply =
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
 const reply = (message: ImportReply) => scope.postMessage(message);
 
-// WARNING: The public editor customizes shape behaviour but retains tldraw's default record schema.
-const schema = createTLSchema();
+const schema = boardSchema;
 
 // WARNING: The parser can report a generic migration error for a newer shape.
 function usesNewerSchema(json: string): boolean {

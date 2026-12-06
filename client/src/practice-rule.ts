@@ -1,4 +1,3 @@
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw names its record and editor APIs Shape. */
 import type { Editor, TLGeoShape } from "tldraw";
 
 import type { GizmoAction } from "./gizmo-library";

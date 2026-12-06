@@ -368,6 +368,7 @@ export async function serveSite(
   const file = harden(await assets.fetch(assetRequest), request, config);
   if (file.ok && HASHED.test(url.pathname)) {
     file.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    file.headers.set("Access-Control-Allow-Origin", "*");
   }
   return file;
 }

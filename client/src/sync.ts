@@ -8,7 +8,9 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
+import { boardSchema } from "../../src/board-schema";
 import { gizmoRemoval } from "../../src/gizmo-contract";
+import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
@@ -33,6 +35,7 @@ export function useBoardStore({
   keeper,
   removeGizmo,
   receiveChat,
+  receivePing,
   receiveSummon,
   rolls,
   texts,
@@ -43,6 +46,7 @@ export function useBoardStore({
   keeper: PassKeeper;
   removeGizmo: (url: string) => void;
   receiveChat: (message: unknown) => void;
+  receivePing: (line: PingLine) => void;
   receiveSummon: (view: BoardView) => void;
   rolls: Rolls;
   texts: StoredText;
@@ -71,9 +75,11 @@ export function useBoardStore({
           setGizmoRevision((value) => value + 1);
         receive(message);
         receiveChat(message);
+        if (pingMessage.isValid(message)) receivePing(message.message);
         if (summonMessage.isValid(message)) receiveSummon(message);
         if (textNotice.isValid(message)) texts.note(message);
       },
+      schema: boardSchema,
       uri: async () => keeper.socketUri(),
       users,
     };
@@ -86,6 +92,7 @@ export function useBoardStore({
     receive,
     removeGizmo,
     receiveChat,
+    receivePing,
     receiveSummon,
     texts,
   ]);

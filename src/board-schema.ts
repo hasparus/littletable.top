@@ -1,0 +1,29 @@
+import { createTLSchema, defaultShapeSchemas, richTextValidator } from "@tldraw/tlschema";
+import { T } from "@tldraw/validate";
+
+/** A document's text, as stored, may take up to this many bytes of JSON. */
+export const MAX_DOC_BYTES = 200_000;
+
+export const DOC_TYPE = "doc" as const;
+
+/** A long rich-text document on the board: a card of fixed size that scrolls while edited. */
+export const docProps = {
+  h: T.nonZeroNumber,
+  richText: richTextValidator.check((text) => {
+    if (JSON.stringify(text).length > MAX_DOC_BYTES) throw new Error("Document is too long");
+  }),
+  w: T.nonZeroNumber,
+};
+
+export type DocProps = { [K in keyof typeof docProps]: T.TypeOf<(typeof docProps)[K]> };
+
+declare module "@tldraw/tlschema" {
+  interface TLGlobalShapePropsMap {
+    doc: DocProps;
+  }
+}
+
+/** The board's record schema: tldraw's own, plus documents. Every reader and writer uses it. */
+export const boardSchema = createTLSchema({
+  shapes: { ...defaultShapeSchemas, [DOC_TYPE]: { props: docProps } },
+});

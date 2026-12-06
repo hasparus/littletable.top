@@ -6,6 +6,7 @@ import type { BoardFiles } from "./assets";
 import type { Person } from "./bootstrap";
 import type { Copy } from "./copy";
 import type { Flash } from "./highlight";
+import type { Pings } from "./pings";
 import type { Rolls } from "./rolls";
 
 /** The search sheet is also where the board's places are listed. */
@@ -38,6 +39,8 @@ export type BoardUi = {
   open: (panel: Panel | null, options?: { typing: boolean }) => void;
   panel: Panel | null;
   person: Person;
+  /** Only on the canvas in front, and not on the secret layer, which has no chat. */
+  pings?: Pings;
   rollDraft: RollDraft;
   rolls: Rolls;
   setNaming: (id: TLShapeId | null) => void;
