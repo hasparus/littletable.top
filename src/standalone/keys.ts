@@ -6,6 +6,19 @@ import { STANDALONE_AUDIENCE, STANDALONE_ISSUER } from "../config";
 
 export type Keys = { private: CryptoKey; public: CryptoKey };
 
+const ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+// WARNING: Reject excess byte values to keep the code uniformly random.
+export function randomCode(length: number): string {
+  let code = "";
+  const byte = new Uint8Array(1);
+  while (code.length < length) {
+    crypto.getRandomValues(byte);
+    if (byte[0]! < 248) code += ALPHANUMERIC[byte[0]! % 62];
+  }
+  return code;
+}
+
 const loaded = new Map<string, Promise<Keys>>();
 
 async function load(pem: string): Promise<Keys> {
@@ -70,11 +83,7 @@ export function seal(
     .sign(keys.private);
 }
 
-export async function unseal(
-  keys: Keys,
-  audience: string,
-  token: string,
-): Promise<JWTPayload | null> {
+export async function unseal(keys: Keys, audience: string, token: string) {
   try {
     const { payload } = await jwtVerify(token, keys.public, {
       algorithms: ["RS256"],

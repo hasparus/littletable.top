@@ -1,6 +1,7 @@
 import type { McpGrant } from "./grant";
+import type { ScreenshotRenderer } from "./screenshot";
 
-import { mcpHandler, type Rooms } from "./server";
+import { mcpHandler, type ExtraTools, type Rooms } from "./server";
 
 // The MCP endpoint as an OAuth protected resource (RFC 9728): it names the
 // host's authorization server, answers 401 with a pointer to that metadata
@@ -20,6 +21,8 @@ export type McpSettings = {
   authorizationServer: string;
   resource?: string;
   scopes: string[];
+  screenshot?: ScreenshotRenderer;
+  toolsFor?: (grant: McpGrant) => ExtraTools;
 };
 
 const metadataUrl = (origin: string) => `${origin}/.well-known/oauth-protected-resource${MCP_PATH}`;
@@ -67,8 +70,12 @@ export async function serveMcp(
   if (token === undefined) return unauthorized(url.origin, settings.scopes);
   const grant = await settings.authenticate(token);
   if (grant === null) return unauthorized(url.origin, settings.scopes, "invalid_token");
-  const handler = mcpHandler(grant, rooms, ({ board, outcome, tool }) =>
-    log("mcp.call", { account: grant.account, board, client: grant.clientId, outcome, tool }),
+  const handler = mcpHandler(
+    grant,
+    rooms,
+    ({ board, outcome, tool }) =>
+      log("mcp.call", { account: grant.account, board, client: grant.clientId, outcome, tool }),
+    { extra: settings.toolsFor?.(grant), screenshot: settings.screenshot },
   );
   return handler.fetch(request, {
     authInfo: { clientId: grant.clientId ?? grant.account, scopes: [], token },

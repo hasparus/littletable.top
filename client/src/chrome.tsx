@@ -26,6 +26,7 @@ import {
   SelectToolbarItem,
   StarToolbarItem,
   TextToolbarItem,
+  ToolbarItem,
   type TLComponents,
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -43,6 +44,7 @@ import {
   useValue,
 } from "tldraw";
 
+import { DOC_TYPE } from "../../src/board-schema";
 import { BoardBackgroundMenu } from "./board-background";
 import { BoardFileMenuItems } from "./board-files";
 import { ToolbarFrame } from "./board-frame";
@@ -77,6 +79,7 @@ function BoardTools() {
       <LineToolbarItem />
       <HighlightToolbarItem />
       <LaserToolbarItem />
+      <ToolbarItem tool={DOC_TYPE} />
     </>
   );
 }

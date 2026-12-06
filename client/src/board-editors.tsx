@@ -13,6 +13,7 @@ import {
 import type { PublicLanding } from "./public-landing";
 
 import { BoardBackground } from "./board-background";
+import { DocTool, docOverrides, DocUtil } from "./board-docs";
 import { BoardFileHandlers } from "./board-files";
 import { BoardLoading } from "./board-loading";
 import { BoardMainMenu, components } from "./chrome";
@@ -47,7 +48,8 @@ function PrerenderHandOver() {
 const EMBEDS = DEFAULT_EMBED_DEFINITIONS.filter(
   (embed) => embed.type === "youtube" || embed.type === "figma",
 );
-const SHAPE_UTILS = [EmbedShapeUtil.configure({ embedDefinitions: EMBEDS })];
+const SHAPE_UTILS = [EmbedShapeUtil.configure({ embedDefinitions: EMBEDS }), DocUtil];
+const TOOLS = [DocTool];
 
 const LANDING_SHAPE_UTILS = [
   ...SHAPE_UTILS,
@@ -115,6 +117,7 @@ export function BoardEditors({
         hideUi={!showUi}
         licenseKey={licenseKey === "" ? undefined : licenseKey}
         locale={language}
+        overrides={docOverrides}
         onMount={(mounted) => {
           // WARNING: tldraw's menus read the user preference rather than the locale prop.
           mounted.user.updateUserPreferences({ locale: language });
@@ -130,6 +133,7 @@ export function BoardEditors({
         }}
         shapeUtils={landing ? LANDING_SHAPE_UTILS : SHAPE_UTILS}
         store={store}
+        tools={TOOLS}
       >
         {active && <BoardFileHandlers />}
         {active && <PrerenderHandOver />}

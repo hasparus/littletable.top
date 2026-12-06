@@ -3,6 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { McpSettings } from "./route";
 
 import { AssistantGrants } from "../standalone/assistant-grants";
+import { standaloneLifecycleTools } from "./lifecycle-tools";
 
 export function standaloneMcp(
   issuer: string,
@@ -49,5 +50,6 @@ export function standaloneMcp(
     authorizationServer: issuer,
     resource,
     scopes: ["openid", "offline_access"],
+    toolsFor: (grant) => standaloneLifecycleTools(grant, db, deployment, manageUrl),
   };
 }

@@ -104,6 +104,15 @@ player's browser contacts the identity provider or the host.
   TODO: deleting an account (not built yet) must delete its picture once no
   account and no board's `people` row names its hash.
 
+## Documents
+
+A document is a board record of type `doc`: a fixed card with rich text
+that scrolls while someone writes in it. `src/board-schema.ts` adds it to
+tldraw's schema, and the room, the MCP ops, .tldr import and the browser
+all use that one schema. Its text may take up to 200,000 bytes of JSON.
+Two people writing in the same paragraph at once keep only the later
+edit, as with any tldraw text.
+
 ## Search
 
 Search runs in the person's own browser (`client/src/search-*.ts`, on

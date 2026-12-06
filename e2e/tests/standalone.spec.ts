@@ -691,7 +691,7 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
   const front = await page.context().newPage();
   await collectCspViolations(front);
   await front.goto(`${STANDALONE}/boards`);
-  const row = front.getByRole("listitem").filter({ hasText: "Board" });
+  const row = front.getByRole("main").getByRole("listitem").filter({ hasText: "Board" });
   const original = row.getByRole("link");
   const position = (await original.boundingBox())!;
   await row.getByLabel(/^Manage /u).click();
@@ -861,7 +861,7 @@ test("a signed-in owner grants and revokes an assistant's access by choosing a l
   );
   await page.keyboard.press("ArrowRight");
   await expect(access.getByRole("radio", { name: "Read" })).toBeChecked();
-  await page.getByRole("link", { name: "Your boards" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Your boards" }).click();
   const kept = await leaving;
   expect(kept.postData()).toContain('"access":"read"');
   await kept.response();
@@ -879,6 +879,6 @@ test("a signed-in owner grants and revokes an assistant's access by choosing a l
   expect(width).toBeLessThanOrEqual(360);
   await reviewShot(page, "assistant-grants-phone");
   await expectNoCspViolations(page);
-  await page.getByRole("link", { name: "Twoje tablice" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Twoje tablice" }).click();
   await expect(page).toHaveURL(`${STANDALONE}/boards`);
 });
