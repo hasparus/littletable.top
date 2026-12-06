@@ -1,6 +1,7 @@
-import type { BoxLike, Editor, IndexKey, TLPageId, TLShape, TLShapeId, VecLike } from "tldraw";
+import type { Box, BoxLike, Editor, IndexKey, TLPageId, TLShape, TLShapeId, VecLike } from "tldraw";
 
 import { useCallback, useState } from "react";
+import { computed, WeakCache } from "tldraw";
 
 import { PLACE_KEY, placeNameOf } from "../../src/search-list";
 
@@ -67,14 +68,26 @@ export function goToBounds(editor: Editor, page: TLPageId, bounds: BoxLike): voi
   });
 }
 
+type PlaceArea = { area: number; bounds: Box; place: Place };
+
+function watchPlaceAreas(editor: Editor) {
+  return computed<PlaceArea[]>("place areas", () =>
+    placesOn(editor).flatMap((place) => {
+      const bounds = editor.getShapePageBounds(place.id);
+      return bounds === undefined ? [] : [{ area: bounds.w * bounds.h, bounds, place }];
+    }),
+  );
+}
+
+// WARNING: Every ping line in the chat asks; one shared list keeps a drawing change from walking the board once per line.
+const placeAreas = new WeakCache<Editor, ReturnType<typeof watchPlaceAreas>>();
+
 /** The smallest place on `page` that holds `point`, so a ping can say where it lies. */
 export function placeAt(editor: Editor, page: TLPageId, point: VecLike) {
-  let smallest: { area: number; place: Place } | undefined;
-  for (const place of placesOn(editor)) {
-    const bounds = place.page === page ? editor.getShapePageBounds(place.id) : undefined;
-    if (bounds === undefined || !bounds.containsPoint(point)) continue;
-    const area = bounds.w * bounds.h;
-    if (smallest === undefined || area < smallest.area) smallest = { area, place };
+  let smallest: PlaceArea | undefined;
+  for (const held of placeAreas.get(editor, watchPlaceAreas).get()) {
+    if (held.place.page !== page || !held.bounds.containsPoint(point)) continue;
+    if (smallest === undefined || held.area < smallest.area) smallest = held;
   }
   return smallest?.place;
 }

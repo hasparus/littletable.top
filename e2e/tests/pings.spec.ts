@@ -1,6 +1,6 @@
 import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 
-import { HOST } from "../ports";
+import { boardAt, HOST, STANDALONE } from "../ports";
 import { closeSheet, joinAs, onBoard, openSheet, PHONE, putNote, reviewShot } from "./helpers";
 
 const DESKTOP = { ...devices["Desktop Chrome"] };
@@ -32,13 +32,26 @@ async function join(page: Page, url: string, name: string) {
   await joinAs(page, name);
 }
 
+async function newBoard(page: Page) {
+  await page.goto(`${HOST}/sign-in?name=Ada`);
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(pageButton(page)).toHaveText("Page 1");
+}
+
+// WARNING: Playwright has no touch hold. Hold one finger through the DevTools protocol until the menu opens.
+async function longPress(page: Page, at: { x: number; y: number }, menu: Locator) {
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", { touchPoints: [at], type: "touchStart" });
+  await expect(menu).toBeVisible();
+  await touch.send("Input.dispatchTouchEvent", { touchPoints: [], type: "touchEnd" });
+  await touch.detach();
+}
+
 test("a ping reaches people at the spot, beside it and on another page, and the chat leads back", async ({
   browser,
   page: ada,
 }) => {
-  await ada.goto(`${HOST}/sign-in?name=Ada`);
-  await ada.getByRole("button", { name: "New board" }).click();
-  await expect(pageButton(ada)).toHaveText("Page 1");
+  await newBoard(ada);
   await ada.getByTestId("page-menu.button").click();
   await ada.getByTestId("page-menu.create").click();
   const pageName = ada.getByTestId("page-menu.list").getByRole("textbox");
@@ -90,7 +103,8 @@ test("a ping reaches people at the spot, beside it and on another page, and the 
     bea!.getByRole("status").filter({ hasText: "Ada pinged Gate on Page 1" }),
   ).toHaveCount(1);
   await reviewShot(bea!, "pings-here");
-  await expect(ada.getByRole("img", { name: "Ada pinged here" })).toBeVisible();
+  const ownPulse = ada.getByRole("img", { name: "Ada pinged here" });
+  await expect(ownPulse.locator("span").first()).toHaveCSS("animation-name", "ping");
 
   const arrow = cee!.getByRole("button", { name: "Go to Ada's ping" });
   await expect(arrow).toBeVisible();
@@ -112,4 +126,63 @@ test("a ping reaches people at the spot, beside it and on another page, and the 
   await line.getByRole("button", { name: "Go to Gate on Page 1" }).click();
   await expect(pageButton(bea!)).toHaveText("Page 1");
   await expect(onBoard(bea!, "Gate")).toBeInViewport();
+});
+
+test("on a phone a long press pings in Polish, and a spot outside every place names only its page", async ({
+  browser,
+  page: ada,
+}) => {
+  await newBoard(ada);
+  const phone = await browser.newContext(NARROW_PHONE);
+  const ola = await phone.newPage();
+  await ola.goto(`${ada.url()}?lang=pl`);
+  await ola.getByLabel("Twoje imię").fill("Ola");
+  await ola.getByRole("button", { name: "Dołącz do tablicy" }).click();
+  await expect(ola.getByRole("button", { exact: true, name: "Kości" })).toBeVisible();
+
+  const pingHere = ola.getByRole("menuitem", { name: "Wskaż to miejsce" });
+  const spot = { x: 180, y: 300 };
+  await longPress(ola, spot, pingHere);
+  await reviewShot(ola, "pings-menu-phone");
+  await pingHere.tap();
+  await expect(ola.getByRole("img", { name: "Ola wskazuje to miejsce" })).toBeInViewport();
+  await expect(ada.getByRole("status").filter({ hasText: "Ola pinged Page 1" })).toHaveCount(1);
+  await expect(ada.getByRole("img", { name: "Ola pinged here" })).toBeVisible();
+
+  await longPress(ola, spot, pingHere);
+  await pingHere.tap();
+  await expect(
+    ola.getByRole("status").filter({ hasText: "Zaczekaj chwilę przed kolejnym wskazaniem." }),
+  ).toHaveCount(1);
+
+  const chat = await openSheet(ada, "Chat");
+  const line = chat.getByRole("article").filter({ hasText: "Pinged Page 1" });
+  await expect(line.getByRole("button", { name: "Go to Page 1" })).toBeVisible();
+});
+
+test("the owner's secret layer offers no ping", async ({ page: owner }) => {
+  await owner.goto(`${STANDALONE}/`);
+  await owner.getByRole("link", { name: "Sign in" }).click();
+  await owner.getByLabel("Name").fill("Game master");
+  await owner.getByRole("button", { name: "Continue" }).click();
+  await owner.getByRole("button", { name: "New board" }).click();
+  await expect(owner).toHaveURL(boardAt(STANDALONE));
+  await expect(owner.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
+  const menu = owner.getByRole("menu");
+  const pingHere = menu.getByRole("menuitem", { name: "Ping here" });
+  const openMenu = async () => {
+    await owner.mouse.click(640, 360, { button: "right" });
+    await expect(menu).toBeVisible();
+  };
+
+  await openMenu();
+  await expect(pingHere).toBeVisible();
+  await owner.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  const secretLayer = owner.getByRole("button", { name: "Secret layer" });
+  await secretLayer.click();
+  await expect(secretLayer).toHaveAttribute("aria-pressed", "true");
+  await openMenu();
+  await expect(menu.getByRole("menuitem").first()).toBeVisible();
+  await expect(pingHere).toHaveCount(0);
 });

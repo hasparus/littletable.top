@@ -1,3 +1,5 @@
+import type { T } from "@tldraw/validate";
+
 import type { ChatMessage } from "./chat";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll } from "./dice-notation";
@@ -28,13 +30,13 @@ import {
   verifyLinkReset,
   verifyPass,
 } from "./pass";
-import { MAX_PING_BYTES, type PingSpot, pingSpot } from "./ping";
+import { MAX_PING_BYTES, pingSpot } from "./ping";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
 import { aliasRedirect, serveFront, serveSite } from "./site";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
 import { Standalone, type StandaloneEnv } from "./standalone/routes";
 import { hasActiveSession } from "./standalone/store";
-import { canSummon, MAX_SUMMON_BYTES, type SummonRequest, summonRequest } from "./summon";
+import { canSummon, MAX_SUMMON_BYTES, summonRequest } from "./summon";
 
 export { BoardRoom } from "./board-room";
 export { Limiter } from "./limiter";
@@ -132,22 +134,26 @@ const avatarSource = (config: Config): AvatarSource =>
     ? { hostOrigin: config.hostOrigin, mode: "hosted" }
     : { mode: "standalone" };
 
+async function readJson<Body>(request: Request, validator: T.Validator<Body>, max: number) {
+  const body = await readCapped(request.body, {
+    declared: Number(request.headers.get("Content-Length")),
+    max,
+  });
+  if (body === "too-large") return new Response(null, { status: 413 });
+  try {
+    return validator.validate(JSON.parse(new TextDecoder().decode(body)));
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+}
+
 async function summon(request: Request, room: DurableObjectStub<BoardRoom>, pass: Pass) {
   if (request.method !== "POST" || isSecretLayer(pass.board)) {
     return new Response(null, { status: 404 });
   }
   if (!canSummon(pass)) return new Response(null, { status: 403 });
-  const body = await readCapped(request.body, {
-    declared: Number(request.headers.get("Content-Length")),
-    max: MAX_SUMMON_BYTES,
-  });
-  if (body === "too-large") return new Response(null, { status: 413 });
-  let destination: SummonRequest;
-  try {
-    destination = summonRequest.validate(JSON.parse(new TextDecoder().decode(body)));
-  } catch {
-    return new Response(null, { status: 400 });
-  }
+  const destination = await readJson(request, summonRequest, MAX_SUMMON_BYTES);
+  if (destination instanceof Response) return destination;
   const refusal = await room.summon(pass, destination);
   if (refusal === "page-missing" || refusal === "participant-missing")
     return new Response(null, { status: 409 });
@@ -161,17 +167,8 @@ async function ping(
   limiter: Env["Limiter"],
 ) {
   if (request.method !== "POST") return new Response(null, { status: 404 });
-  const body = await readCapped(request.body, {
-    declared: Number(request.headers.get("Content-Length")),
-    max: MAX_PING_BYTES,
-  });
-  if (body === "too-large") return new Response(null, { status: 413 });
-  let spot: PingSpot;
-  try {
-    spot = pingSpot.validate(JSON.parse(new TextDecoder().decode(body)));
-  } catch {
-    return new Response(null, { status: 400 });
-  }
+  const spot = await readJson(request, pingSpot, MAX_PING_BYTES);
+  if (spot instanceof Response) return spot;
   const address = limiter?.get(limiter.idFromName(await addressKey(request)));
   if (address && !(await address.take("ping", MAX_PINGS_PER_MINUTE, 60_000))) {
     return answer("too-fast");
@@ -270,14 +267,10 @@ async function rooms(
   if (pass === null) return new Response("Forbidden", { status: 403 });
   if (action === "summon") return summon(request, room, pass);
 
-  if (action === "ping") {
-    return ping(request, room, pass, board === PUBLIC_BOARD ? env.Limiter : undefined);
-  }
-
-  if (action === "chat") {
-    // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
-    return chat(request, room, pass, board === PUBLIC_BOARD ? env.Limiter : undefined);
-  }
+  // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
+  const addressLimiter = board === PUBLIC_BOARD ? env.Limiter : undefined;
+  if (action === "ping") return ping(request, room, pass, addressLimiter);
+  if (action === "chat") return chat(request, room, pass, addressLimiter);
 
   if (action === "connect" && request.headers.get("Upgrade") === "websocket") {
     const sessionId = url.searchParams.get("sessionId");

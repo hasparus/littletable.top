@@ -195,7 +195,8 @@ export function BoardCanvas({
     if (search === null || !usable) return;
     return new ImageText({ files, keeper, texts }).start();
   }, [files, keeper, search, texts, usable]);
-  const shownPings = active && !keeper.secret ? pings : undefined;
+  const talking = active && !keeper.secret;
+  const shownPings = talking ? pings : undefined;
   const ui = useMemo<BoardUi>(
     () => ({
       board,
@@ -295,7 +296,7 @@ export function BoardCanvas({
         {landing !== undefined && <PublicBoardControls account={exit} chat={chatButton} />}
         {active && <BoardStatus offline={offline} />}
         {active && chatSlot !== null && createPortal(chatButton, chatSlot)}
-        {active && !keeper.secret && <ChatSheet chat={chat} shown={panel === "chat"} />}
+        {talking && <ChatSheet chat={chat} shown={panel === "chat"} />}
         {active && panel === "dice" && <DiceSheet />}
         {active && panel === "search" && <SearchSheet />}
         {active && panel === "people" && <PeopleSheet />}

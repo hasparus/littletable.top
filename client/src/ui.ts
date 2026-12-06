@@ -38,7 +38,7 @@ export type BoardUi = {
   open: (panel: Panel | null, options?: { typing: boolean }) => void;
   panel: Panel | null;
   person: Person;
-  /** Absent on the secret layer, which has no chat. */
+  /** Only on the canvas in front, and not on the secret layer, which has no chat. */
   pings?: Pings;
   rollDraft: RollDraft;
   rolls: Rolls;
