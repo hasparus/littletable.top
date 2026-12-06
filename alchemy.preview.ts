@@ -73,6 +73,7 @@ export default Alchemy.Stack(
 
     const signing = yield* Alchemy.KeyPair("SigningKey", { algorithm: "rsa" });
     const { url } = yield* Tabletop("Tabletop", {
+      trackerPublisher: yield* Config.String("OWLBEAR_TRACKER_ORIGIN").pipe(Config.withDefault("")),
       boardDataScope: stage,
       database: yield* previewAccounts(),
       displayName: "Little Table",

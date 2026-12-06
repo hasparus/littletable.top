@@ -18,6 +18,12 @@ export class BoardRoom extends Room {
     );
     if (
       response.ok &&
+      url.includes("/example/gizmos/" + "b".repeat(40) + "/") &&
+      file[1] === "gizmos/camp-watch/gizmo.json"
+    )
+      return Response.json({ ...(await response.json()), presentation: "drawer" });
+    if (
+      response.ok &&
       url.includes("/example/gizmos/") &&
       file[1] === "gizmos/round-counter/gizmo.json"
     ) {

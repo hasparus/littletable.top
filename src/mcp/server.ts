@@ -5,6 +5,7 @@ import type { McpGrant } from "./grant";
 
 import { Doc } from "../ops/doc";
 import { applyOps } from "./board";
+import { gizmoTools, proposal, validateDraft } from "./gizmos";
 import { readPage, searchShapes } from "./page-read";
 import {
   APPLY_OPS_TOOL_NAME,
@@ -32,7 +33,7 @@ import { findMcpPage, type PageSelector } from "./upstream/shared/mcpPageRead";
 // board-info, page, cluster and apply_ops tools are tldraw's (./upstream);
 // search_boards and search_shapes are ours.
 
-export const SERVER_INFO = { name: "tabletop-boards", title: "Tabletop boards", version: "0.2.0" };
+export const SERVER_INFO = { name: "tabletop-boards", title: "Tabletop boards", version: "0.3.0" };
 
 // One answer for "no such board" and "not yours", so ids cannot be probed.
 export const BOARD_NOT_FOUND =
@@ -133,6 +134,18 @@ function serverFor(grant: McpGrant, rooms: Rooms, audit: CallLog): Server {
   };
   const tools: Record<string, (input: unknown) => Promise<{ board?: string; result: ToolResult }>> =
     {
+      validate_gizmo: async (input) => ({ result: toolJsonResult(validateDraft(input)) }),
+      propose_gizmo: async (input) => {
+        const { boardId, url } = proposal.validate(input);
+        const granted = board(boardId);
+        if (!granted) return { board: boardId, result: toolError(BOARD_NOT_FOUND) };
+        const proposed = await roomOf(granted).proposeGizmo(granted, grant.account, url);
+        if (proposed === "revoked") return { board: boardId, result: toolError(BOARD_NOT_FOUND) };
+        return {
+          board: boardId,
+          result: "error" in proposed ? toolError(proposed.error) : toolJsonResult(proposed),
+        };
+      },
       [APPLY_OPS_TOOL_NAME]: async (input) => {
         const { boardId, ops, page, runId } = parseApplyOpsInput(input);
         const granted = board(boardId);
@@ -247,12 +260,12 @@ function serverFor(grant: McpGrant, rooms: Rooms, audit: CallLog): Server {
     };
 
   server.setRequestHandler("tools/list", async () => ({
-    tools: [OUR_TOOLS[0]!, ...getToolDefinitions(), OUR_TOOLS[1]!] as never,
+    tools: [OUR_TOOLS[0]!, ...getToolDefinitions(), OUR_TOOLS[1]!, ...gizmoTools] as never,
   }));
   server.setRequestHandler("tools/call", async (request) => {
     const { arguments: input, name } = request.params;
     const tool = tools[name];
-    if (tool === undefined) throw new Error(`Unknown tool: ${name}`);
+    if (!Object.hasOwn(tools, name)) throw new Error(`Unknown tool: ${name}`);
     try {
       const { board: boardId, result } = await tool(input);
       audit({ board: boardId, outcome: result.isError === true ? "refused" : "ok", tool: name });

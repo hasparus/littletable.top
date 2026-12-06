@@ -5,13 +5,15 @@ import { type Editor, Tldraw, useValue } from "tldraw";
 
 import { trackerOrigin } from "../../src/owlbear-practice-source";
 import { practiceActors, practiceInitiative, startPracticeEncounter } from "./gizmo-playground";
-import { TrackerPanel, readListing, type Listing } from "./owlbear-tracker";
+import { readListing, type Listing } from "./owlbear-extension";
+import { TrackerPanel } from "./owlbear-tracker";
 import "./owlbear-practice.css";
 
 function PracticePanel({ entry, editor }: { entry: Listing; editor: Editor }) {
   const items = useValue("Practice party", () => practiceActors(editor), [editor]);
   return (
     <TrackerPanel
+      editor={editor}
       entry={entry}
       items={items}
       selected={items}

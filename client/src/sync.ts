@@ -8,6 +8,7 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
+import { gizmoRemoval } from "../../src/gizmo-contract";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
@@ -30,6 +31,7 @@ export function useBoardStore({
   color,
   files,
   keeper,
+  removeGizmo,
   receiveChat,
   receiveSummon,
   rolls,
@@ -39,6 +41,7 @@ export function useBoardStore({
   color: string;
   files: BoardFiles;
   keeper: PassKeeper;
+  removeGizmo: (url: string) => void;
   receiveChat: (message: unknown) => void;
   receiveSummon: (view: BoardView) => void;
   rolls: Rolls;
@@ -61,7 +64,9 @@ export function useBoardStore({
       assets: files.store,
       attempt,
       onCustomMessageReceived: (message: unknown) => {
-        if (message === "gizmos-changed") setGizmoRevision((value) => value + 1);
+        if (gizmoRemoval.isValid(message)) removeGizmo(message.gizmoRemoved);
+        if (message === "gizmos-changed" || gizmoRemoval.isValid(message))
+          setGizmoRevision((value) => value + 1);
         receive(message);
         receiveChat(message);
         if (summonMessage.isValid(message)) receiveSummon(message);
@@ -70,7 +75,18 @@ export function useBoardStore({
       uri: async () => keeper.socketUri(),
       users,
     };
-  }, [attempt, color, files, keeper, person, receive, receiveChat, receiveSummon, texts]);
+  }, [
+    attempt,
+    color,
+    files,
+    keeper,
+    person,
+    receive,
+    removeGizmo,
+    receiveChat,
+    receiveSummon,
+    texts,
+  ]);
   const store = useSync({
     ...syncOptions,
     getUserPresence: active ? getDefaultUserPresence : () => null,

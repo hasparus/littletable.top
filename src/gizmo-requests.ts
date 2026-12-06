@@ -34,7 +34,7 @@ export class GizmoRequests {
     const entries = this.sql.exec<Entry & { name: string }>(
       `SELECT q.id, q.url, q.status, q.installed_url, p.name FROM gizmo_requests q
        JOIN gizmo_requesters p ON p.request_id=q.id
-       WHERE (? IS NULL OR p.sub=?) AND (? IS NULL OR q.id=?) ORDER BY q.id DESC, p.rowid`,
+       WHERE q.status!='removed' AND (? IS NULL OR p.sub=?) AND (? IS NULL OR q.id=?) ORDER BY q.id DESC, p.rowid`,
       sub,
       sub,
       id,
@@ -58,13 +58,13 @@ export class GizmoRequests {
     return [...groups.values()];
   }
 
-  submit(pass: Pass, input: string, changed: () => void) {
+  submit(pass: Pick<Pass, "sub" | "name">, input: string, changed: () => void) {
     const url = normalizeGizmoLink(input);
     if (!url) return gizmoProblem(400, "Invalid Gizmo link");
     const [prior] = this.sql
       .exec<{ id: number }>(
         `SELECT q.id FROM gizmo_requests q JOIN gizmo_requesters p ON p.request_id=q.id
-       WHERE q.url=? AND p.sub=? ORDER BY q.id DESC LIMIT 1`,
+       WHERE q.url=? AND p.sub=? AND q.status!='removed' ORDER BY q.id DESC LIMIT 1`,
         url,
         pass.sub,
       )
@@ -72,7 +72,7 @@ export class GizmoRequests {
     if (prior) return this.list(pass.sub, prior.id)[0]!;
     const [existing] = this.sql
       .exec<Entry>(
-        "SELECT * FROM gizmo_requests WHERE url=? AND status!='declined' ORDER BY id DESC LIMIT 1",
+        "SELECT * FROM gizmo_requests WHERE url=? AND status IN ('pending','installed') ORDER BY id DESC LIMIT 1",
         url,
       )
       .toArray();
@@ -131,6 +131,14 @@ export class GizmoRequests {
     );
   }
 
+  removed(pinned: string) {
+    this.sql.exec("DELETE FROM gizmo_install_links WHERE installed_url=?", pinned);
+    this.sql.exec(
+      "UPDATE gizmo_requests SET status='removed' WHERE installed_url=? AND status='installed'",
+      pinned,
+    );
+  }
+
   installed(input: string, pinned: string) {
     const url = normalizeGizmoLink(input);
     if (url === null) return;
@@ -140,7 +148,7 @@ export class GizmoRequests {
       pinned,
     );
     this.sql.exec(
-      "UPDATE gizmo_requests SET status='installed', installed_url=? WHERE url IN (?,?) AND (status!='installed' OR installed_url!=?)",
+      "UPDATE gizmo_requests SET status='installed', installed_url=? WHERE url IN (?,?) AND status!='removed' AND (status!='installed' OR installed_url!=?)",
       pinned,
       url,
       pinned,

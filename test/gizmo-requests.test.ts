@@ -77,6 +77,31 @@ describe("Gizmo install requests", () => {
     expect(await (await call("/rooms/" + board + "/gizmos", second)).json()).toHaveLength(1);
   });
 
+  it("allows only the current owner to uninstall, clears aliases, and accepts a fresh request", async () => {
+    const board = "gizmo-removal";
+    const { owner, first, api, list } = await table(board);
+    const link = source.replace("1".repeat(40), "main");
+    const pending = await (await api(first, { url: link })).json<GizmoRequest>();
+    await api(owner, { id: pending.id, action: "approve" });
+    const remove = (token: string | null) =>
+      call("/rooms/" + board + "/gizmos", token, {
+        method: "DELETE",
+        body: JSON.stringify({ url: source }),
+      });
+    for (const denied of [first, null, await pass({ board, sub: "g:visitor", owner: true })])
+      expect((await remove(denied)).status).toBe(403);
+    expect((await remove(owner)).status).toBe(204);
+    expect((await remove(owner)).status).toBe(204);
+    expect(await (await call("/rooms/" + board + "/gizmos", owner)).json()).toEqual([]);
+    expect(await list(first)).toEqual([]);
+    const fresh = await (await api(first, { url: link })).json<GizmoRequest>();
+    expect(fresh.status).toBe("pending");
+    expect(fresh.id).not.toBe(pending.id);
+    expect((await api(owner, { id: pending.id, action: "approve" })).status).toBe(404);
+    expect((await api(owner, { id: fresh.id, action: "approve" })).status).toBe(200);
+    expect(await list(first)).toMatchObject([{ installedUrl: source, status: "installed" }]);
+  });
+
   it("keeps declines retryable while a new participant may reopen the package", async () => {
     const board = "gizmo-request-review";
     const { owner, first, second, api, list } = await table(board);

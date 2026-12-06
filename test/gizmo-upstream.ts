@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
 
+import watch from "../gizmos/camp-watch/gizmo.json";
+
 // Used by Miniflare's outbound service; no network access is needed to install the fixtures.
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6tkAAAAASUVORK5CYII=",
@@ -28,6 +30,7 @@ export function fakeGizmoUpstream(request: Request): Response | undefined {
   const prefix = "/test/gizmos/" + "1".repeat(40) + "/";
   const path = url.pathname.slice(prefix.length);
   if (!url.pathname.startsWith(prefix)) return new Response(null, { status: 404 });
+  if (path === "watch/gizmo.json") return Response.json(watch);
   if (path === "round/gizmo.json")
     return Response.json({
       version: 1,

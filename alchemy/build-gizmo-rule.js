@@ -1,7 +1,7 @@
 // @ts-check
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 
 export async function buildGizmoRule() {
@@ -28,4 +28,5 @@ export async function buildGizmoRule() {
   await rename(temp, new URL("gizmo-rule-worker.mjs", directory));
 }
 
-if (import.meta.main) await buildGizmoRule();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  await buildGizmoRule();

@@ -134,6 +134,7 @@ function manifestSchema(art: T.Validator<string>) {
     artifact: T.object({
       ...common,
       kind: T.literal("artifact"),
+      presentation: T.literalEnum("board", "drawer").optional(),
       html: T.string.check((html) => {
         if (!html.trim() || new TextEncoder().encode(html).byteLength > 48 * 1024)
           throw new Error("Invalid Gizmo HTML");
@@ -168,7 +169,8 @@ export type GizmoName = T.TypeOf<typeof name>;
 export type GizmoManifest = T.TypeOf<typeof packageSchema>;
 export type DeckManifest = Extract<GizmoManifest, { kind: "deck" }>;
 export type DeckCard = DeckManifest["cards"][number];
-export type InstalledGizmo = { url: string; manifest: GizmoManifest };
+export type ArtifactSnapshot = { revision: number; value: string };
+export type InstalledGizmo = { url: string; manifest: GizmoManifest; drawer?: ArtifactSnapshot };
 
 export function normalizeManifest(
   value: Parameters<typeof packageSchema.validate>[0],

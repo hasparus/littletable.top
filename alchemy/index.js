@@ -142,6 +142,7 @@ export const Tabletop = (id, props) =>
     /** @type {{ compatibility_date: string }} */
     const testedRuntime = JSON.parse(readFileSync(sourceFile("wrangler.json"), "utf8"));
     const { client, env } = configure(props);
+    if (props.trackerPublisher) env.OWLBEAR_TRACKER_ORIGIN = props.trackerPublisher;
     if (props.gizmoSubmissionsToken)
       env.GIZMO_SUBMISSIONS_TOKEN = secret(props.gizmoSubmissionsToken);
     const assets =

@@ -63,8 +63,10 @@ export function contentSecurityPolicy(request: Request, config: Config, framable
     connect.push(...origins);
   } else if (SHELL.test(page.pathname)) {
     const publisher = config.trackerPublisher ?? trackerOrigin;
-    directives["frame-src"] = [...EMBED_FRAMES, publisher];
+    directives["frame-src"] = [...EMBED_FRAMES, publisher, page.origin + "/gizmo-frame"];
     connect.push(publisher);
+  } else if (/^\/dev\/gizmos\/?$/u.test(page.pathname)) {
+    directives["frame-src"] = [...EMBED_FRAMES, page.origin + "/gizmo-frame"];
   }
   return Object.entries(directives)
     .map(([name, sources]) => `${name} ${sources.join(" ")}`)

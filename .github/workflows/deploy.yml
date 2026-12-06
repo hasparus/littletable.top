@@ -127,6 +127,7 @@ jobs:
           POSTHOG_REGION: ${{ vars.POSTHOG_REGION }}
           POSTHOG_FEEDBACK_SURVEY_ID: ${{ vars.POSTHOG_FEEDBACK_SURVEY_ID }}
           POSTHOG_FEEDBACK_QUESTION_ID: ${{ vars.POSTHOG_FEEDBACK_QUESTION_ID }}
+          OWLBEAR_TRACKER_ORIGIN: ${{ vars.OWLBEAR_TRACKER_ORIGIN }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           TABLETOP_SIGNING_KEY: ${{ secrets.TABLETOP_SIGNING_KEY }}
           MCP_AUTHKIT_ORIGIN: ${{ (env.STAGE == 'prod' || env.STAGE == 'staging') && vars.MCP_AUTHKIT_ORIGIN || '' }}

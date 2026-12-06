@@ -132,6 +132,16 @@ function PracticeTable({
                 seats={seats}
                 deck={deck}
                 pieces={pieces}
+                saveDrawer={async ({ url, revision, value }) => {
+                  const piece = pieces.find((p) => p.url === url);
+                  if (!piece || (piece.drawer?.revision ?? 0) !== revision) return false;
+                  setPieces((list) =>
+                    list.map((p) =>
+                      p.url === url ? { ...p, drawer: { revision: revision + 1, value } } : p,
+                    ),
+                  );
+                  return true;
+                }}
                 custom={false}
                 marketplace={registry}
                 install={async (url) => {

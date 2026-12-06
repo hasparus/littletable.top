@@ -576,6 +576,9 @@ test("a participant runs a forked PsychoScript round rule and both players rejoi
   }
 });
 
+const watch = (tab: Page) =>
+  tab.frameLocator('iframe[title="Camp watch"]').frameLocator('iframe[title="Gizmo"]');
+
 test("an external HTML Gizmo renders its own controls and persists a guest's choice", async ({
   page,
   browser,
@@ -596,10 +599,13 @@ test("an external HTML Gizmo renders its own controls and persists a guest's cho
   const drawer = page.getByRole("dialog", { name: "Gizmo gallery" });
   const tile = drawer.getByRole("button", { name: "Camp watch", exact: true });
   await expect(tile).toBeFocused();
+  const dimensions = await tile.locator("img").evaluate(async (preview: HTMLImageElement) => {
+    await preview.decode();
+    return [preview.naturalWidth, preview.naturalHeight];
+  });
+  expect(dimensions).toEqual([400, 190]);
   await reviewShot(page, "artifact-installed");
   await tile.press("Enter");
-  const watch = (tab: Page) =>
-    tab.frameLocator('iframe[title="Camp watch"]').frameLocator('iframe[title="Gizmo"]');
   await expect(watch(page).getByRole("button", { name: "Dusk" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -622,7 +628,81 @@ test("an external HTML Gizmo renders its own controls and persists a guest's cho
         "true",
       );
     await reviewShot(guest, "artifact-shared");
+    await openGallery(guest);
+    await expect(guest.getByRole("button", { name: "Uninstall Camp watch" })).toHaveCount(0);
+    await guest
+      .getByRole("dialog", { name: "Gizmo gallery" })
+      .getByRole("button", { name: "Close", exact: true })
+      .click();
+    await openGallery(page);
+    const remove = drawer.getByRole("button", { name: "Uninstall Camp watch" });
+    await expect(remove).toBeVisible();
+    await reviewShot(page, "gizmo-remove-control");
+    await remove.click();
+    for (const tab of [page, guest])
+      await expect(tab.locator('iframe[title="Camp watch"]')).toHaveCount(0);
+    await market
+      .getByRole("textbox", { name: /GitHub/ })
+      .fill("https://github.com/example/gizmos/tree/main/gizmos/camp-watch");
+    await market.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(watch(guest).getByRole("button", { name: "Midnight" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   } finally {
     await guestContext.close();
+  }
+});
+
+test("a drawer artifact shares one installation state across players and reconnect", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(STANDALONE + "/boards");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Camp owner");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
+  const board = page.url();
+  const market = await openGallery(page, "Gizmo marketplace");
+  await market
+    .getByRole("textbox", { name: /GitHub/ })
+    .fill(
+      "https://github.com/example/gizmos/blob/" + "b".repeat(40) + "/gizmos/camp-watch/gizmo.json",
+    );
+  await market.getByRole("button", { name: "Install", exact: true }).click();
+  const tool = page.getByRole("button", { name: "Camp watch", exact: true });
+  await tool.click();
+  await expect(watch(page).getByRole("button", { name: "Dusk" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await reviewShot(page, "drawer-artifact-open");
+  const context = await browser.newContext();
+  try {
+    const guest = await context.newPage();
+    await guest.goto(board);
+    await joinAs(guest, "Juniper");
+    await openGallery(guest);
+    await guest.getByRole("button", { name: "Camp watch", exact: true }).click();
+    await watch(guest).getByRole("button", { name: "Dawn" }).click();
+    await expect(watch(page).getByRole("button", { name: "Dawn" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await Promise.all([page.reload(), guest.reload()]);
+    for (const tab of [page, guest]) {
+      await openGallery(tab);
+      await tab.getByRole("button", { name: "Camp watch", exact: true }).click();
+      await expect(watch(tab).getByRole("button", { name: "Dawn" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(tab.locator("[data-artifact-piece]")).toHaveCount(0);
+    }
+    await reviewShot(guest, "drawer-artifact-reconnected");
+  } finally {
+    await context.close();
   }
 });

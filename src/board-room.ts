@@ -16,8 +16,9 @@ import { DurableObject } from "cloudflare:workers";
 import type { ThumbnailType } from "./board-thumbnail";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
-import type { ArtifactCommit } from "./gizmo-contract";
+import type { ArtifactCommit, DrawerCommit } from "./gizmo-contract";
 import type { GizmoDecision } from "./gizmo-packages";
+import type { TrackerPresentation } from "./owlbear-practice-source";
 import type { Pass } from "./pass";
 import type {
   BoardGrant,
@@ -715,15 +716,25 @@ export class BoardRoom extends DurableObject<Env> {
     const loader = this.env.GizmoRules;
     if (!loader) return gizmoProblem(503, "Rule runtime unavailable");
     const store = this.gizmos;
-    return this.gizmoActions.dispatch(() =>
-      changeRound(
-        this.drawing,
-        this.ctx.storage,
-        command,
-        () => this.gizmos === store && this.admit(pass) === null,
-        (source, round) => evaluateRule(loader, source, round),
+    return store.trackRemoval((available) =>
+      this.gizmoActions.dispatch(() =>
+        changeRound(
+          this.drawing,
+          this.ctx.storage,
+          command,
+          (url) => this.gizmos === store && this.admit(pass) === null && (!url || available(url)),
+          (source, round) => evaluateRule(loader, source, round),
+        ),
       ),
     );
+  }
+
+  saveDrawerArtifact(pass: Pass, command: DrawerCommit) {
+    if (this.admit(pass) !== null) return 403;
+    if (!this.gizmoActionWindows.take("drawer:" + pass.sub, 120, 60_000)) return 429;
+    if (!this.ctx.storage.transactionSync(() => this.gizmos.saveDrawer(command))) return 409;
+    this.gizmosChanged();
+    return 204;
   }
 
   saveArtifact(pass: Pass, command: ArtifactCommit) {
@@ -740,26 +751,46 @@ export class BoardRoom extends DurableObject<Env> {
     return fetch(url, init);
   }
 
-  owlbearTracker(pass: Pass, method: string, publisher: string) {
+  owlbearTracker(
+    pass: Pass,
+    method: string,
+    publisher: string,
+    presentation?: TrackerPresentation,
+  ) {
     if (this.admit(pass) !== null) return "forbidden" as const;
     const key = "owlbear-initiative-installed";
+    const preference = "owlbear-initiative-presentation";
+    const { kv } = this.ctx.storage;
     if (method !== "GET") {
       if (!pass.owner || kind(pass.sub) !== "member") return "forbidden" as const;
-      if (method === "PUT") this.ctx.storage.kv.put(key, publisher);
-      else if (method === "DELETE") this.ctx.storage.kv.delete(key);
-      else return "forbidden" as const;
+      if (method === "PUT") {
+        if (kv.get(key) !== publisher) kv.delete(preference);
+        kv.put(key, publisher);
+      } else if (method === "PATCH" && presentation) {
+        if (kv.get(key) !== publisher) return "uninstalled" as const;
+        kv.put(preference, presentation);
+      } else if (method === "DELETE") {
+        kv.delete(key);
+        kv.delete(preference);
+      } else return "forbidden" as const;
       this.gizmosChanged();
     }
-    return { installed: this.ctx.storage.kv.get(key) === publisher };
+    return {
+      installed: kv.get(key) === publisher,
+      presentation: kv.get<TrackerPresentation>(preference) ?? "drawer",
+    };
   }
 
   listGizmos(pass: Pass) {
     return this.admit(pass) ?? this.gizmos.list();
   }
 
-  private gizmosChanged() {
+  private gizmosChanged(removed?: string) {
     for (const session of this.room.getSessions()) {
-      this.room.sendCustomMessage(session.sessionId, "gizmos-changed");
+      this.room.sendCustomMessage(
+        session.sessionId,
+        removed ? { gizmoRemoved: removed } : "gizmos-changed",
+      );
     }
   }
 
@@ -802,6 +833,18 @@ export class BoardRoom extends DurableObject<Env> {
 
   installGizmo(pass: Pass, url: string) {
     return this.installPackage(pass, url, () => true);
+  }
+
+  removeGizmo(pass: Pass, url: string) {
+    if (!pass.owner || kind(pass.sub) !== "member" || this.admit(pass) !== null) return 403;
+    const removed = this.ctx.storage.transactionSync(() => {
+      if (!this.gizmos.remove(url)) return false;
+      this.gizmoRequests.removed(url);
+      return true;
+    });
+    if (!removed) return 400;
+    this.gizmosChanged(url);
+    return 204;
   }
 
   private installPackage(pass: Pass, url: string, active: () => boolean) {
@@ -1103,6 +1146,20 @@ export class BoardRoom extends DurableObject<Env> {
     const version = this.grantVersion() + 1;
     this.revokeMcpGrants(board, version);
     return version;
+  }
+
+  async proposeGizmo(grant: BoardGrant, requester: string, url: string) {
+    const identity = await sha256Hex(new TextEncoder().encode(requester).buffer);
+    return this.withDocumentGrant(grant, () => {
+      if (grant.access !== "write" || grant.board === PUBLIC_BOARD || grant.board.includes("/"))
+        return gizmoProblem(403, "A shared board with edit access is required.");
+      const result = this.gizmoRequests.submit(
+        { sub: "mcp:" + identity, name: "MCP assistant" },
+        url,
+        () => this.gizmosChanged(),
+      );
+      return "error" in result ? result : { id: result.id, status: result.status };
+    });
   }
 
   readDocument(

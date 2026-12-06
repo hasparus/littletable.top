@@ -1,11 +1,15 @@
-import { createShapeId, PageRecordType, toRichText } from "@tldraw/tlschema";
+import { DurableObjectSqliteSyncWrapper, SQLiteSyncStorage } from "@tldraw/sync-core";
+import { createShapeId, PageRecordType, type TLRecord, toRichText } from "@tldraw/tlschema";
 import { ZERO_INDEX_KEY } from "@tldraw/utils";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 
 import type { InstalledGizmo } from "../src/gizmo-packages";
 
+import { changeRound } from "../src/gizmo-actions";
 import { evaluateRule } from "../src/gizmo-rule-runner";
+import { GizmoStore } from "../src/gizmo-store";
 import { geoRecord } from "../src/ops/records";
 import { call, pass, restartRoom, seat, until } from "./support";
 
@@ -80,6 +84,32 @@ it("serializes two players' rules and remembers the committed round across retri
     await restartRoom(board);
     expect(await (await press(owner, id)).json()).toEqual(values[0]);
     expect(await (await press(guest, crypto.randomUUID())).json()).toEqual({ round: 7 });
+    const namespace = (env as unknown as { BoardRoom: DurableObjectNamespace }).BoardRoom;
+    await runInDurableObject(
+      namespace.get(namespace.idFromName(board)),
+      async (_room, { storage }) => {
+        const drawing = new SQLiteSyncStorage<TLRecord>({
+          sql: new DurableObjectSqliteSyncWrapper(storage, { tablePrefix: "tldraw_" }),
+        });
+        const packages = new GizmoStore(storage.sql, fetch);
+        const outcome = await packages.trackRemoval((available) =>
+          changeRound(
+            drawing,
+            storage,
+            { button: shape, page, id: crypto.randomUUID() },
+            (target) => !target || available(target),
+            async () => {
+              // Remove and reinstall the same immutable package while the action is evaluating.
+              packages.remove(url);
+              await packages.install(board, url, () => true);
+              return 9;
+            },
+          ),
+        );
+        expect(outcome).toMatchObject({ status: 403 });
+      },
+    );
+    expect(await (await press(guest, crypto.randomUUID())).json()).toEqual({ round: 9 });
   } finally {
     writer.close();
     player.close();

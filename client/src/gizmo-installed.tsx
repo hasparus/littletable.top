@@ -8,10 +8,9 @@ import {
 } from "react";
 
 import type { ArtifactCommit } from "../../src/gizmo-contract";
-import type { PassKeeper } from "./bootstrap";
-
-import { gizmoSource, type InstalledGizmo } from "../../src/gizmo-packages";
-import { type GizmoAction, roomGizmos, runGizmoAction } from "./gizmo-library";
+import type { InstalledGizmo } from "../../src/gizmo-packages";
+import type { boardLookup } from "./board-gizmo-lookup";
+import type { GizmoAction } from "./gizmo-library";
 
 type Lookup = {
   save?: (commit: ArtifactCommit) => Promise<boolean>;
@@ -25,52 +24,22 @@ const missing = new Map<string, InstalledGizmo>();
 const empty: Lookup = { get: (url) => missing.get(url), load: noop, subscribe: () => noop };
 const Context = createContext(empty);
 
-function boardLookup(keeper: PassKeeper) {
-  let known = new Map<string, InstalledGizmo>();
-  let pending: Promise<void> | undefined;
-  const listeners = new Set<() => void>();
-  return {
-    async save(commit: ArtifactCommit) {
-      const response = await fetch(`${keeper.room}/gizmo-state`, {
-        method: "POST",
-        signal: AbortSignal.timeout(12_000),
-        headers: {
-          Authorization: `Bearer ${await keeper.pass()}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(commit),
-      });
-      return response.ok;
-    },
-    act: (action: GizmoAction) => runGizmoAction(keeper, action),
-    get: (url: string) => known.get(url),
-    load(url: string) {
-      if (known.has(url) || pending || !gizmoSource(url)) return;
-      pending = roomGizmos(keeper, AbortSignal.timeout(12_000))
-        .then((pieces) => {
-          known = new Map(pieces.map((piece) => [piece.url, piece]));
-          for (const listener of listeners) listener();
-        }, noop)
-        .finally(() => {
-          pending = undefined;
-        });
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-
 export function BoardInstallations({
-  keeper,
+  lookup,
+  revision,
+  online,
   children,
 }: {
-  keeper: PassKeeper;
+  lookup: ReturnType<typeof boardLookup>;
+  revision: number;
+  online: boolean;
   children: ReactNode;
 }) {
-  const lookup = useMemo(() => boardLookup(keeper), [keeper]);
-  return <Context.Provider value={lookup}>{children}</Context.Provider>;
+  useEffect(() => {
+    if (online) lookup.refresh();
+    else lookup.clear();
+  }, [lookup, online, revision]);
+  return <Context.Provider value={online ? lookup : empty}>{children}</Context.Provider>;
 }
 
 export function PracticeInstallations({

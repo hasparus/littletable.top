@@ -1,19 +1,22 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
+import { createPortal } from "react-dom";
 import { type Editor, useValue } from "tldraw";
-/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw exposes its scene and token metadata through its Shape API. */
-import { z } from "zod";
 
 import type { PassKeeper } from "./bootstrap";
 
-import { trackerOrigin } from "../../src/owlbear-practice-source";
+import { trackerPresentation, type TrackerPresentation } from "../../src/owlbear-practice-source";
+/* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw exposes its scene and token metadata through its Shape API. */
 import {
   initiativeValue,
   type Listing,
-  type TrackerItem,
-  TrackerPanel,
-  readListing,
   trackerKey,
-} from "./owlbear-tracker";
+  readListing,
+  trackerState,
+  type TrackerInstallation,
+} from "./owlbear-extension";
+import { placeTrackerWindow, removeTrackerWindow } from "./owlbear-placement";
+import { type TrackerItem, TrackerPanel } from "./owlbear-tracker";
+import { TrackerFloating } from "./tracker-floating";
 import { useBoardUi } from "./ui";
 
 const copy = {
@@ -29,6 +32,11 @@ const copy = {
     hint: "Select shapes or images on the board to add them to the encounter.",
     error: "Could not load the tracker. Try again.",
     retry: "Try again",
+    presentation: "Show tracker in",
+    board: "Board piece",
+    drawer: "Gizmo gallery",
+    floating: "Floating window",
+    close: "Close window",
   },
   pl: {
     details: "Inicjatywa Owlbear",
@@ -42,6 +50,11 @@ const copy = {
     hint: "Zaznacz kształty lub obrazy na planszy, aby dodać je do spotkania.",
     error: "Nie udało się wczytać inicjatywy. Spróbuj ponownie.",
     retry: "Spróbuj ponownie",
+    presentation: "Miejsce wyświetlania",
+    board: "Element planszy",
+    drawer: "Galeria Gizmos",
+    floating: "Osobne okno",
+    close: "Zamknij okno",
   },
 };
 
@@ -54,7 +67,8 @@ function BoardEncounter({ editor, entry }: { editor: Editor; entry: Listing }) {
       const selectedIds = new Set(person.owner ? editor.getSelectedShapeIds() : []);
       const items: TrackerItem[] = [];
       for (const token of editor.getCurrentPageShapesSorted()) {
-        if (token.type !== "image" && token.type !== "geo") continue;
+        if ((token.type !== "image" && token.type !== "geo") || token.meta.owlbearInitiativePanel)
+          continue;
         if (editor.isShapeHidden(token)) continue;
         const value = initiativeValue.safeParse(token.meta[trackerKey]).data;
         if (!value && !selectedIds.has(token.id)) continue;
@@ -86,6 +100,7 @@ function BoardEncounter({ editor, entry }: { editor: Editor; entry: Listing }) {
     <>
       {person.owner && selected.length === 0 && <p>{labels.hint}</p>}
       <TrackerPanel
+        editor={editor}
         entry={entry}
         items={items}
         selected={selected}
@@ -106,119 +121,174 @@ function BoardEncounter({ editor, entry }: { editor: Editor; entry: Listing }) {
   );
 }
 
-const installation = z.object({ installed: z.boolean(), publisher: z.url() });
-
-async function trackerState(
-  keeper: PassKeeper,
-  method: "GET" | "PUT" | "DELETE",
-  signal: AbortSignal,
-) {
-  const res = await fetch(keeper.room + "/owlbear", {
-    method,
-    headers: { Authorization: "Bearer " + (await keeper.pass()) },
-    signal,
-  });
-  if (!res.ok) throw new Error("Tracker unavailable");
-  return installation.parse(await res.json());
-}
-
-export function OwlbearBoard({
-  editor,
-  keeper,
-  revision,
+function TrackerMenu({
+  labels,
+  docked,
+  encounter,
+  state,
+  canManage,
+  error,
+  busy,
+  choose,
+  remove,
+  openButton,
 }: {
-  editor: Editor;
-  keeper: PassKeeper;
-  revision: number;
+  labels: typeof copy.en;
+  docked: boolean;
+  encounter: ReactNode;
+  state: TrackerInstallation;
+  canManage: boolean;
+  error: boolean;
+  busy: boolean;
+  choose: (value: string) => void;
+  remove: () => void;
+  openButton: ReactNode;
 }) {
-  const { person, locale } = useBoardUi();
-  const labels = copy[locale === "pl" ? "pl" : "en"];
-  const [state, setState] = useState<z.infer<typeof installation> | null>(null);
-  const installed = state?.installed ?? null;
-  const publisher = state?.publisher ?? trackerOrigin;
-  const [entry, setEntry] = useState<Listing | null>(null);
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void trackerState(keeper, "GET", controller.signal).then(
-      (value) => {
-        if (controller.signal.aborted) return;
-        setState(value);
-        if (!value.installed) setEntry(null);
-      },
-      () => {
-        if (!controller.signal.aborted) setError(true);
-      },
-    );
-    return () => controller.abort();
-  }, [keeper, revision, attempt]);
-
-  async function action(remove: boolean) {
-    setError(false);
-    setBusy(true);
-    try {
-      if (remove) {
-        setState(await trackerState(keeper, "DELETE", AbortSignal.timeout(10_000)));
-        setEntry(null);
-      } else {
-        const listing = await readListing(publisher + "/manifest.json", [publisher]);
-        if (!installed) setState(await trackerState(keeper, "PUT", AbortSignal.timeout(10_000)));
-        setEntry(listing);
-      }
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-  if ((!installed && !person.owner) || (installed === null && !error)) return null;
   return (
     <details data-owlbear-install>
       <summary>{labels.details}</summary>
-      {!entry && installed !== null && (
+      {!docked && (
         <>
           <p>
             {labels.review}{" "}
-            <a href={publisher} target="_blank" rel="noreferrer">
-              {new URL(publisher).host}
+            <a href={state.publisher} target="_blank" rel="noreferrer">
+              {new URL(state.publisher).host}
             </a>
           </p>
-          <button
-            type="button"
-            data-gizmo-market-action
-            disabled={busy}
-            onClick={() => void action(false)}
-          >
-            {installed ? labels.open : labels.install}
+          {openButton}
+        </>
+      )}
+      {docked && encounter}
+      {canManage && (
+        <>
+          <label>
+            {labels.presentation}{" "}
+            <select
+              value={state.presentation}
+              disabled={busy}
+              onChange={(e) => choose(e.currentTarget.value)}
+            >
+              <option value="drawer">{labels.drawer}</option>
+              <option value="board">{labels.board}</option>
+              <option value="floating">{labels.floating}</option>
+            </select>
+          </label>
+          <button type="button" data-gizmo-market-action disabled={busy} onClick={remove}>
+            {labels.remove}
           </button>
         </>
       )}
-      {entry && installed && <BoardEncounter editor={editor} entry={entry} />}
       {error && <p role="alert">{labels.error}</p>}
-      {installed === null && error && (
-        <button
-          type="button"
-          onClick={() => {
-            setError(false);
-            setAttempt((value) => value + 1);
-          }}
-        >
-          {labels.retry}
-        </button>
-      )}
-      {installed && person.owner && (
-        <button
-          type="button"
-          data-gizmo-market-action
-          disabled={busy}
-          onClick={() => void action(true)}
-        >
-          {labels.remove}
-        </button>
-      )}
     </details>
+  );
+}
+
+type BoardTrackerProps = {
+  editor: Editor;
+  keeper: PassKeeper;
+  state: TrackerInstallation;
+  changed: (next: TrackerInstallation) => void;
+  slot: HTMLDivElement | null;
+  anchor: HTMLDivElement | null;
+};
+function useBoardTracker({ editor, keeper, state, changed, anchor }: BoardTrackerProps) {
+  const { person, locale } = useBoardUi();
+  const labels = copy[locale === "pl" ? "pl" : "en"];
+  const [entry, setEntry] = useState<Listing | null>(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const panel = state.installed && entry?.origin === state.publisher ? entry : null;
+
+  function run(task: Promise<void>) {
+    setError(false);
+    setBusy(true);
+    void task.catch(() => setError(true)).finally(() => setBusy(false));
+  }
+  async function open() {
+    const listing = await readListing(state.publisher + "/manifest.json", [state.publisher]);
+    if (!state.installed)
+      changed(await trackerState(keeper, "PUT", AbortSignal.timeout(10_000), state.publisher));
+    if (state.presentation === "board" && !anchor && person.owner)
+      placeTrackerWindow(editor, labels.details);
+    setEntry(listing);
+  }
+  async function present(mode: TrackerPresentation) {
+    const result = await trackerState(
+      keeper,
+      "PATCH",
+      AbortSignal.timeout(10_000),
+      state.publisher,
+      mode,
+    );
+    if (mode === "board") placeTrackerWindow(editor, labels.details);
+    else removeTrackerWindow(editor);
+    changed(result);
+  }
+  async function remove() {
+    changed(await trackerState(keeper, "DELETE", AbortSignal.timeout(10_000), state.publisher));
+    removeTrackerWindow(editor);
+    setEntry(null);
+  }
+  function choose(value: string) {
+    const mode = trackerPresentation(value);
+    if (mode) run(present(mode));
+  }
+  return {
+    owner: person.owner,
+    labels,
+    panel,
+    busy,
+    error,
+    open: () => run(open()),
+    remove: () => run(remove()),
+    choose,
+    close: () => setEntry(null),
+  };
+}
+export function OwlbearBoard(props: BoardTrackerProps) {
+  const { editor, state, slot, anchor } = props;
+  const { owner, labels, panel, busy, error, open, remove, choose, close } = useBoardTracker(props);
+  const openButton = (
+    <button type="button" data-gizmo-market-action disabled={busy} onClick={open}>
+      {state.installed ? labels.open : labels.install}
+    </button>
+  );
+  const encounter = panel ? <BoardEncounter editor={editor} entry={panel} /> : openButton;
+  if (!state.installed && !owner) return null;
+  return (
+    <>
+      {slot &&
+        createPortal(
+          <TrackerMenu
+            labels={labels}
+            docked={!!panel && state.presentation === "drawer"}
+            encounter={encounter}
+            state={state}
+            canManage={owner && state.installed}
+            error={error}
+            busy={busy}
+            choose={choose}
+            remove={remove}
+            openButton={openButton}
+          />,
+          slot,
+        )}
+      {state.installed &&
+        state.presentation === "board" &&
+        anchor &&
+        createPortal(
+          <div data-owlbear-install="">
+            <h2>{labels.details}</h2>
+            {encounter}
+            {error && <p role="alert">{labels.error}</p>}
+          </div>,
+          anchor,
+        )}
+      {panel && state.presentation === "floating" && (
+        <TrackerFloating title={labels.details} closeLabel={labels.close} close={close}>
+          {encounter}
+        </TrackerFloating>
+      )}
+    </>
   );
 }

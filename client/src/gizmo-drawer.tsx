@@ -14,9 +14,11 @@ import {
 
 import "./gizmo-drawer.css";
 
+import type { DrawerCommit } from "../../src/gizmo-contract";
 import type { GizmoRequest, InstalledGizmo } from "../../src/gizmo-packages";
 import type { DeckActions } from "./deck";
 
+import { DrawerArtifact } from "./drawer-artifacts";
 import {
   gizmoSoundsEnabled,
   setGizmoSoundsEnabled,
@@ -457,12 +459,49 @@ function useMarketplaceRoute({
   };
 }
 
+function RemovePiece({
+  piece,
+  remove,
+  disabled,
+}: {
+  piece: Piece;
+  remove: (url: string) => Promise<void>;
+  disabled: boolean;
+}) {
+  const { copy, locale } = useGizmoUi();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const name = piece.manifest.name[locale === "pl" ? "pl" : "en"];
+  async function uninstall() {
+    setBusy(true);
+    setFailed(false);
+    await remove(piece.url)
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  }
+  return (
+    <>
+      <button
+        type="button"
+        data-gizmo-remove
+        disabled={disabled || busy}
+        aria-label={copy.gizmoRemove + " " + name}
+        onClick={() => void uninstall()}
+      >
+        {copy.gizmoRemove}
+      </button>
+      {failed && <span role="alert">{copy.gizmoRemoveFailed}</span>}
+    </>
+  );
+}
+
 export function GizmoDrawer({
   editor,
   online,
   deck,
   pieces,
   install,
+  remove,
   marketplace = [],
   request,
   requested = [],
@@ -472,13 +511,16 @@ export function GizmoDrawer({
   status,
   seats,
   children,
+  saveDrawer,
 }: {
   children?: ReactNode;
+  saveDrawer?: (update: DrawerCommit) => Promise<boolean>;
   seats?: string[];
   editor: Editor;
   online: boolean;
   deck: DeckActions;
   pieces: readonly Piece[];
+  remove?: (url: string) => Promise<void>;
   marketplace?: readonly GizmoListing[];
   install?: (url: string) => Promise<Piece>;
   request?: (url: string) => Promise<RequestStatus>;
@@ -489,6 +531,12 @@ export function GizmoDrawer({
   status?: string;
 }) {
   const { copy, locale, close: closePanel } = useGizmoUi();
+  const placeable = pieces.filter(
+    (p) => p.manifest.kind !== "artifact" || p.manifest.presentation !== "drawer",
+  );
+  const tools = pieces.filter(
+    (p) => p.manifest.kind === "artifact" && p.manifest.presentation === "drawer",
+  );
   const dismiss = useCallback(() => {
     closePanel("gizmos");
     editor
@@ -549,6 +597,7 @@ export function GizmoDrawer({
           back={back}
           dismiss={dismiss}
         />
+        {children}
         {marketplaceOpen ? (
           <Marketplace
             entries={marketplace}
@@ -563,35 +612,53 @@ export function GizmoDrawer({
           />
         ) : (
           <>
-            {pieces.length > 0 && (
+            {tools.map((piece) => (
+              <div key={piece.url} data-drawer-tool="">
+                <DrawerArtifact
+                  piece={piece}
+                  save={saveDrawer}
+                  online={online}
+                  arrival={piece.url === arriving ? arrivalTile : undefined}
+                />
+                {remove && <RemovePiece piece={piece} remove={remove} disabled={!online || busy} />}
+              </div>
+            ))}
+            {placeable.length > 0 && (
               <div data-gizmo-compartment>
-                {pieces.map((piece) => (
-                  <button
-                    type="button"
-                    data-gizmo-piece={piece.manifest.kind}
-                    data-lifted={drag?.piece === piece || undefined}
-                    key={piece.url}
-                    ref={piece.url === arriving ? arrivalTile : undefined}
-                    disabled={busy || !online}
-                    onPointerDown={(event) => grab(event, piece)}
-                    onClick={(e) => {
-                      if (e.detail === 0) void place(piece, editor.getViewportPageBounds().center);
-                    }}
-                  >
-                    <span data-gizmo-display aria-hidden="true">
-                      <Miniature piece={piece} />
-                    </span>
-                    <span>{piece.manifest.name[locale === "pl" ? "pl" : "en"]}</span>
-                  </button>
+                {placeable.map((piece) => (
+                  <div key={piece.url} data-gizmo-slot>
+                    <button
+                      type="button"
+                      data-gizmo-piece={piece.manifest.kind}
+                      data-lifted={drag?.piece === piece || undefined}
+                      ref={piece.url === arriving ? arrivalTile : undefined}
+                      disabled={busy || !online}
+                      onPointerDown={(event) => grab(event, piece)}
+                      onClick={(e) => {
+                        if (e.detail === 0)
+                          void place(piece, editor.getViewportPageBounds().center);
+                      }}
+                    >
+                      <span data-gizmo-display aria-hidden="true">
+                        <Miniature piece={piece} />
+                      </span>
+                      <span>{piece.manifest.name[locale === "pl" ? "pl" : "en"]}</span>
+                    </button>
+                    {remove && (
+                      <RemovePiece piece={piece} remove={remove} disabled={!online || busy} />
+                    )}
+                  </div>
                 ))}
               </div>
             )}
-            <DrawerStatus
-              failed={failed}
-              status={status}
-              online={online}
-              hasPieces={pieces.length > 0}
-            />
+            {(placeable.length > 0 || tools.length === 0) && (
+              <DrawerStatus
+                failed={failed}
+                status={status}
+                online={online}
+                hasPieces={placeable.length > 0}
+              />
+            )}
             {canBrowse && (
               <button type="button" data-gizmo-open-market ref={marketLink} onClick={browse}>
                 {copy.gizmoBrowse}
@@ -599,7 +666,6 @@ export function GizmoDrawer({
             )}
           </>
         )}
-        {children}
       </dialog>
       {drag && <CarriedPiece drag={drag} />}
     </>

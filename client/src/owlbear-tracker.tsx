@@ -1,10 +1,11 @@
 /* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw identifies tokens by TLShapeId. */
-import type { TLShapeId } from "tldraw";
+import type { Editor, TLShapeId } from "tldraw";
 
 import { useEffect, useId, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
 
-import { trackerOrigins } from "../../src/owlbear-practice-source";
+import { type Listing, initiativeValue, trackerKey } from "./owlbear-extension";
+import { navigateTracker, navigationFields } from "./owlbear-navigation";
 
 const theme = {
   mode: "LIGHT",
@@ -13,10 +14,7 @@ const theme = {
   background: { default: "#fffefa", paper: "#fffefa" },
   text: { primary: "#242a24", secondary: "#545d52", disabled: "#777b74" },
 };
-export const trackerKey = "rodeo.owlbear.initiative-tracker/metadata";
-export const initiativeValue = z.object({ count: z.string().max(60), active: z.boolean() });
 const menu = "rodeo.owlbear.initiative-tracker/menu/toggle";
-export type Listing = { name: string; origin: string; panel: string; width: number };
 type TrackerReply = {
   ready?: boolean;
   theme?: typeof theme;
@@ -30,7 +28,7 @@ const envelope = z.object({
   data: z
     .object({
       id: z.string().optional(),
-      ids: z.array(z.string()).max(128).optional(),
+      ...navigationFields,
       height: z.number().optional(),
       updates: z
         .array(
@@ -48,11 +46,6 @@ const envelope = z.object({
     })
     .optional(),
 });
-const listingManifest = z.object({
-  manifest_version: z.literal(1),
-  name: z.string().min(1).max(100),
-  action: z.object({ popover: z.string(), width: z.number().optional() }),
-});
 export type TrackerItem = {
   id: TLShapeId;
   type: string;
@@ -64,6 +57,7 @@ export type TrackerItem = {
 };
 export type InitiativeValue = { count: string; active: boolean };
 export function TrackerPanel({
+  editor,
   entry,
   items,
   selected,
@@ -71,6 +65,7 @@ export function TrackerPanel({
   owner,
   labels,
 }: {
+  editor: Editor;
   entry: Listing;
   items: TrackerItem[];
   selected: TrackerItem[];
@@ -91,7 +86,7 @@ export function TrackerPanel({
     const message = envelope.safeParse(event.data).data;
     if (!message || message.ref !== ref) return;
     const scene = items;
-    let result: TrackerReply = {};
+    let result: TrackerReply | ReturnType<typeof navigateTracker> = {};
     switch (message.id) {
       case "OBR_SCENE_IS_READY":
         result = { ready: true };
@@ -140,6 +135,8 @@ export function TrackerPanel({
         break;
       }
       default:
+        result = navigateTracker(editor, message.id, message.data ?? {}, scene);
+        if (result !== null) break;
         if (message.nonce)
           sender.postMessage(
             { id: message.id + "_ERROR" + message.nonce, data: "Unsupported tracker operation" },
@@ -178,6 +175,7 @@ export function TrackerPanel({
       />
       <button
         type="button"
+        data-gizmo-market-action
         hidden={!owner}
         disabled={!registered || selected.length === 0}
         onClick={() =>
@@ -194,39 +192,4 @@ export function TrackerPanel({
       </button>
     </>
   );
-}
-
-export async function readListing(
-  source: string,
-  origins = trackerOrigins(new URL(location.href)),
-) {
-  const url = new URL(source);
-  if (
-    !origins.includes(url.origin) ||
-    url.origin === location.origin ||
-    url.href !== url.origin + "/manifest.json"
-  )
-    throw new Error("Use the Initiative Tracker manifest URL.");
-  const res = await fetch(url, {
-    credentials: "omit",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error("The publisher did not serve the manifest.");
-  const manifest = listingManifest.safeParse(await res.json()).data;
-  if (!manifest) throw new Error("Expected an Owlbear v1 popover.");
-  const panel = new URL(manifest.action.popover, url);
-  if (
-    panel.origin !== url.origin ||
-    panel.protocol !== url.protocol ||
-    panel.username ||
-    panel.password
-  )
-    throw new Error("The panel must come from the manifest publisher.");
-  return {
-    name: manifest.name,
-    origin: url.origin,
-    panel: panel.href,
-    width: Number(manifest.action.width) || 250,
-  };
 }

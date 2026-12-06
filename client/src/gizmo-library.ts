@@ -1,7 +1,4 @@
 import type { GizmoAction } from "../../src/gizmo-contract";
-
-export type { GizmoAction } from "../../src/gizmo-contract";
-
 import type { PassKeeper } from "./bootstrap";
 
 import registry from "../../gizmos/registry.json";
@@ -11,6 +8,8 @@ import {
   type InstalledGizmo,
   normalizeManifest,
 } from "../../src/gizmo-packages";
+
+export type { GizmoAction } from "../../src/gizmo-contract";
 
 export async function loadPracticeGizmo(url: string) {
   if (!registry.some((entry) => entry.url === url)) throw new Error("Unknown practice package");
@@ -43,6 +42,16 @@ export async function installGizmo(keeper: PassKeeper, url: string) {
   if (!response.ok) throw new Error("Install failed");
   const piece: InstalledGizmo = await response.json();
   return piece;
+}
+
+export async function removeGizmo(keeper: PassKeeper, url: string) {
+  const response = await fetch(`${keeper.room}/gizmos`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${await keeper.pass()}`, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ url }),
+  });
+  if (!response.ok) throw new Error("Remove failed");
 }
 
 export async function roomGizmoRequests(keeper: PassKeeper, signal: AbortSignal) {

@@ -28,6 +28,8 @@ import { playGizmoCue, springGizmo } from "./gizmo-feedback";
 import { useGizmoAction, useInstalledGizmo } from "./gizmo-installed";
 import { useGizmoUi } from "./gizmo-ui";
 import { InitiativeRail } from "./initiative-rail";
+import { TrackerWindow } from "./owlbear-anchor";
+import { isTrackerWindow } from "./owlbear-placement";
 import { SpotlightRail } from "./spotlight-rail";
 import { SpotlightSliders } from "./spotlight-sliders";
 import { MAX_TRACKER_SEATS, type TrackerControls } from "./tracker-controls";
@@ -112,6 +114,7 @@ export function placeGizmoGeo(
   locale: string,
 ) {
   const { kind, name, preview, width, height } = piece.manifest;
+  if (piece.manifest.kind === "artifact" && piece.manifest.presentation === "drawer") return false;
   if (editor.getIsReadonly() || kind === "deck" || !isGizmoAssetUrl(preview)) return false;
   const seats = names.slice(0, MAX_TRACKER_SEATS).map((name, id) => ({ id, name, marks: 0 }));
   if (seats.length === 0)
@@ -601,7 +604,8 @@ function RuleButton({
     if (!act || readonly || status === "pending") return;
     setStatus("pending");
     // WARNING: Keep the action id after a lost response so retrying cannot advance the round twice.
-    const id = (retryId.current ??= crypto.randomUUID());
+    const id = retryId.current ?? crypto.randomUUID();
+    retryId.current = id;
     try {
       await act({ id, page: editor.getCurrentPageId(), button: shape.id });
       retryId.current = null;
@@ -648,68 +652,72 @@ function StandardGeo({ util, shape }: { util: GeoShapeUtil; shape: TLGeoShape })
   return GeoShapeUtil.prototype.component.call(util, shape);
 }
 
-function InstalledPiece({
-  util,
-  shape,
-  state,
-}: {
-  util: GizmoGeoUtil;
-  shape: TLGeoShape;
-  state: Actuator | Tracker | ArtifactState;
-}) {
-  const installed = useInstalledGizmo(state.url);
-  const manifest = installed?.manifest;
-  if (
-    manifest?.preview === state.preview &&
+function matchesPiece(
+  manifest: InstalledGizmo["manifest"],
+  state: Tracker | Actuator | ArtifactState,
+) {
+  return (
+    manifest.preview === state.preview &&
     manifest.name.en === state.name.en &&
     manifest.name.pl === state.name.pl
-  ) {
-    if (
-      state.kind === "tracker" &&
-      manifest.kind === "tracker" &&
-      state.layout === manifest.layout
-    ) {
-      if (state.layout)
-        return (
-          <TableTracker editor={util.editor} shape={shape} state={state} manifest={manifest} />
-        );
-      return <TrackerPiece editor={util.editor} shape={shape} state={state} />;
-    }
-    if (state.kind === "artifact" && manifest.kind === "artifact")
-      return (
-        <ArtifactPiece
-          key={state.url}
-          editor={util.editor}
-          piece={shape}
-          state={state}
-          html={manifest.html}
-        />
-      );
-    if (state.kind === "button" && manifest.kind === "button" && manifest.rule)
-      return (
-        <RuleButton
-          editor={util.editor}
-          shape={shape}
-          state={state}
-          initial={manifest.rule.initialRound}
-        />
-      );
-    if (state.kind === "button" && manifest.kind === "button")
-      return (
-        <Pressable
-          editor={util.editor}
-          shape={shape}
-          state={state}
-          burst={manifest.burst}
-          shake={manifest.effect === "shake"}
-        />
-      );
-  }
-  return <StandardGeo util={util} shape={shape} />;
+  );
+}
+
+type PieceView = {
+  util: GizmoGeoUtil;
+  shape: TLGeoShape;
+  state: Tracker | Actuator | ArtifactState;
+};
+function viewFor({ util, shape, state }: PieceView, manifest: InstalledGizmo["manifest"]) {
+  if (state.kind === "tracker" && manifest.kind === "tracker" && state.layout === manifest.layout)
+    return state.layout ? (
+      <TableTracker editor={util.editor} shape={shape} state={state} manifest={manifest} />
+    ) : (
+      <TrackerPiece editor={util.editor} shape={shape} state={state} />
+    );
+  if (
+    state.kind === "artifact" &&
+    manifest.kind === "artifact" &&
+    manifest.presentation !== "drawer"
+  )
+    return (
+      <ArtifactPiece
+        key={state.url}
+        editor={util.editor}
+        piece={shape}
+        state={state}
+        html={manifest.html}
+      />
+    );
+  if (state.kind === "button" && manifest.kind === "button")
+    return manifest.rule ? (
+      <RuleButton
+        editor={util.editor}
+        shape={shape}
+        state={state}
+        initial={manifest.rule.initialRound}
+      />
+    ) : (
+      <Pressable
+        editor={util.editor}
+        shape={shape}
+        state={state}
+        burst={manifest.burst}
+        shake={manifest.effect === "shake"}
+      />
+    );
+  return null;
+}
+
+function InstalledPiece(props: PieceView) {
+  const manifest = useInstalledGizmo(props.state.url)?.manifest;
+  const view = manifest && matchesPiece(manifest, props.state) && viewFor(props, manifest);
+  return view || <StandardGeo util={props.util} shape={props.shape} />;
 }
 
 export class GizmoGeoUtil extends GeoShapeUtil {
   override component(shape: TLGeoShape) {
+    if (isTrackerWindow(shape)) return <TrackerWindow piece={shape} />;
     const state = readPiece(shape);
     return state ? (
       <InstalledPiece util={this} shape={shape} state={state} />

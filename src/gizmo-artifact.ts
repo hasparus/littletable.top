@@ -5,6 +5,9 @@ import type { InstalledGizmo } from "./gizmo-packages";
 import { pagePlacement } from "./deck";
 import { type ArtifactCommit, artifactState } from "./gizmo-contract";
 
+function isPlaceable(piece: InstalledGizmo | null) {
+  return piece?.manifest.kind === "artifact" && piece.manifest.presentation !== "drawer";
+}
 export function changeArtifact(
   store: {
     get(id: TLRecord["id"]): TLRecord | undefined;
@@ -20,7 +23,7 @@ export function changeArtifact(
     !artifactState.isValid(current) ||
     current.url !== command.url ||
     current.revision !== command.revision ||
-    installed(current.url)?.manifest.kind !== "artifact"
+    !isPlaceable(installed(current.url))
   )
     return false;
   const placement = pagePlacement(store, piece, command.page);

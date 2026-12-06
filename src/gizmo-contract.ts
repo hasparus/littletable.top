@@ -25,10 +25,15 @@ export const artifactState = T.object({
 });
 export type ArtifactState = T.TypeOf<typeof artifactState>;
 export const artifactCommit = T.object({
-  piece: idValidator<`shape:${string}`>("shape"),
+  piece: idValidator<Extract<TLRecord, { type: "geo" }>["id"]>("shape"),
   page: pageIdValidator,
   url: T.string,
   revision: T.integer,
   value: artifactValue,
 });
 export type ArtifactCommit = T.TypeOf<typeof artifactCommit>;
+
+export const gizmoRemoval = T.object({ gizmoRemoved: T.string });
+
+export const drawerCommit = T.object({ url: T.string, revision: T.integer, value: artifactValue });
+export type DrawerCommit = T.TypeOf<typeof drawerCommit>;

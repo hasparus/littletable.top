@@ -1,3 +1,5 @@
+import type { DrawerCommit } from "./gizmo-contract";
+
 import { readCapped, sha256Hex, sniff } from "./file-store";
 import {
   gizmoSource,
@@ -10,7 +12,7 @@ import { imageDimensions } from "./image-size";
 
 type Source = NonNullable<ReturnType<typeof gizmoSource>>;
 type FetchFile = (url: string, init: RequestInit) => Promise<Response>;
-type Stored = { url: string; manifest: string };
+type Stored = { url: string; manifest: string; value?: string | null; revision?: number | null };
 const problem = (status: number, error: string) => ({ error, status });
 const MAX_PACKAGES = 32;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -18,7 +20,12 @@ const MAX_MANIFEST_BYTES = 64 * 1024;
 
 function deserialize(row: Stored) {
   const manifest = installedManifestSchema.validate(JSON.parse(row.manifest));
-  return { url: row.url, manifest };
+  return {
+    url: row.url,
+    manifest,
+    ...(row.value != null &&
+      row.revision != null && { drawer: { value: row.value, revision: row.revision } }),
+  };
 }
 
 export function readInstalledGizmo(sql: SqlStorage, url: string) {
@@ -102,21 +109,62 @@ async function loadManifest(fetchFile: FetchFile, source: Source, board: string)
 }
 
 export class GizmoStore {
+  private readonly inFlight = new Set<Set<string>>();
   private readonly pending = new Map<string, ReturnType<typeof loadManifest>>();
   constructor(
     private readonly sql: SqlStorage,
     private readonly fetchFile: FetchFile,
   ) {
     sql.exec(
+      "CREATE TABLE IF NOT EXISTS gizmo_drawer_state (url TEXT PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL)",
+    );
+    sql.exec(
       "CREATE TABLE IF NOT EXISTS gizmo_packages (url TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, manifest TEXT NOT NULL, paths TEXT NOT NULL)",
     );
   }
 
+  async trackRemoval<T>(work: (available: (url: string) => boolean) => Promise<T>) {
+    const removed = new Set<string>();
+    this.inFlight.add(removed);
+    try {
+      return await work((url) => !removed.has(url));
+    } finally {
+      this.inFlight.delete(removed);
+    }
+  }
+
+  remove(url: string) {
+    if (gizmoSource(url)?.url !== url) return false;
+    this.sql.exec("DELETE FROM gizmo_drawer_state WHERE url=?", url);
+    this.sql.exec("DELETE FROM gizmo_packages WHERE url=?", url);
+    for (const removed of this.inFlight) removed.add(url);
+    return true;
+  }
+
   list() {
     return this.sql
-      .exec<Stored>("SELECT url, manifest FROM gizmo_packages ORDER BY rowid")
+      .exec<Stored>(
+        "SELECT p.url, p.manifest, d.revision, d.value FROM gizmo_packages p LEFT JOIN gizmo_drawer_state d ON d.url=p.url ORDER BY p.rowid",
+      )
       .toArray()
       .map(deserialize);
+  }
+
+  saveDrawer({ url, revision, value }: DrawerCommit) {
+    const piece = readInstalledGizmo(this.sql, url);
+    if (piece?.manifest.kind !== "artifact" || piece.manifest.presentation !== "drawer")
+      return false;
+    const last = this.sql
+      .exec<{ revision: number }>("SELECT revision FROM gizmo_drawer_state WHERE url=?", url)
+      .toArray()[0];
+    if ((last?.revision ?? 0) !== revision) return false;
+    this.sql.exec(
+      "INSERT OR REPLACE INTO gizmo_drawer_state(url,revision,value) VALUES(?,?,?)",
+      url,
+      revision + 1,
+      value,
+    );
+    return true;
   }
 
   private full() {
@@ -126,10 +174,22 @@ export class GizmoStore {
     );
   }
 
-  async install(
+  install(
     board: string,
     input: string,
     authorized: () => boolean,
+    onInstalled?: (url: string) => void,
+  ) {
+    return this.trackRemoval((available) =>
+      this.installRevision(board, input, authorized, available, onInstalled),
+    );
+  }
+
+  private async installRevision(
+    board: string,
+    input: string,
+    authorized: () => boolean,
+    available: (url: string) => boolean,
     onInstalled?: (url: string) => void,
   ) {
     if (!authorized()) return problem(403, "Forbidden");
@@ -138,6 +198,7 @@ export class GizmoStore {
     );
     if (!authorized()) return problem(403, "Forbidden");
     if ("error" in source) return source;
+    if (!available(source.url)) return problem(409, "Package removed");
     const existing = readInstalledGizmo(this.sql, source.url);
     if (existing) {
       onInstalled?.(existing.url);
@@ -153,6 +214,7 @@ export class GizmoStore {
     }
     const loaded = await pending;
     if (!authorized()) return problem(403, "Forbidden");
+    if (!available(source.url)) return problem(409, "Package removed");
     if ("error" in loaded) return loaded;
     const installed = readInstalledGizmo(this.sql, source.url);
     if (installed) {

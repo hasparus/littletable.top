@@ -38,5 +38,21 @@
     },
     "thumbnail": "/gizmos/initiative/thumbnail.webp",
     "url": "https://github.com/hasparus/littletable.top/blob/b2dced8589617f2d52d7bdfbb6ae0e2e3a6d34cf/gizmos/initiative/gizmo.json"
+  },
+  {
+    "name": {
+      "en": "Round counter",
+      "pl": "Licznik rund"
+    },
+    "thumbnail": "/gizmos/round-counter/dial.webp",
+    "url": "https://github.com/hasparus/littletable.top/blob/44c310bee799f62136e8dbf3b7f4256913dcbb1e/gizmos/round-counter/gizmo.json"
+  },
+  {
+    "name": {
+      "en": "Camp watch",
+      "pl": "Warta obozowa"
+    },
+    "thumbnail": "/gizmos/camp-watch/preview.webp",
+    "url": "https://github.com/hasparus/littletable.top/blob/44c310bee799f62136e8dbf3b7f4256913dcbb1e/gizmos/camp-watch/gizmo.json"
   }
 ]

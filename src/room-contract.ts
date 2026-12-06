@@ -63,5 +63,10 @@ export type RoomDocumentCalls = {
     grant: BoardGrant,
     request: { runId?: string; scope: DocumentScope },
   ): Promise<"revoked" | DocumentSnapshot>;
+  proposeGizmo(
+    grant: BoardGrant,
+    requester: string,
+    url: string,
+  ): Promise<"revoked" | { id: number; status: string } | { error: string; status: number }>;
   revokeMcpGrants(board: string, version: number): Promise<void>;
 };

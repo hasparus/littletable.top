@@ -1,3 +1,5 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +8,7 @@ import {
   normalizeManifest,
   type InstalledGizmo,
 } from "../src/gizmo-packages";
+import { GizmoStore } from "../src/gizmo-store";
 import { call, linkReset, pass } from "./support";
 
 const prefix = "https://github.com/test/gizmos/blob/" + "1".repeat(40) + "/";
@@ -108,5 +111,25 @@ describe("Gizmo packages", () => {
     expect(() => normalizeManifest({ ...manifest, script: "app.js" }, (path) => path)).toThrow();
     expect(gizmoSource(source.replace("/deck/", "/deck/../"))).toBeNull();
     expect(gizmoSource(source + "?raw=true")).toBeNull();
+  });
+});
+
+it("cancels an install which was resolving a branch when the owner removed its revision", async () => {
+  const board = "gizmo-pending-remove";
+  const namespace = (env as unknown as { BoardRoom: DurableObjectNamespace }).BoardRoom;
+  await runInDurableObject(namespace.get(namespace.idFromName(board)), async (_room, state) => {
+    let resolveBranch!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      resolveBranch = resolve;
+    });
+    const store = new GizmoStore(state.storage.sql, async () => {
+      await waiting;
+      return new Response("1".repeat(40));
+    });
+    const installing = store.install(board, source.replace("1".repeat(40), "main"), () => true);
+    store.remove(source);
+    resolveBranch();
+    expect(await installing).toMatchObject({ status: 409 });
+    expect(store.list()).toEqual([]);
   });
 });

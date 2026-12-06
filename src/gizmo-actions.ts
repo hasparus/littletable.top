@@ -60,12 +60,13 @@ export async function changeRound(
   drawing: Pick<SQLiteSyncStorage<TLRecord>, "transaction">,
   storage: DurableObjectStorage,
   command: GizmoAction,
-  admitted: () => boolean,
+  admitted: (url?: string) => boolean,
   evaluate: (source: string, round: number) => Promise<number | null>,
 ) {
   if (!admitted()) return gizmoProblem(403, "Forbidden");
   const target = drawing.transaction((store) => buttonAt(store, command)).result;
   if (!target) return gizmoProblem(409, "Button unavailable");
+  if (!admitted(target.url)) return gizmoProblem(409, "Package removed");
   const manifest = readInstalledGizmo(storage.sql, target.url)?.manifest;
   if (manifest?.kind !== "button" || !manifest.rule) return gizmoProblem(409, "Rule unavailable");
   const key = "gizmoRule:" + command.button;
@@ -75,7 +76,7 @@ export async function changeRound(
   if (previous) return { round: previous.round };
   const round = await evaluate(manifest.rule.source, saved?.round ?? manifest.rule.initialRound);
   if (!roundNumber.isValid(round)) return gizmoProblem(422, "Rule did not return a valid round");
-  if (!admitted()) return gizmoProblem(403, "Forbidden");
+  if (!admitted(target.url)) return gizmoProblem(403, "Forbidden");
   return drawing.transaction((store) => {
     const latest = buttonAt(store, command);
     if (!latest || latest.url !== target.url) return gizmoProblem(409, "Button changed");

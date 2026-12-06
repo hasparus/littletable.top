@@ -53,6 +53,28 @@ dialog[data-gizmo-marketplace] {
   background: var(--color-bg-tertiary);
 }
 
+[data-owlbear-install] {
+  padding: 0 0 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+[data-owlbear-install] summary {
+  padding: 10px 2px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+[data-owlbear-install] iframe {
+  display: block;
+  border: 0;
+}
+
+[data-owlbear-install] button {
+  margin: 4px 6px 4px 0;
+}
+
 [data-gizmo-compartment] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -61,6 +83,27 @@ dialog[data-gizmo-marketplace] {
   padding: 3px 6px 5px 3px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+[data-gizmo-slot] {
+  display: grid;
+  align-content: start;
+}
+
+[data-gizmo-remove] {
+  justify-self: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--color-foreground-secondary);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+[data-gizmo-remove]:enabled:hover {
+  background: var(--color-bg-tertiary);
+  color: var(--color-foreground);
 }
 
 [data-gizmo-piece] {
@@ -444,4 +487,68 @@ p[data-gizmo-review-source] {
 [data-gizmo-custom-status] a {
   overflow-wrap: anywhere;
   text-decoration: underline;
+}
+
+[data-drawer-tool] {
+  padding: 6px 0;
+}
+[data-drawer-artifact] > button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-weight: 600;
+}
+[data-drawer-artifact] iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 6px;
+}
+[data-owlbear-window] {
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-background);
+}
+[data-owlbear-content] {
+  height: 100%;
+  overflow: auto;
+  pointer-events: auto;
+}
+[data-owlbear-content] h2,
+[data-tracker-floating] h2 {
+  font-weight: 600;
+}
+[data-tracker-floating] {
+  position: absolute;
+  inset: auto auto 84px 20px;
+  z-index: 55;
+  margin: 0;
+  padding: 12px;
+  max-width: calc(100% - 24px);
+  max-height: 75%;
+  overflow: auto;
+  color: var(--color-foreground);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+[data-tracker-floating] header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+[data-tracker-floating] header h2 {
+  cursor: move;
+  touch-action: none;
+}
+[data-tracker-floating] header button {
+  min-width: 36px;
+  min-height: 36px;
 }

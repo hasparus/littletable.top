@@ -248,10 +248,11 @@ function placeDeck(
 ) {
   const { id, install, language, page, height, point } = command;
   const deckId = deckImageId(id);
+  const found = resolve(install);
+  if (found?.manifest.kind !== "deck") return null;
   const current = stackState(storage, deckId);
   if (current !== null) return current.install === install ? { deck: deckId } : null;
-  const found = resolve(install);
-  if (found?.manifest.kind !== "deck" || drawing.get(page)?.typeName !== "page") return null;
+  if (drawing.get(page)?.typeName !== "page") return null;
   const { manifest } = found;
   addImage(drawing, {
     height,
@@ -378,8 +379,7 @@ function stackState(storage: Decks, deck: string) {
 
 function playableDeck(
   drawing: Drawing,
-  resolve: ResolvePackage,
-  state: StackState,
+  found: InstalledGizmo | null,
   deck: BoardImage["id"],
   page: TLPageId,
 ) {
@@ -392,7 +392,6 @@ function playableDeck(
   )
     return null;
   const placement = pagePlacement(drawing, stack, page);
-  const found = resolve(state.install);
   if (!placement || found?.manifest.kind !== "deck") return null;
   return { stack, placement, manifest: found.manifest };
 }
@@ -410,7 +409,7 @@ function prepareDeck(
   const { deck, page } = command;
   const state = stackState(storage, deck);
   if (!state) return null;
-  const game = playableDeck(drawing, resolve, state, deck, page);
+  const game = playableDeck(drawing, resolve(state.install), deck, page);
   if (!game) return null;
   const { manifest } = game;
   if (command.action === "warm") {
@@ -455,10 +454,10 @@ function prepareDeck(
   return { face: card.src };
 }
 
-function cancelPickup(storage: Decks, command: DeckCancel) {
+function cancelPickup(storage: Decks, resolve: ResolvePackage, command: DeckCancel) {
   const { deck, id, page } = command;
   const state = stackState(storage, deck);
-  if (!state) return null;
+  if (!state || !resolve(state.install)) return null;
   const { reservation } = state;
   if (reservation?.id === id && reservation.page !== page) return null;
   if (state.recent.some((entry) => entry.id === id)) return { cancelled: true as const };
@@ -644,6 +643,8 @@ function drawDeck(drawing: Drawing, storage: Decks, resolve: ResolvePackage, com
   const { deck, id, language, page } = command;
   const state = stackState(storage, deck);
   if (!state) return null;
+  const found = resolve(state.install);
+  if (found?.manifest.kind !== "deck") return null;
   const previous = priorDeal(drawing, storage, resolve, state, deck, id);
   if (previous) return previous;
   const { reservation } = state;
@@ -651,7 +652,7 @@ function drawDeck(drawing: Drawing, storage: Decks, resolve: ResolvePackage, com
   const reserved = reservation?.id === id && reservation.page === page;
   if ((live && !reserved) || (command.prepared && !reserved) || state.closed?.includes(id))
     return null;
-  const game = playableDeck(drawing, resolve, state, deck, page);
+  const game = playableDeck(drawing, found, deck, page);
   if (!game) return null;
   const { stack, placement, manifest } = game;
   const remaining =
@@ -747,7 +748,7 @@ export function changeDeck(
     case "prepare":
       return prepareDeck(drawing, storage, resolve, command);
     case "cancel":
-      return cancelPickup(storage, command);
+      return cancelPickup(storage, resolve, command);
     case "flip":
       return flipDeck(drawing, storage, resolve, command);
   }

@@ -46,6 +46,7 @@ export default Alchemy.Stack(
       throw new Error("Set MCP_AUTHKIT_ORIGIN to the HTTPS issuer origin");
     }
     const tabletop = yield* Tabletop("Tabletop", {
+      trackerPublisher: yield* Config.String("OWLBEAR_TRACKER_ORIGIN").pipe(Config.withDefault("")),
       displayName: "Little Table",
       domain: primary === undefined || domain === "" ? undefined : { primary },
       feedback,

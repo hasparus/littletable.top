@@ -11,6 +11,9 @@ const RENDERER = `<script>
 addEventListener("message", function start(event) {
   if (event.source !== parent || event.data?.type !== "initialize" || !event.ports[0]) return;
   removeEventListener("message", start);
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) {
+    Object.defineProperty(window, name, {value: undefined, writable: false, configurable: false});
+  }
   const port = event.ports[0];
   let snapshot = event.data.snapshot;
   let waiting;
@@ -67,6 +70,7 @@ export function gizmoFrame(request: Request, renderer: boolean) {
           frame +
           "; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
         "Referrer-Policy": "no-referrer",
+        "X-DNS-Prefetch-Control": "off",
         "Cache-Control": "no-cache",
         "X-Content-Type-Options": "nosniff",
         "Permissions-Policy":

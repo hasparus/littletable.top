@@ -19,13 +19,13 @@ import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
 import { gizmoAction } from "./gizmo-actions";
-import { artifactCommit } from "./gizmo-contract";
+import { artifactCommit, drawerCommit } from "./gizmo-contract";
 import { gizmoFrame } from "./gizmo-frame";
 import { gizmoDecision, gizmoInstallRequest } from "./gizmo-packages";
 import { submitGizmo } from "./gizmo-submissions";
 import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
-import { trackerOrigin } from "./owlbear-practice-source";
+import { trackerOrigin, trackerPresentation } from "./owlbear-practice-source";
 import {
   type Pass,
   publicKeyFrom,
@@ -132,7 +132,7 @@ const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
 const GIZMO_ASSET = /^\/rooms\/([\w-]{1,64})\/gizmo-assets\/([a-f\d]{64})\/([\w./-]{1,240})$/u;
 const ACTION =
-  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|gizmos|owlbear|gizmo-requests|gizmo-actions|gizmo-state|link|rolls?|deck|search|summon)$/u;
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|gizmos|owlbear|gizmo-requests|gizmo-actions|gizmo-state|gizmo-drawer-state|link|rolls?|deck|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -217,7 +217,10 @@ async function rooms(
     return new Response("Not found", { status: 404 });
   }
   if (
-    (action === "deck" || action === "gizmo-actions" || action === "gizmo-state") &&
+    (action === "deck" ||
+      action === "gizmo-actions" ||
+      action === "gizmo-state" ||
+      action === "gizmo-drawer-state") &&
     (secret || board === PUBLIC_BOARD || request.method !== "POST")
   ) {
     return new Response(null, { status: 404 });
@@ -245,19 +248,36 @@ async function rooms(
     );
   }
   if (action === "owlbear") {
-    if (secret || board === PUBLIC_BOARD || !["GET", "PUT", "DELETE"].includes(request.method))
+    if (
+      secret ||
+      board === PUBLIC_BOARD ||
+      !["GET", "PUT", "PATCH", "DELETE"].includes(request.method)
+    )
       return new Response(null, { status: 404 });
     const pass = await passOf(bearer(request));
     if (pass === null) return new Response(null, { status: 403 });
     const publisher = config.trackerPublisher ?? trackerOrigin;
+    if (
+      ["PUT", "PATCH"].includes(request.method) &&
+      request.headers.get("X-Tracker-Publisher") !== publisher
+    )
+      return new Response(null, { status: 409 });
     if (publisher === url.origin) return new Response(null, { status: 503 });
-    const state = await room.owlbearTracker(pass, request.method, publisher);
+    const presentation = trackerPresentation(request.headers.get("X-Tracker-Presentation"));
+    if (request.method === "PATCH" && !presentation) return new Response(null, { status: 400 });
+    const state = await room.owlbearTracker(pass, request.method, publisher, presentation);
+    if (state === "uninstalled") return new Response(null, { status: 409 });
     return state === "forbidden"
       ? new Response(null, { status: 403 })
       : answer({ ...state, publisher });
   }
   if (action === "gizmos" || action === "gizmo-requests") {
-    if (secret || board === PUBLIC_BOARD || (request.method !== "GET" && request.method !== "POST"))
+    const remove = action === "gizmos" && request.method === "DELETE";
+    if (
+      secret ||
+      board === PUBLIC_BOARD ||
+      (!remove && request.method !== "GET" && request.method !== "POST")
+    )
       return new Response(null, { status: 404 });
     const pass = await passOf(bearer(request));
     if (pass === null) return new Response(null, { status: 403 });
@@ -273,6 +293,10 @@ async function rooms(
     });
     if (body === "too-large") return new Response(null, { status: 413 });
     const input: unknown = await new Response(body).json().catch(() => null);
+    if (remove)
+      return new Response(null, {
+        status: gizmoInstallRequest.isValid(input) ? await room.removeGizmo(pass, input.url) : 400,
+      });
     const result = gizmoInstallRequest.isValid(input)
       ? action === "gizmos"
         ? await room.installGizmo(pass, input.url)
@@ -320,13 +344,22 @@ async function rooms(
     forwarded.headers.set(AVATAR_HEADER, avatar ?? "");
     return room.fetch(forwarded);
   }
-  if (action === "deck" || action === "gizmo-actions" || action === "gizmo-state") {
+  if (
+    action === "deck" ||
+    action === "gizmo-actions" ||
+    action === "gizmo-state" ||
+    action === "gizmo-drawer-state"
+  ) {
     const body = await readCapped(request.body, {
       declared: Number(request.headers.get("Content-Length")),
-      max: action === "gizmo-state" ? 32 * 1024 : 1024,
+      max: action === "gizmo-state" || action === "gizmo-drawer-state" ? 32 * 1024 : 1024,
     });
     if (body === "too-large") return new Response(null, { status: 413 });
     const value: unknown = await new Response(body).json().catch(() => null);
+    if (action === "gizmo-drawer-state") {
+      if (!drawerCommit.isValid(value)) return new Response(null, { status: 400 });
+      return new Response(null, { status: await room.saveDrawerArtifact(pass, value) });
+    }
     if (action === "gizmo-state") {
       if (!artifactCommit.isValid(value)) return new Response(null, { status: 400 });
       return new Response(null, { status: await room.saveArtifact(pass, value) });
