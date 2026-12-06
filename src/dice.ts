@@ -3,6 +3,7 @@ import type { Json } from "./json";
 
 import { DIE_SIDES, MAX_DICE, MAX_TRAY_ASPECT, MIN_TRAY_ASPECT } from "./limits";
 
+export { rollDie } from "./roll-die";
 export type { Roll } from "./dice-notation";
 
 export function parsePool(body: unknown): number[] | null {
@@ -28,15 +29,6 @@ export function parseAspect(value: Json | undefined) {
   if (value === undefined) return;
   const aspect = Number.isFinite(value) ? Number(value) : Number.NaN;
   return aspect >= MIN_TRAY_ASPECT && aspect <= MAX_TRAY_ASPECT ? aspect : null;
-}
-
-// WARNING: A plain modulo would bias rolls toward the low faces.
-export function rollDie(sides: number): number {
-  const limit = 2 ** 32 - (2 ** 32 % sides);
-  const draw = new Uint32Array(1);
-  do crypto.getRandomValues(draw);
-  while (draw[0]! >= limit);
-  return (draw[0]! % sides) + 1;
 }
 
 /** Draws an animation seed independently of the dice values. */

@@ -17,6 +17,11 @@ describe("a configuration", () => {
     ["an unknown mode", { TABLETOP_MODE: "both" }],
     ["hosted mode without the issuer's key", { ISSUER_PUBLIC_KEY: "" }],
     ["hosted mode without a host", { HOST_ORIGIN: undefined }],
+    ["a tracker publisher using HTTP", { OWLBEAR_TRACKER_ORIGIN: "http://extensions.test" }],
+    [
+      "a tracker publisher with a path",
+      { OWLBEAR_TRACKER_ORIGIN: "https://extensions.test/tracker" },
+    ],
     ["a host origin with a path", { HOST_ORIGIN: "https://host.test/app" }],
     ["a key that is not a key", { ISSUER_PUBLIC_KEY: "not a key" }],
     ["hosted mode with a signing key of its own", { SIGNING_KEY: "anything" }],
@@ -35,6 +40,14 @@ describe("a configuration", () => {
 
   it("serves the board once complete", async () => {
     expect((await withEnv({})).status).toBe(200);
+  });
+
+  it("limits the board policy to its configured tracker publisher", async () => {
+    const mirror = "https://extensions.test";
+    const response = await withEnv({ OWLBEAR_TRACKER_ORIGIN: mirror });
+    const policy = response.headers.get("Content-Security-Policy");
+    expect(policy).toContain(mirror);
+    expect(policy).not.toContain("initiative-tracker.owlbear.rodeo");
   });
 
   it("names the issuer it trusts: a pass from another issuer on the same key is refused", async () => {

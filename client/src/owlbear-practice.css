@@ -1,0 +1,68 @@
+[data-obr-practice] aside {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  width: min(340px, calc(100% - 48px));
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 20px;
+  background: #fffefa;
+  color: #242a24;
+  border: 1px solid #d7d5c9;
+  border-radius: 14px;
+  box-shadow: 0 3px 15px #352b1512;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+[data-obr-practice] header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+[data-obr-practice] header img {
+  width: 34px;
+  height: 34px;
+}
+[data-obr-practice] small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: #595f54;
+}
+[data-obr-practice] h1 {
+  margin: 20px 0 14px;
+  font:
+    normal 25px/1.15 Georgia,
+    serif;
+}
+[data-obr-practice] input {
+  box-sizing: border-box;
+  width: 100%;
+  font-size: 13px;
+  color: #292e28;
+  padding: 9px;
+  border: 1px solid #c5c8be;
+  border-radius: 6px;
+  margin-top: 5px;
+}
+[data-obr-practice] button {
+  display: block;
+  margin-top: 12px;
+  padding: 9px 15px;
+  border-radius: 6px;
+  background: #304c3e;
+  color: #fff;
+  cursor: pointer;
+}
+[data-obr-practice] button:disabled {
+  opacity: 0.55;
+}
+[data-obr-practice] iframe {
+  max-width: 100%;
+  border: 1px solid #d3d2c9;
+  border-radius: 7px;
+  background: white;
+}

@@ -1,0 +1,6 @@
+# Gizmo compatibility recordings
+
+- [Install and use Owlbear Rodeo’s Initiative Tracker](owlbear-install-and-use.mp4). The owner reviews the v1 manifest and its automatic-update warning, opens the extension, adds three practice tokens to initiative, changes a score and advances the turn. The extension renders its own controls. The host maps the SDK calls used in this interaction to local tldraw shapes.
+- [Edit a PsychoScript round counter](psychoscript-round-counter.mp4). Advance the round from 1 to 2, edit the rule from `+ 1` to `+ 2`, then advance to 4. The browser runs the edited source with PsychoScript 0.3.0 in a fresh worker and validates the resulting round.
+
+The tracker lab is at `/dev/gizmos/?owlbear`. The recording uses a separately hosted build of [the original extension revision](https://github.com/owlbear-rodeo/initiative-tracker/tree/9cb103fd7874d808501251f9aee5c0349ff65c9e), with its locked dependencies. The publisher’s live site returned a Cloudflare challenge on the recording machine. The round counter is at `/research/gizmos/psychoscript-demo/index.html`. Both recordings cover a single browser session. The shared-board installer, multiplayer behavior and wider SDK compatibility have separate acceptance criteria in the [Gizmo spec](../../../client/public/research/gizmos/contract.html).

@@ -17,16 +17,22 @@ import { BoardFiles } from "./assets";
 import { BoardEditors } from "./board-editors";
 import { BoardStatus } from "./board-files";
 import { PublicBoardControls } from "./board-frame";
+import { BoardGizmoGallery } from "./board-gizmo-gallery";
+import { boardLookup } from "./board-gizmo-lookup";
 import { BoardLoading } from "./board-loading";
 import { keepThumbnail } from "./board-thumbnail";
 import { ChatButton, ChatSheet, useChat } from "./chat";
 import { colorFor } from "./colors";
+import { useBoardDeck } from "./deck";
+import { DeckAnnouncement } from "./deck-announcement";
 import { DiceSheet } from "./dice";
 import { rollSentence } from "./dice-labels";
+import { BoardInstallations } from "./gizmo-installed";
 import { makeHighlight } from "./highlight";
 import { ImageText } from "./image-text";
 import { LandingPlaceholder } from "./landing-placeholder";
 import { Notice } from "./notice";
+import { TrackerAnchorContext } from "./owlbear-placement";
 import { PeopleSheet } from "./people";
 import { usePings } from "./pings";
 import { useRolls } from "./rolls";
@@ -113,16 +119,20 @@ export function BoardCanvas({
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
   const color = colorFor(person.id);
   const rolls = useRolls(keeper);
+  const canUseGizmos = !keeper.secret && landing === undefined;
+  const deck = useBoardDeck(keeper, canUseGizmos);
   const pings = usePings(keeper);
   const chat = useChat(keeper);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
   const files = useMemo(() => new BoardFiles(keeper, landing !== undefined), [keeper, landing]);
-  const { refusal, store } = useBoardStore({
+  const installations = useMemo(() => boardLookup(keeper), [keeper]);
+  const { refusal, store, gizmoRevision, drawerRevision } = useBoardStore({
     active,
     color,
     files,
     keeper,
+    removeGizmo: installations.remove,
     receiveChat: chat.receive,
     receivePing: pings.receive,
     receiveSummon,
@@ -147,6 +157,7 @@ export function BoardCanvas({
     return () => clearTimeout(timer);
   }, [connecting]);
 
+  const [trackerAnchor, setTrackerAnchor] = useState<HTMLDivElement | null>(null);
   const [editorLayer, setEditorLayer] = useState<HTMLDivElement | null>(null);
   const thumbnail = useRef<ReturnType<typeof keepThumbnail> | null>(null);
   useEffect(() => {
@@ -200,6 +211,7 @@ export function BoardCanvas({
   const ui = useMemo<BoardUi>(
     () => ({
       board,
+      canPlaceGizmos: canUseGizmos,
       close: (name) => {
         if (name === "chat") setReadChat(chat.latestIncoming);
         setPanel((current) => (current === name ? null : current));
@@ -231,6 +243,7 @@ export function BoardCanvas({
     }),
     [
       board,
+      canUseGizmos,
       chat.latestIncoming,
       color,
       copy,
@@ -278,20 +291,29 @@ export function BoardCanvas({
         style={keeper.secret && editor === null ? { visibility: "hidden" } : undefined}
         ref={keepBoardZoom}
       >
-        <BoardEditors
-          active={active}
-          editorLayerRef={setEditorLayer}
-          overlay={overlay}
-          showUi={active || waiting}
-          landing={landing}
-          licenseKey={licenseKey}
-          onEditor={(mounted) => {
-            setEditor(mounted);
-            onEditor?.(mounted);
-          }}
-          secret={keeper.secret}
-          store={store}
-        />
+        <BoardInstallations
+          lookup={installations}
+          revision={gizmoRevision}
+          online={online && canUseGizmos}
+        >
+          <TrackerAnchorContext.Provider value={setTrackerAnchor}>
+            <BoardEditors
+              active={active}
+              deck={active && online && canUseGizmos ? deck : undefined}
+              editorLayerRef={setEditorLayer}
+              overlay={overlay}
+              showUi={active || waiting}
+              landing={landing}
+              licenseKey={licenseKey}
+              onEditor={(mounted) => {
+                setEditor(mounted);
+                onEditor?.(mounted);
+              }}
+              secret={keeper.secret}
+              store={store}
+            />
+          </TrackerAnchorContext.Provider>
+        </BoardInstallations>
         {landing && editor === null && <LandingPlaceholder copy={landing.copy} />}
         {landing !== undefined && <PublicBoardControls account={exit} chat={chatButton} />}
         {active && <BoardStatus offline={offline} />}
@@ -300,6 +322,18 @@ export function BoardCanvas({
         {active && panel === "dice" && <DiceSheet />}
         {active && panel === "search" && <SearchSheet />}
         {active && panel === "people" && <PeopleSheet />}
+        {active && canUseGizmos && editor && (
+          <BoardGizmoGallery
+            drawerRevision={drawerRevision}
+            anchor={trackerAnchor}
+            editor={editor}
+            online={online}
+            deck={deck}
+            keeper={keeper}
+            revision={gizmoRevision}
+          />
+        )}
+        {active && canUseGizmos && <DeckAnnouncement name={deck.revealed?.name ?? ""} />}
         {active && editorLayer !== null && rolls.arrived !== null && (
           <Suspense fallback={null}>
             <DiceStage

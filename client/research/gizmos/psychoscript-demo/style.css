@@ -1,0 +1,159 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #252d29;
+  background: #f6f5ed;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header {
+  padding: 24px clamp(20px, 6vw, 96px);
+  border-bottom: 1px solid #d5d6ca;
+  font-size: 15px;
+}
+header a {
+  color: inherit;
+  font-weight: 700;
+}
+header span {
+  color: #929887;
+  margin: 0 10px;
+}
+main {
+  width: min(900px, calc(100% - 40px));
+  margin: clamp(30px, 8vh, 100px) auto;
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  border: 1px solid #cbd1c4;
+  background: #fffef9;
+  border-radius: 15px;
+  overflow: hidden;
+}
+.piece {
+  background: #263f38;
+  color: #fff8dc;
+  text-align: center;
+  padding: 42px 25px;
+}
+h1,
+h2 {
+  font-family: Georgia, serif;
+  font-weight: 500;
+  margin: 0;
+}
+h1 {
+  font-size: clamp(32px, 4vw, 48px);
+}
+.dial {
+  display: grid;
+  align-content: center;
+  width: 190px;
+  aspect-ratio: 1;
+  margin: 30px auto;
+  border: 7px double #b59953;
+  border-radius: 50%;
+  background: #22382e;
+  box-shadow:
+    0 5px 15px #0003,
+    inset 0 0 0 8px #162a21;
+}
+.dial span {
+  color: #dec99a;
+  font-size: 14px;
+}
+output {
+  font:
+    72px/1.05 Georgia,
+    serif;
+}
+button {
+  font: inherit;
+  font-weight: 650;
+  border: 1px solid #d8c28e;
+  border-radius: 7px;
+  padding: 11px 24px;
+  background: #f6dc9f;
+  color: #263326;
+  cursor: pointer;
+}
+button:active {
+  transform: translateY(1px);
+}
+.rule {
+  padding: clamp(21px, 3vw, 42px);
+  min-width: 0;
+}
+h2 {
+  font-size: 32px;
+}
+p {
+  line-height: 1.5;
+}
+label,
+.engine {
+  display: block;
+  font:
+    13px ui-monospace,
+    monospace;
+  color: #4c6457;
+}
+label {
+  margin: 26px 0 8px;
+}
+textarea {
+  width: 100%;
+  height: 88px;
+  resize: vertical;
+  font:
+    14px/1.6 ui-monospace,
+    monospace;
+  padding: 10px;
+  border: 1px solid #acb6a6;
+  border-radius: 6px;
+  color: #173425;
+  background: #f4f5eb;
+}
+.engine {
+  margin-top: 6px;
+}
+h3 {
+  font-size: 15px;
+  margin: 25px 0 8px;
+}
+ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 120px;
+  overflow: auto;
+}
+li {
+  border-top: 1px solid #dbdfd2;
+  padding: 6px 0;
+  font-size: 14px;
+}
+#error {
+  color: #882e28;
+}
+#error:empty {
+  display: none;
+}
+@media (max-width: 650px) {
+  main {
+    grid-template-columns: 1fr;
+    margin: 20px auto;
+  }
+  .piece {
+    padding: 22px;
+  }
+  .dial {
+    width: 125px;
+    margin: 16px auto;
+  }
+  output {
+    font-size: 50px;
+  }
+}

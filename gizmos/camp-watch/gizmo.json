@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kind": "artifact",
+  "name": {
+    "en": "Camp watch",
+    "pl": "Warta obozowa"
+  },
+  "preview": "preview.webp",
+  "width": 300,
+  "height": 144,
+  "initial": "{\"watch\":\"Dusk\"}",
+  "html": "<style>\n*{box-sizing:border-box} body{margin:0;background:#263f38;color:#fff2d1;font:15px system-ui}main{height:100vh;display:grid;align-content:center;gap:.7em;padding:0 7%}h1{font:24px Georgia,serif;margin:0}button{border:1px solid #ae9765;background:transparent;color:inherit;border-radius:4px;min-height:34px;flex:1;font:600 14px system-ui}button[aria-pressed=true]{background:#ead39e;color:#22382e}button:focus-visible{outline:2px solid #fff8e9;outline-offset:2px}section{display:flex;gap:5px}output{font-size:12px}\n</style>\n<main><h1>Camp watch</h1><section aria-label=\"Active watch\"><button>Dusk</button><button>Midnight</button><button>Dawn</button></section><output aria-live=\"polite\"></output></main>\n<script>\nconst buttons = Array.from(document.querySelectorAll(\"button\"));\nconst note = document.querySelector(\"output\");\nfunction draw() {\n  for (const button of buttons) {\n    button.setAttribute(\"aria-pressed\", String(button.textContent === gizmo.state.watch));\n    button.disabled = gizmo.readonly;\n  }\n}\nfor (const button of buttons) button.onclick = async () => {\n  try { await gizmo.save({watch:button.textContent}); note.textContent = \"\"; }\n  catch { note.textContent = \"Couldn’t save. Try again.\"; }\n};\ngizmo.subscribe(draw);\ndraw();\n</script>\n"
+}

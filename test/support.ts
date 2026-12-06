@@ -88,12 +88,9 @@ export function destroy(board: string, token: string | null) {
 }
 
 export function call(path: string, token: string | null, init: RequestInit = {}) {
-  return worker.fetch(
-    new Request(`https://board.test${path}`, {
-      ...init,
-      headers: token === null ? {} : { Authorization: `Bearer ${token}` },
-    }),
-  );
+  const headers = new Headers(init.headers);
+  if (token !== null) headers.set("Authorization", `Bearer ${token}`);
+  return worker.fetch(new Request(`https://board.test${path}`, { ...init, headers }));
 }
 
 export function roll(board: string, token: string, dice: unknown) {
