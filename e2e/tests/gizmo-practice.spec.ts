@@ -57,7 +57,7 @@ for (const viewport of [
     const stack = page.locator("[data-deck-stack]");
     await expect(tracker).toBeInViewport({ ratio: 0.99 });
     await expect(stack).toBeInViewport({ ratio: 0.99 });
-    const button = page.getByRole("button", { name: "Explosion button" });
+    const button = page.getByRole("button", { name: "Explosion button", exact: true });
     if (wide) await drawer.getByRole("button", { name: "Close" }).click();
     await expect(button).toBeInViewport({ ratio: 0.99 });
     const burst = page.locator("[data-gizmo-burst]");
@@ -102,7 +102,7 @@ for (const viewport of [
     await expect(page.locator("[data-deck-card]")).toBeVisible();
 
     await page.getByRole("button", { name: "Gizmos", exact: true }).click();
-    await drawer.getByRole("button", { name: "Spotlight rail" }).press("Enter");
+    await drawer.getByRole("button", { name: "Spotlight rail", exact: true }).press("Enter");
     await expect(tracker).toHaveCount(2);
     await expect(drawer).toBeHidden();
     expect(roomRequests).toEqual([]);
@@ -132,11 +132,11 @@ for (const input of ["mouse", "touch"] as const) {
     await page.setViewportSize(phone ? { width: 390, height: 700 } : { width: 1190, height: 760 });
     await page.goto(STANDALONE + "/dev/gizmos/?empty&lang=en");
     const market = page.getByRole("dialog", { name: "Gizmo marketplace" });
-    const listing = market.getByRole("article", { name: "Spotlight rail" });
+    const listing = market.getByRole("article", { name: "Spotlight rail", exact: true });
     await expect(listing.getByRole("button")).toHaveCount(1);
     await listing.getByRole("button", { name: "Install Spotlight rail" }).click();
     const drawer = page.getByRole("dialog", { name: "Gizmo gallery" });
-    const piece = drawer.getByRole("button", { name: "Spotlight rail" });
+    const piece = drawer.getByRole("button", { name: "Spotlight rail", exact: true });
     await expect(piece).toBeFocused();
     const tile = (await piece.boundingBox())!;
     const start = { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 };
@@ -218,14 +218,14 @@ test("practice installs a marketplace piece and brings its drawer button into vi
     await market.getByRole("button", { name: "Install " + name }).click();
     await browseGizmos(page);
   }
-  const listing = market.getByRole("article", { name: "Spotlight rail" });
+  const listing = market.getByRole("article", { name: "Spotlight rail", exact: true });
   await expect(listing.getByRole("link", { name: "View code" })).toHaveAttribute(
     "href",
     /^https:\/\/github\.com\//u,
   );
   await listing.getByRole("button", { name: "Install Spotlight rail" }).click();
   const drawer = page.getByRole("dialog", { name: "Gizmo gallery" });
-  const placed = drawer.getByRole("button", { name: "Spotlight rail" });
+  const placed = drawer.getByRole("button", { name: "Spotlight rail", exact: true });
   await expect(market).toBeHidden();
   await expect(placed).toBeInViewport({ ratio: 0.98 });
   await expect(placed).toBeFocused();
@@ -388,7 +388,7 @@ test("a participant can reorder shared initiative and the next turn survives a r
   expect(installed.ok()).toBe(true);
   const room = new URL(installed.url()).pathname.replace(/\/gizmos$/u, "");
   const drawer = page.getByRole("dialog", { name: "Gizmo gallery" });
-  await drawer.getByRole("button", { name: "Initiative tracker" }).press("Enter");
+  await drawer.getByRole("button", { name: "Initiative tracker", exact: true }).press("Enter");
   const initiative = page.locator("[data-initiative-rail]");
   await expect(initiative.getByRole("button", { name: "Turn for Mira" })).toHaveAttribute(
     "aria-current",
@@ -468,7 +468,7 @@ test("requests survive the owner's absence, merge across players, and install on
       await tab.goto(board);
       await joinAs(tab, name);
       const market = await openGallery(tab, "Gizmo marketplace");
-      const listing = market.getByRole("article", { name: "Explosion button" });
+      const listing = market.getByRole("article", { name: "Explosion button", exact: true });
       await listing.getByRole("button", { name: "Request Explosion button" }).click();
       await expect(listing.getByText("Requested", { exact: true })).toBeVisible();
     }
@@ -478,22 +478,26 @@ test("requests survive the owner's absence, merge across players, and install on
       .click();
     await player.reload();
     const market = await openGallery(player, "Gizmo marketplace");
-    const listing = market.getByRole("article", { name: "Explosion button" });
+    const listing = market.getByRole("article", { name: "Explosion button", exact: true });
     await expect(listing.getByText("Requested", { exact: true })).toBeVisible();
     await expect(listing.getByRole("button", { name: "Request Explosion button" })).toHaveCount(0);
     await page.goto(board);
     const inbox = page.getByRole("dialog", { name: "Review Gizmo request" });
-    await expect(inbox.getByRole("heading", { name: "Explosion button" })).toBeVisible();
+    await expect(
+      inbox.getByRole("heading", { name: "Explosion button", exact: true }),
+    ).toBeVisible();
     await expect(inbox).toContainText("Mira");
     await expect(inbox).toContainText("Sam");
     await expect(inbox.getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\//u);
     await inbox.getByRole("button", { name: "Install", exact: true }).click();
     await expect(inbox).toBeHidden();
     const installed = page.getByRole("dialog", { name: "Gizmo gallery" });
-    await expect(installed.getByRole("button", { name: "Explosion button" })).toBeFocused();
+    await expect(
+      installed.getByRole("button", { name: "Explosion button", exact: true }),
+    ).toBeFocused();
     await installed.getByRole("button", { name: "Close" }).click();
     const drawer = player.getByRole("dialog", { name: "Gizmo gallery" });
-    const explosion = drawer.getByRole("button", { name: "Explosion button" });
+    const explosion = drawer.getByRole("button", { name: "Explosion button", exact: true });
     await expect(explosion).toBeVisible();
     await expect(friend.getByRole("dialog", { name: "Gizmo gallery" })).toBeHidden();
     const canvas = player.getByTestId("canvas").first();
@@ -502,12 +506,16 @@ test("requests survive the owner's absence, merge across players, and install on
       targetPosition: { x: bounds.width * 0.72, y: bounds.height * 0.45 },
     });
     await expect(drawer).toBeHidden();
-    await expect(page.getByRole("button", { name: "Explosion button" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Explosion button", exact: true })).toHaveCount(
+      1,
+    );
     await page.reload();
     await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
     await expect(inbox).toHaveCount(0);
     const ownerDrawer = await openGallery(page);
-    await expect(ownerDrawer.getByRole("button", { name: "Explosion button" })).toHaveCount(1);
+    await expect(
+      ownerDrawer.getByRole("button", { name: "Explosion button", exact: true }),
+    ).toHaveCount(1);
 
     await openGallery(player);
     await browseGizmos(player);
@@ -529,7 +537,9 @@ test("requests survive the owner's absence, merge across players, and install on
     await openGallery(player);
     await browseGizmos(player);
     await expect(custom.getByText("Declined", { exact: true })).toBeVisible();
-    await expect(ownerDrawer.getByRole("button", { name: "Spotlight tracker" })).toHaveCount(0);
+    await expect(
+      ownerDrawer.getByRole("button", { name: "Spotlight tracker", exact: true }),
+    ).toHaveCount(0);
   } finally {
     await first.close();
     await second.close();

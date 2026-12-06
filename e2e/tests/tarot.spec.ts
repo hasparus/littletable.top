@@ -273,7 +273,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     const sounds = gallery.getByRole("button", { name: "Gizmo sounds" });
     await sounds.click();
     await expect(sounds).toHaveAttribute("aria-pressed", "false");
-    const miniature = gallery.getByRole("button", { name: "Tarot deck" });
+    const miniature = gallery.getByRole("button", { name: "Tarot deck", exact: true });
     const origin = await miniature.boundingBox();
     expect(origin).not.toBeNull();
     const firstWarm = deckFace(page, "warm");
@@ -389,7 +389,9 @@ test("the owner warms each top card and a loose back reveals the same face after
     await guest.getByRole("button", { name: "Draw a card" }).click();
     await expect(stack.locator("[data-deck-base]")).toHaveText("76");
     const guestGallery = await openGallery(guest);
-    await guestGallery.getByRole("button", { name: "Spotlight tracker" }).press("Enter");
+    await guestGallery
+      .getByRole("button", { name: "Spotlight tracker", exact: true })
+      .press("Enter");
     await expect(guestGallery).toBeHidden();
     const next = page.locator("[data-tracker-seat]").first();
     await expect(next).toHaveAttribute("aria-label", "Mark a moment for Card player");
@@ -397,7 +399,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     await guest.getByRole("button", { name: "Mark a moment for Card player" }).click();
     await expect(next).toHaveAttribute("aria-label", "Mark a moment for Deck owner");
     await openGallery(guest);
-    await guestGallery.getByRole("button", { name: "Tarot deck" }).press("Enter");
+    await guestGallery.getByRole("button", { name: "Tarot deck", exact: true }).press("Enter");
     await expect(stack).toHaveCount(2);
   } finally {
     await guestContext.close();
