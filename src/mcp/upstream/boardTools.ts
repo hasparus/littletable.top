@@ -771,7 +771,7 @@ function getBoardInfoToolDefinition() {
 		name: BOARD_INFO_TOOL_NAME,
 		title: 'Get board info',
 		description:
-			'Returns the metadata for a board: its name, page count, the id, name and index of each page, and the people you can @mention in its comments (their id and name). Call this first, then pass a page to get_page_info.',
+			'Returns the board name, page count, and the id, name and index of each page. Pass a page to get_page_info. Use get_comment_people to look up people you can mention.',
 		inputSchema: {
 			type: 'object',
 			additionalProperties: false,

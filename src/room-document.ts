@@ -64,6 +64,9 @@ export class RoomDocument {
     this.sql.exec("DELETE FROM mcp_runs WHERE at < ?", now - RUN_DAYS * 86_400_000);
   }
 
+  hasPage = (pageId: string) =>
+    this.storage().transaction((store) => store.get(pageId)?.typeName === "page").result;
+
   read(scope: DocumentScope, runId?: string): DocumentSnapshot {
     const { clock, records } = this.storage().transaction((txn) => ({
       clock: txn.getClock(),

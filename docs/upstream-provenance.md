@@ -18,6 +18,8 @@ shows only real changes.
 
 ## Copied or adapted from tldraw's hosted app
 
+Little Table's `get_board_info` tool description directs callers to `get_comment_people` for mention targets.
+
 "Changed lines" counts lines that differ from upstream, header aside
 (`diff | grep -c '^[<>]'`).
 

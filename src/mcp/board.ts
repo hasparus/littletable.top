@@ -1,4 +1,4 @@
-import type { TLPage, TLPageId, TLRecord, TLShapeId } from "@tldraw/tlschema";
+import type { TLPageId, TLRecord, TLShapeId } from "@tldraw/tlschema";
 
 import { z } from "zod";
 
@@ -20,7 +20,12 @@ import { type ApplyOpsResult, OpsBatchSchema } from "./upstream/canvas-ops/schem
 
 export const MAX_ATTEMPTS = 3;
 
-export type ApplyOpsRequest = { ops: unknown; page?: number | string | null; runId?: string };
+export type ApplyOpsRequest = {
+  ops: unknown;
+  page?: number | string | null;
+  runId?: string;
+  selection?: { pageId: string; shapeIds: string[] };
+};
 
 export type BoardOpsResult = ApplyOpsResult & { pageId: string; pageName: string };
 
@@ -35,18 +40,23 @@ const pageScope = (page: ApplyOpsRequest["page"]): DocumentScope =>
     ? { page: page.startsWith("page:") ? page : `page:${page}` }
     : "document";
 
-export function pageOf(doc: Doc, page: ApplyOpsRequest["page"]): TLPage | string {
+export function pageOf(doc: Doc, page: ApplyOpsRequest["page"]) {
   const pages = doc.pages();
-  if (pages.length === 0) return "This board has no pages.";
+  if (pages.length === 0) return { error: "This board has no pages." };
   if (page === undefined || page === null) return pages[0]!;
   if (typeof page === "number") {
     return (
-      pages[page] ??
-      `There is no page ${page}; this board has ${pages.length} (0 to ${pages.length - 1}).`
+      pages[page] ?? {
+        error: `There is no page ${page}; this board has ${pages.length} (0 to ${pages.length - 1}).`,
+      }
     );
   }
   const id = page.startsWith("page:") ? page : `page:${page}`;
-  return pages.find((candidate) => candidate.id === id) ?? `There is no page with the id ${page}.`;
+  return (
+    pages.find((candidate) => candidate.id === id) ?? {
+      error: `There is no page with the id ${page}.`,
+    }
+  );
 }
 
 type Computed =
@@ -80,8 +90,17 @@ export function computeOps(
   }
   const doc = new Doc(records);
   const page = pageOf(doc, request.page);
-  if (typeof page === "string") return { kind: "no-page", message: page };
-  const editor = new StandInEditor(doc, page.id as TLPageId);
+  if ("error" in page) return { kind: "no-page", message: page.error };
+  const { selection } = request;
+  const selectionIds = new Set(selection?.shapeIds);
+  const selected =
+    selection?.pageId === page.id
+      ? doc
+          .shapesOnPage(page.id)
+          .filter(({ id }) => selectionIds.has(id))
+          .map(({ id }) => id)
+      : [];
+  const editor = new StandInEditor(doc, page.id as TLPageId, { selected });
   const memory =
     request.runId === undefined
       ? null

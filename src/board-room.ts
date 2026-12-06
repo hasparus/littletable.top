@@ -14,6 +14,7 @@ import { sortByIndex } from "@tldraw/utils";
 import { DurableObject } from "cloudflare:workers";
 
 import type { ThumbnailType } from "./board-thumbnail";
+import type { CommentActor, CommentRequest } from "./comment-store";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
 import type { Pass } from "./pass";
@@ -46,7 +47,7 @@ import {
 } from "./file-store";
 import { FixedWindows } from "./limiter";
 import { AVATAR_RETRY_MS, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
-import { stampPresence } from "./presence";
+import { activeBoardUsers, stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
   expirePublicShapes,
@@ -64,7 +65,9 @@ import {
   PUBLIC_SIGNATURE_GROUP,
 } from "./public-signature";
 import { openRoomAllowances } from "./room-allowance";
+import { RoomAssistantGrants } from "./room-assistant-grants";
 import { RoomDocument } from "./room-document";
+import { type ImagePlacement, storeAndPlaceImage } from "./room-image";
 import { closeRoomSessions } from "./room-sessions";
 import { isSecretLayer } from "./secret-layer";
 import {
@@ -74,7 +77,6 @@ import {
   type SocketAttachment,
   type SocketSnapshotState,
 } from "./socket-snapshot";
-import { AssistantGrants } from "./standalone/assistant-grants";
 import {
   type Claim,
   type ClaimRequest,
@@ -137,7 +139,7 @@ function kind(sub: string): "guest" | "member" {
 }
 
 export class BoardRoom extends DurableObject<Env> {
-  private assistantGrantEpoch = 0;
+  private readonly assistantGrants: RoomAssistantGrants;
   private document!: RoomDocument;
   private drawingRoom?: DrawingRoom;
   private readonly sockets = new Map<string, RoomSocket>();
@@ -156,6 +158,7 @@ export class BoardRoom extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.assistantGrants = new RoomAssistantGrants(ctx.storage.sql, env.DB, env.BOARD_DATA_SCOPE);
     this.privateSockets = new PrivateBoardSockets(ctx.storage, env.DB, (socket) => {
       const saved = readSocketAttachment<Person>(socket);
       return saved?.person.sessionHash;
@@ -190,9 +193,7 @@ export class BoardRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS people (sub TEXT PRIMARY KEY, source TEXT, avatar TEXT, checked_at INTEGER NOT NULL)",
     );
-    sql.exec(
-      "CREATE TABLE IF NOT EXISTS mcp_grant (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)",
-    );
+    this.assistantGrants.open();
     this.document = new RoomDocument(sql, () => this.drawing);
     this.publicExpiryEnabled = this.ctx.storage.kv.get(PUBLIC_EXPIRY_ENABLED) === true;
     this.publicSignaturePage = this.ctx.storage.kv.get<TLPageId>(PUBLIC_SIGNATURE_PAGE);
@@ -897,55 +898,38 @@ export class BoardRoom extends DurableObject<Env> {
     return this.destroy(board);
   }
 
-  private grantVersion() {
-    const [row] = this.ctx.storage.sql
-      .exec<{ version: number }>("SELECT version FROM mcp_grant")
-      .toArray();
-    return row?.version ?? 0;
-  }
-
-  private setGrantVersion(version: number) {
-    this.ctx.storage.sql.exec(
-      "INSERT INTO mcp_grant (id, version) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET version = excluded.version",
-      version,
-    );
-  }
-
-  private async withDocumentGrant<T>(grant: BoardGrant, apply: () => T): Promise<"revoked" | T> {
-    if (this.retired) return "revoked";
-    if (grant.standalone !== undefined) {
-      const epoch = this.assistantGrantEpoch;
-      if (!this.env.DB) return "revoked";
-      const board = await new AssistantGrants(this.env.DB, this.env.BOARD_DATA_SCOPE).admittedBoard(
-        grant,
-      );
-      // WARNING: A stale D1 result can arrive after revocation, a link reset, or deletion.
-      if (board === null || this.assistantGrantEpoch !== epoch) return "revoked";
-      if (board.first_page_name !== null) this.initializeDrawing(board.first_page_name);
-      return apply();
-    }
-    const current = this.grantVersion();
-    if (grant.role !== "manager" && grant.role !== "owner") return "revoked";
-    if (grant.grant < current) return "revoked";
-    if (grant.grant > current) this.setGrantVersion(grant.grant);
-    return apply();
+  private async withDocumentGrant<T>(
+    grant: BoardGrant,
+    apply: () => T,
+  ): Promise<"revoked" | Awaited<T>> {
+    if (this.retired || this.destruction) return "revoked";
+    const epoch = this.assistantGrants.generation;
+    const board = await this.assistantGrants.authorize(grant);
+    if (
+      this.retired ||
+      this.destruction ||
+      board === null ||
+      !this.assistantGrants.isCurrent(grant, epoch)
+    )
+      return "revoked";
+    if (board.first_page_name !== null) this.initializeDrawing(board.first_page_name);
+    return await apply();
   }
 
   /** The host revokes every assistant grant signed before this version. */
   revokeMcpGrants(board: string, version: number) {
-    if (version <= this.grantVersion()) return;
-    this.setGrantVersion(version);
+    if (!this.assistantGrants.advance(version)) return;
     log("board.mcp_revoked", { board, version });
   }
 
   assistantGrantsChanged() {
-    this.assistantGrantEpoch++;
+    this.assistantGrants.invalidate();
   }
 
   /** Revokes existing hosted grants and returns the minimum grant version. */
   endAssistants(board: string) {
     this.assistantGrantsChanged();
-    const version = this.grantVersion() + 1;
+    const version = this.assistantGrants.version() + 1;
     this.revokeMcpGrants(board, version);
     return version;
   }
@@ -955,6 +939,44 @@ export class BoardRoom extends DurableObject<Env> {
     request: { runId?: string; scope: DocumentScope },
   ): Promise<"revoked" | DocumentSnapshot> {
     return this.withDocumentGrant(grant, () => this.document.read(request.scope, request.runId));
+  }
+
+  readBoardUsers(grant: BoardGrant) {
+    return this.withDocumentGrant(grant, () =>
+      activeBoardUsers(
+        this.drawingRoom?.room.getSessions() ?? [],
+        this.sockets,
+        this.privateSockets,
+      ),
+    );
+  }
+
+  placeAssistantImage(
+    grant: BoardGrant,
+    account: string,
+    body: ArrayBuffer,
+    placement: ImagePlacement,
+  ) {
+    return this.withDocumentGrant(grant, () => {
+      if (grant.access !== "write") return "read-only";
+      return this.trackUpload(
+        storeAndPlaceImage(
+          this.files,
+          this.document,
+          grant.board,
+          account,
+          body,
+          placement,
+          (place) => this.withDocumentGrant(grant, place),
+        ),
+      );
+    });
+  }
+
+  boardComments(grant: BoardGrant, actor: CommentActor, request: CommentRequest) {
+    return this.assistantGrants.comments(grant, actor, request, (run) =>
+      this.withDocumentGrant(grant, () => run(this.document.hasPage)),
+    );
   }
 
   commitDocument(

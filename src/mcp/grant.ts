@@ -3,6 +3,8 @@ import { jwtVerify } from "jose";
 import type { Verifier } from "../pass";
 import type { BoardGrant } from "../room-contract";
 
+import { MAX_GRANTED_BOARDS } from "../limits";
+
 // An MCP access token, which the host's authorization server signs after
 // a board owner consents: which account the assistant acts for, and which
 // boards it may read or edit. The board's Durable Object also checks the
@@ -15,7 +17,6 @@ export type McpGrant = {
   manageUrl?: string;
 };
 
-export const MAX_GRANTED_BOARDS = 100;
 const BOARD_ID = /^[\w-]{1,64}$/u;
 
 function boardGrant(value: unknown): BoardGrant {

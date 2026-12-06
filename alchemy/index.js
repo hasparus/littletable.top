@@ -208,7 +208,13 @@ export const Tabletop = (id, props) =>
             domain: props.mcp.domain === undefined ? undefined : { name: props.mcp.domain },
             env: {
               BoardRoom: Cloudflare.DurableObject("BoardRoom", { scriptName: worker.workerName }),
+              BROWSER: Cloudflare.Browser(),
+              Files: files,
               MCP_AUTHORIZATION_SERVER: props.mcp.authorizationServer,
+              MCP_BOARD_ORIGIN:
+                props.domain === undefined
+                  ? worker.url.pipe(Output.map((url) => (url ? new URL(url).origin : "")))
+                  : `https://${props.domain.primary}`,
               ...(props.mode === "hosted"
                 ? {
                     ISSUER: props.issuer,
@@ -218,10 +224,6 @@ export const Tabletop = (id, props) =>
                 : {
                     BOARD_DATA_SCOPE: props.boardDataScope ?? "",
                     DB: standalone.DB,
-                    MCP_BOARD_ORIGIN:
-                      props.domain === undefined
-                        ? worker.url.pipe(Output.map((url) => (url ? new URL(url).origin : "")))
-                        : `https://${props.domain.primary}`,
                     MCP_RESOURCE: `https://${props.mcp.domain}/mcp`,
                   }),
             },

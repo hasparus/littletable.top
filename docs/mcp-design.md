@@ -1,5 +1,13 @@
 # Assistants on the board: the MCP server and the server-side ops engine
 
+## Closed-board tools
+
+The MCP Worker can render selected clusters from a saved page with Cloudflare Browser Run. It passes the selected records, their canvas dependencies, and their stored images to the editor export in a headless browser. The browser does not join the board or need a player session. Deployments need the Browser Run binding and the board origin serving the renderer asset.
+
+`add_image` accepts raster images as base64 bytes or a public HTTPS URL. The room reserves space under the ordinary board file quota and places the image on the requested page in the same operation. Live sessions can continue editing while the file is uploading. Failed placements release their new files. If the room is interrupted, the next assistant image placement reconciles staged uploads against the saved document. `get_comments`, `create_comment`, and `reply_to_comment` work with persistent page-anchored threads. `get_comment_people` lists eligible standalone members. These threads are currently available through MCP.
+
+Standalone assistants can create a board in the personal library and rename boards they own with edit access. A new board grants edit access to the creating assistant client. Hosted board creation and renaming belong to the host. Presence tools return an empty roster or `active: false` when nobody is connected. Canvas operations can always target saved shapes by ID.
+
 Status: design and spike, branch `mcp`. What is built is marked **built**;
 everything else is a plan. Numbers were measured on this branch (tldraw
 5.6.0, workerd from wrangler 4.145, Node 26 for timings) unless a source is
