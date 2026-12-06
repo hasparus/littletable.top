@@ -9,6 +9,7 @@ import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
 import { boardSchema } from "../../src/board-schema";
+import { pinMessage } from "../../src/pin";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
@@ -32,6 +33,7 @@ export function useBoardStore({
   files,
   keeper,
   receiveChat,
+  receivePin,
   receiveSummon,
   rolls,
   texts,
@@ -41,6 +43,7 @@ export function useBoardStore({
   files: BoardFiles;
   keeper: PassKeeper;
   receiveChat: (message: unknown) => void;
+  receivePin: (id: string) => void;
   receiveSummon: (view: BoardView) => void;
   rolls: Rolls;
   texts: StoredText;
@@ -64,13 +67,25 @@ export function useBoardStore({
         receive(message);
         receiveChat(message);
         if (summonMessage.isValid(message)) receiveSummon(message);
+        if (pinMessage.isValid(message)) receivePin(message.id);
         if (textNotice.isValid(message)) texts.note(message);
       },
       schema: boardSchema,
       uri: async () => keeper.socketUri(),
       users,
     };
-  }, [attempt, color, files, keeper, person, receive, receiveChat, receiveSummon, texts]);
+  }, [
+    attempt,
+    color,
+    files,
+    keeper,
+    person,
+    receive,
+    receiveChat,
+    receivePin,
+    receiveSummon,
+    texts,
+  ]);
   const store = useSync({
     ...syncOptions,
     getUserPresence: active ? getDefaultUserPresence : () => null,

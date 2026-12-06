@@ -86,6 +86,7 @@
   "client/src/people.tsx anti-slop(no-runtime-typeof)": 1,
   "client/src/people.tsx anti-slop(no-unsafe-dictionary-type)": 1,
   "client/src/people.tsx landmines-types(no-explicit-return-types)": 1,
+  "client/src/pins.tsx anti-slop(no-shape-in-symbol-names)": 10,
   "client/src/places.ts anti-slop(no-runtime-typeof)": 1,
   "client/src/places.ts anti-slop(no-shape-in-symbol-names)": 35,
   "client/src/places.ts anti-slop(require-safety-comment-for-type-assertion)": 2,

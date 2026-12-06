@@ -27,6 +27,7 @@ import {
   verifyLinkReset,
   verifyPass,
 } from "./pass";
+import { MAX_PIN_BYTES, pinRequest } from "./pin";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
 import { aliasRedirect, serveFront, serveSite } from "./site";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
@@ -123,7 +124,7 @@ async function newLinkOf(request: Request, verifier: Verifier | null, board: str
 const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
 const ACTION =
-  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|rolls?|search|summon)$/u;
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|pin|rolls?|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -149,6 +150,27 @@ async function summon(request: Request, room: DurableObjectStub<BoardRoom>, pass
   const refusal = await room.summon(pass, destination);
   if (refusal === "page-missing" || refusal === "participant-missing")
     return new Response(null, { status: 409 });
+  return refusal === null ? new Response(null, { status: 204 }) : answer(refusal);
+}
+
+async function pin(request: Request, room: DurableObjectStub<BoardRoom>, pass: Pass) {
+  if (request.method !== "POST" || isSecretLayer(pass.board)) {
+    return new Response(null, { status: 404 });
+  }
+  if (!canSummon(pass)) return new Response(null, { status: 403 });
+  const body = await readCapped(request.body, {
+    declared: Number(request.headers.get("Content-Length")),
+    max: MAX_PIN_BYTES,
+  });
+  if (body === "too-large") return new Response(null, { status: 413 });
+  let id: string;
+  try {
+    ({ id } = pinRequest.validate(JSON.parse(new TextDecoder().decode(body))));
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  const refusal = await room.pin(pass, id);
+  if (refusal === "missing") return new Response(null, { status: 409 });
   return refusal === null ? new Response(null, { status: 204 }) : answer(refusal);
 }
 
@@ -239,6 +261,7 @@ async function rooms(
   const pass = await passOf(bearer(request) ?? url.searchParams.get("pass"));
   if (pass === null) return new Response("Forbidden", { status: 403 });
   if (action === "summon") return summon(request, room, pass);
+  if (action === "pin") return pin(request, room, pass);
 
   if (action === "chat") {
     // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
