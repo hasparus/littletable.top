@@ -1,7 +1,8 @@
 import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
-import { type Ref, useEffect, useMemo } from "react";
+import { type Ref, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   type Editor,
+  DEFAULT_EMBED_DEFINITIONS,
   EmbedShapeUtil,
   Tldraw,
   type TLStoreWithStatus,
@@ -22,6 +23,7 @@ import { GizmoGeoUtil } from "./gizmo-geo";
 import { fitPublicBoardIntro } from "./landing-preview";
 import { PageKeeper } from "./pages";
 import { BoardArrowShapeUtil, BoardDrawShapeUtil, BoardGeoShapeUtil } from "./pattern-shapes";
+import { dropPrerender } from "./prerender";
 import { PublicArrowBindingUtil, rememberExistingArrows } from "./public-arrow-bindings";
 import { PublicBoardIntro, PublicPageDeleteGuard } from "./public-landing";
 import { publicLandingPage } from "./public-landing-page";
@@ -39,8 +41,16 @@ function ThemeKeeper() {
   return null;
 }
 
-// WARNING: The Content-Security-Policy blocks external frames, including tldraw embeds for YouTube and Figma links.
-const BASE_UTILS = [EmbedShapeUtil.configure({ embedDefinitions: [] }), DeckImageUtil];
+function PrerenderHandOver() {
+  useLayoutEffect(dropPrerender, []);
+  return null;
+}
+
+// WARNING: The Content-Security-Policy allows frames only from these sites (EMBED_FRAMES in src/site.ts). Add a site there before adding its embed here.
+const EMBEDS = DEFAULT_EMBED_DEFINITIONS.filter(
+  (embed) => embed.type === "youtube" || embed.type === "figma",
+);
+const BASE_UTILS = [EmbedShapeUtil.configure({ embedDefinitions: EMBEDS }), DeckImageUtil];
 const SHAPE_UTILS = [...BASE_UTILS, GizmoGeoUtil];
 
 const LANDING_SHAPE_UTILS = [
@@ -129,6 +139,7 @@ export function BoardEditors({
           store={store}
         >
           {active && <BoardFileHandlers />}
+          {active && <PrerenderHandOver />}
           {landing !== undefined && <PublicPageDeleteGuard />}
           {landing === undefined && !secret && <PageKeeper board={board} copy={copy} />}
           <ThemeKeeper />

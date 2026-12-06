@@ -3,15 +3,33 @@ import { BoardRoom as Room } from "../src/board-room.ts";
 export { default, Limiter } from "../src/index.ts";
 
 export class BoardRoom extends Room {
-  fetchGizmoFile(url, init) {
+  async fetchGizmoFile(url, init) {
     if (url === "https://api.github.com/repos/example/gizmos/commits/main") {
-      return Promise.resolve(new Response("a".repeat(40)));
+      return new Response("a".repeat(40));
     }
     const file =
       /^https:\/\/raw\.githubusercontent\.com\/(?:example\/gizmos|hasparus\/littletable\.top)\/[a-f\d]{40}\/(gizmos\/.+)$/u.exec(
         url,
       );
-    if (!file) return Promise.resolve(new Response(null, { status: 404 }));
-    return this.env.ASSETS.fetch(new URL("/" + file[1], "https://fixtures.test"), init);
+    if (!file) return new Response(null, { status: 404 });
+    const response = await this.env.ASSETS.fetch(
+      new URL("/" + file[1], "https://fixtures.test"),
+      init,
+    );
+    if (
+      response.ok &&
+      url.includes("/example/gizmos/") &&
+      file[1] === "gizmos/round-counter/gizmo.json"
+    ) {
+      const manifest = await response.json();
+      return Response.json({
+        ...manifest,
+        rule: {
+          ...manifest.rule,
+          source: "const { round } = await read(); return { round: round + 2 };",
+        },
+      });
+    }
+    return response;
   }
 }

@@ -4,6 +4,7 @@ import type { RollRequest } from "../../src/dice-notation";
 import type { PassKeeper, Roll } from "./bootstrap";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
+import { diceAreaAspect } from "./dice-area";
 
 const LOG_LENGTH = 50;
 
@@ -68,7 +69,7 @@ export function useRolls(keeper: PassKeeper): Rolls {
     async (roll: RollRequest): Promise<RollRefusal | null> => {
       try {
         const response = await request("/roll", {
-          body: JSON.stringify(roll),
+          body: JSON.stringify("aspect" in roll ? roll : { ...roll, aspect: diceAreaAspect() }),
           headers: { "Content-Type": "application/json" },
           method: "POST",
         });

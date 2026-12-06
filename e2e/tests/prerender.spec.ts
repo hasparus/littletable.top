@@ -1,0 +1,171 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import { boardAt, STANDALONE } from "../ports";
+import { joinAs } from "./helpers";
+
+const ON_BOARD = boardAt(STANDALONE);
+
+type Box = { height: number; width: number; x: number; y: number };
+
+async function holdEditor(page: Page) {
+  const editor = Promise.withResolvers<null>();
+  await page.route(/\/assets\/board-[\w-]+\.js$/u, async (route) => {
+    await editor.promise;
+    await route.continue();
+  });
+  return () => editor.resolve(null);
+}
+
+// WARNING: The prerendered controls are inert, so no role finds them. Only their places can be compared.
+const prerenderedPlaces = (page: Page) =>
+  page.locator("[data-board-prerender]").evaluate((prerender) =>
+    [...prerender.querySelectorAll("a, button")].flatMap((control) => {
+      if (!control.checkVisibility({ visibilityProperty: true })) return [];
+      const { height, width, x, y } = control.getBoundingClientRect();
+      return [{ height, width, x, y }];
+    }),
+  );
+
+async function placeOf(control: Locator) {
+  await expect(control).toBeVisible();
+  return (await control.boundingBox())!;
+}
+
+const button = (page: Page, name: RegExp | string) =>
+  page.getByRole("button", { exact: true, name });
+
+async function boardControls(page: Page, size: "desktop" | "phone" | "tablet") {
+  // WARNING: tldraw fits as many tools as the toolbar's width allows, so the page must hide the same ones.
+  const tools = await page.getByRole("toolbar", { name: "Tools" }).getByRole("button").all();
+  expect(tools.length).toBeGreaterThan(4);
+  return [
+    ...tools,
+    button(page, "Menu"),
+    button(page, /^Undo/u),
+    button(page, /^Redo/u),
+    button(page, "Styles"),
+    button(page, "Search"),
+    button(page, "People"),
+    button(page, "Dice"),
+    button(page, "Chat"),
+    ...(size === "phone"
+      ? []
+      : [
+          button(page, /^Delete/u),
+          button(page, /^Duplicate/u),
+          button(page, "Actions"),
+          button(page, /^Zoom/u),
+        ]),
+    ...(size === "desktop" ? [button(page, "Toggle minimap")] : []),
+  ];
+}
+
+async function expectSamePlaces(prerendered: Box[], live: Locator[]) {
+  const places = await Promise.all(live.map(placeOf));
+  const byPlace = (a: Box, b: Box) => a.y - b.y || a.x - b.x;
+  expect(places.toSorted(byPlace)).toEqual(prerendered.toSorted(byPlace));
+}
+
+for (const [size, viewport] of [
+  ["phone", { height: 844, width: 390 }],
+  ["tablet", { height: 800, width: 700 }],
+  ["desktop", { height: 800, width: 1280 }],
+] as const) {
+  test(`the public board's interface is in place before the editor loads on a ${size}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const releaseEditor = await holdEditor(page);
+    await page.goto(STANDALONE);
+    const github = page.getByRole("link", { name: "Source code on GitHub" });
+    const signIn = page.getByRole("link", { name: "Sign in" });
+    await expect(github).toBeVisible();
+    await expect(signIn).toHaveAttribute("href", "/auth/sign-in?return=/boards");
+    await expect(page.getByRole("button", { name: "Dice" })).toHaveCount(0);
+    const prerendered = await prerenderedPlaces(page);
+
+    releaseEditor();
+    await expect(button(page, "Dice")).toBeVisible();
+    await expect(page.locator("[data-board-prerender]")).toHaveCount(0);
+    await expectSamePlaces(prerendered, [
+      ...(await boardControls(page, size)),
+      button(page, "Landing Page"),
+      github,
+      signIn,
+    ]);
+  });
+}
+
+test("a visitor can sign in from the public board before the editor loads", async ({ page }) => {
+  await holdEditor(page);
+  await page.goto(STANDALONE);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Early member");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.waitForURL(`${STANDALONE}/boards`);
+
+  await page.goto(STANDALONE);
+  await page.getByRole("link", { name: "My boards" }).click();
+  await expect(page).toHaveURL(`${STANDALONE}/boards`);
+});
+
+test("the prerendered interface uses dark mode before JavaScript runs", async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: "dark", javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    await page.goto(STANDALONE);
+    const signIn = page.getByRole("link", { name: "Sign in" });
+    await expect(signIn).toHaveCSS("background-color", "rgb(23, 23, 23)");
+    await expect(signIn).toHaveCSS("color", "rgb(250, 250, 250)");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a private board opens with its interface in place, but a failure or a new guest's name form replaces it", async ({
+  browser,
+  page,
+}) => {
+  await page.goto(`${STANDALONE}/boards`);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Prerender owner");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page).toHaveURL(ON_BOARD);
+  await expect(button(page, "Dice")).toBeVisible();
+  const board = page.url();
+
+  const releaseEditor = await holdEditor(page);
+  await page.reload();
+  await expect(page.locator("[data-board-prerender]")).toBeVisible();
+  const prerendered = await prerenderedPlaces(page);
+  releaseEditor();
+  await expect(button(page, "Dice")).toBeVisible();
+  await expect(page.locator("[data-board-prerender]")).toHaveCount(0);
+  // WARNING: Only the owner has a secret layer, which the page cannot know: its button joins the row's free end.
+  await expectSamePlaces(prerendered, [
+    ...(await boardControls(page, "desktop")),
+    button(page, "Page 1"),
+    button(page, "Share"),
+  ]);
+
+  await page.route("**/api/b/*/bootstrap", (route) => route.fulfill({ status: 500 }));
+  await page.reload();
+  await expect(page.getByRole("alert")).toHaveText(
+    "The board server is unavailable. Try again in a moment.",
+  );
+  await expect(page.locator("[data-board-prerender]")).toHaveCount(0);
+
+  const guest = await browser.newContext();
+  try {
+    const visit = await guest.newPage();
+    const response = await visit.goto(board);
+    expect(await response?.text()).not.toContain("data-board-prerender");
+    await joinAs(visit, "Late guest");
+    await holdEditor(visit);
+    await visit.reload();
+    await expect(visit.locator("[data-board-prerender]")).toBeVisible();
+  } finally {
+    await guest.close();
+  }
+});

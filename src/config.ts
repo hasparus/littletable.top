@@ -4,6 +4,7 @@ export type ConfigEnv = {
    * tabletop signs its own).
    */
   TABLETOP_MODE?: string;
+  OWLBEAR_TRACKER_ORIGIN?: string;
   /**
    * Hosted: the issuer's public key (SPKI PEM, "\n" escapes allowed), its
    * `iss`, and the audiences of passes, deletion tokens and link reset tokens.
@@ -66,7 +67,7 @@ export type StandaloneConfig = {
   workOs: { apiBase: string; apiKey: string; clientId: string };
 };
 
-export type Config = HostedConfig | StandaloneConfig;
+export type Config = (HostedConfig | StandaloneConfig) & { trackerPublisher?: string };
 
 export class ConfigError extends Error {
   override name = "ConfigError";
@@ -186,7 +187,13 @@ function standalone(env: ConfigEnv): StandaloneConfig {
 
 /** Rejects deployments that mix hosted and standalone settings or omit required settings. */
 export function readConfig(env: ConfigEnv): Config {
-  if (env.TABLETOP_MODE === "hosted") return hosted(env);
-  if (env.TABLETOP_MODE === "standalone") return standalone(env);
+  if (env.TABLETOP_MODE === "hosted" || env.TABLETOP_MODE === "standalone") {
+    const config = env.TABLETOP_MODE === "hosted" ? hosted(env) : standalone(env);
+    if (!present(env.OWLBEAR_TRACKER_ORIGIN)) return config;
+    const trackerPublisher = origin(env.OWLBEAR_TRACKER_ORIGIN, "OWLBEAR_TRACKER_ORIGIN");
+    if (!trackerPublisher.startsWith("https://"))
+      throw new ConfigError("The tracker publisher requires HTTPS");
+    return { ...config, trackerPublisher };
+  }
   throw new ConfigError('TABLETOP_MODE must be "hosted" or "standalone"');
 }

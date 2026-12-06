@@ -40,7 +40,7 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.current.outputs.run }}
-      base: ${{ steps.current.outputs.base }}
+      base_ref: ${{ steps.current.outputs.base_ref }}
       head: ${{ steps.current.outputs.head }}
     steps:
       - name: Check permission and current PR state
@@ -50,7 +50,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ACTION: ${{ github.event.action }}
           REQUESTER: ${{ github.actor }}
-          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
           EXPECTED_BASE_REF: ${{ github.event.pull_request.base.ref }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           REVIEWED_HEAD: ${{ inputs.reviewed_head }}
@@ -74,7 +73,7 @@ jobs:
           fi
 
           head=$(jq -er .head.sha <<< "$pr")
-          base=$(jq -er .base.sha <<< "$pr")
+          base_ref=$(jq -er .base.ref <<< "$pr")
           access=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$REQUESTER/permission")
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             if ! jq -e '.role_name == "maintain" or .permission == "admin"' <<< "$access" >/dev/null; then
@@ -90,13 +89,12 @@ jobs:
               echo '::notice::Automatic previews require Write access.'
               exit 0
             fi
-            base_ref=$(jq -er .base.ref <<< "$pr")
-            if [[ "$head" != "$EXPECTED_HEAD" || "$base" != "$EXPECTED_BASE" || "$base_ref" != "$EXPECTED_BASE_REF" ]]; then
+            if [[ "$head" != "$EXPECTED_HEAD" || "$base_ref" != "$EXPECTED_BASE_REF" ]]; then
               echo '::notice::A newer PR event superseded this run.'
               exit 0
             fi
           fi
-          printf 'run=true\nbase=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
+          printf 'run=true\nbase_ref=%s\nhead=%s\n' "$base_ref" "$head" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build preview
@@ -108,8 +106,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    outputs:
-      commit: ${{ steps.source.outputs.commit }}
     defaults:
       run:
         shell: bash
@@ -122,25 +118,22 @@ jobs:
           path: deployment
           persist-credentials: false
 
-      - name: Check out preview source
-        id: source
+      - name: Check out preview base
         uses: actions/checkout@v7.0.1
         with:
-          ref: refs/pull/${{ env.PULL_REQUEST }}/merge
+          ref: refs/heads/${{ needs.authorize.outputs.base_ref }}
           path: source
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify preview checkout
+      - name: Merge the authorized PR head
         working-directory: source
         env:
-          EXPECTED_HEAD: ${{ needs.authorize.outputs.head }}
-          EXPECTED_BASE: ${{ needs.authorize.outputs.base }}
+          HEAD_COMMIT: ${{ needs.authorize.outputs.head }}
+        # WARNING: Fetch the head by its authorized SHA, never by ref: a push after authorization must not reach the build.
         run: |
-          if [[ "$(git show --no-patch --format=%P HEAD)" != "$EXPECTED_BASE $EXPECTED_HEAD" ]]; then
-            echo '::error::The preview merge ref parents no longer match the authorized commits.'
-            exit 1
-          fi
+          git fetch --no-tags origin "$HEAD_COMMIT"
+          git -c user.name=preview -c user.email=preview@invalid merge --no-edit "$HEAD_COMMIT"
 
       - uses: oven-sh/setup-bun@v2.2.0
         with:
@@ -260,7 +253,7 @@ jobs:
           WORKOS_CLIENT_ID: ${{ vars.WORKOS_CLIENT_ID || secrets.WORKOS_CLIENT_ID }}
           MCP_AUTHKIT_ORIGIN: ${{ vars.MCP_AUTHKIT_ORIGIN }}
           MCP_DOMAIN: ${{ vars.MCP_DOMAIN }}
-          PREVIEW_COMMIT: ${{ needs.build.outputs.commit }}
+          PREVIEW_COMMIT: ${{ needs.authorize.outputs.head }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           : "${CLOUDFLARE_ACCOUNT_ID:?Set preview variable CLOUDFLARE_ACCOUNT_ID}"
@@ -281,15 +274,9 @@ jobs:
             echo '::error::Alchemy did not return the expected workers.dev preview URL.'
             exit 1
           fi
+          # WARNING: The MCP custom domain is not probed: its DNS and certificate take minutes, so nothing checks the deployed MCP config.
           curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 5 --max-time 15 "$url/" --output /dev/null
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          if [[ -f "$PREVIEW_BUNDLE_DIR/mcp/index.js" && -n "$MCP_DOMAIN" && -n "$MCP_AUTHKIT_ORIGIN" ]]; then
-            mcp_origin="https://$STAGE.$MCP_DOMAIN"
-            curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 5 --max-time 15 \
-              "$mcp_origin/.well-known/oauth-protected-resource/mcp" |
-              jq -e --arg resource "$mcp_origin/mcp" --arg issuer "${MCP_AUTHKIT_ORIGIN%/}" \
-                '.resource == $resource and .authorization_servers == [$issuer]' >/dev/null
-          fi
 
       - name: Remove preview
         if: github.event.action == 'closed'

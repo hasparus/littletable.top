@@ -6,9 +6,7 @@ import type { BoardFiles } from "./assets";
 import type { Person } from "./bootstrap";
 import type { Copy } from "./copy";
 import type { Flash } from "./highlight";
-import type { ImageText } from "./image-text";
 import type { Rolls } from "./rolls";
-import type { BoardSearch } from "./search-board";
 
 /** The search sheet is also where the board's places are listed. */
 export type Panel = "chat" | "dice" | "people" | "search" | "gizmos";
@@ -31,8 +29,6 @@ export type BoardUi = {
   exit: { href: string; label: string };
   /** What a chosen search result flashes, on this screen only. */
   highlight: Atom<Flash | null>;
-  /** The text in the board's images; null until the canvas is up. */
-  imageText: ImageText | null;
   locale: string;
   naming: TLShapeId | null;
   /**
@@ -44,7 +40,6 @@ export type BoardUi = {
   person: Person;
   rollDraft: RollDraft;
   rolls: Rolls;
-  search: BoardSearch | null;
   setNaming: (id: TLShapeId | null) => void;
   setRollDraft: Dispatch<SetStateAction<RollDraft>>;
   summon?: (target: string) => Promise<boolean>;

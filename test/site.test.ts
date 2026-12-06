@@ -36,11 +36,23 @@ describe("the board shell", () => {
 
     expect(Object.fromEntries(policy)).toEqual({
       "base-uri": ["'none'"],
-      "connect-src": ["'self'", "wss://board.test", "http://localhost:8000"],
+      "connect-src": [
+        "'self'",
+        "wss://board.test",
+        "http://localhost:8000",
+        "https://initiative-tracker.owlbear.rodeo",
+      ],
       "default-src": ["'none'"],
       "font-src": ["'self'"],
       "form-action": ["'none'"],
       "frame-ancestors": ["'none'"],
+      "frame-src": [
+        "https://www.youtube.com",
+        "https://www.figma.com",
+        "https://embed.figma.com",
+        "https://initiative-tracker.owlbear.rodeo",
+        "https://board.test/gizmo-frame",
+      ],
       "img-src": ["'self'", "data:", "blob:"],
       "manifest-src": ["'self'"],
       "object-src": ["'none'"],
@@ -50,7 +62,7 @@ describe("the board shell", () => {
     });
   });
 
-  it("allows the tracker publisher only on the Owlbear practice route", async () => {
+  it("allows the loopback tracker publisher only on the loopback practice route", async () => {
     const extension = "https://initiative-tracker.owlbear.rodeo";
     const fixture = "http://127.0.0.1:4329";
     const publicLab = directives(await get("https://board.test/dev/gizmos/?owlbear"));
@@ -60,8 +72,8 @@ describe("the board shell", () => {
     const localLab = directives(await get("http://127.0.0.1/dev/gizmos/?owlbear"));
     expect(localLab.get("frame-src")).toEqual([extension, fixture]);
     const board = directives(await get("https://board.test/b/AbC123xyz789?owlbear"));
-    expect(board.has("frame-src")).toBe(false);
-    expect(board.get("connect-src")).not.toContain(extension);
+    expect(board.get("frame-src")).not.toContain(fixture);
+    expect(board.get("connect-src")).toContain(extension);
   });
 
   it("opens its socket in plain text where the page is plain text", async () => {
@@ -175,7 +187,121 @@ describe("standalone board list HTML", () => {
     const guest = await (await new Browser().fetch("/boards")).text();
     expect(guest).toContain('href="/auth/sign-in?return=/boards"');
     expect(guest).not.toContain(board.shareCode);
+    const english = (browser: Browser) =>
+      browser.fetch("/boards?lang=en").then((page) => page.text());
+    expect(await english(owner)).toContain("<title>Your boards · ");
+    expect(await english(new Browser())).not.toContain("Your boards ·");
   });
+});
+
+describe("the standalone page before the client runs", () => {
+  const page = async (browser: Browser, path: string, init: RequestInit = {}) =>
+    (await browser.fetch(path, init)).text();
+  const PRERENDER = "<div data-board-prerender>";
+  const EDITOR_STYLES = '<link rel="stylesheet" href="/assets/board-fixture.css"';
+
+  it("shows the public board's interface, with the way to sign in", async () => {
+    const html = await page(new Browser(), "/");
+
+    expect(html).toContain(PRERENDER);
+    expect(html).toContain(
+      '<a data-public-board-account href="/auth/sign-in?return=/boards">Sign in</a>',
+    );
+    expect(html).toContain("<section data-landing-preview>");
+    expect(html).toContain(EDITOR_STYLES);
+    expect(html).toContain("/assets/handwriting-fixture.woff2");
+    expect(html).not.toContain("<template");
+    expect(html).not.toContain("data-prerender-share");
+    expect(html).not.toContain("/assets/front-fixture.js");
+  });
+
+  it("links a member of the public board to their boards", async () => {
+    const member = new Browser();
+    await member.signIn("Landing member");
+
+    expect(await page(member, "/")).toContain(
+      '<a data-public-board-account href="/boards">My boards</a>',
+    );
+  });
+
+  it("shows a private board's interface to its member, in the language asked for", async () => {
+    const owner = new Browser();
+    await owner.signIn("Prerender owner");
+    const { shareCode } = await owner.createBoard("Prerendered table");
+
+    const polish = await page(owner, `/b/${shareCode}`, { headers: { "Accept-Language": "pl" } });
+    expect(polish).toContain("<button data-prerender-share>Udostępnij</button>");
+    expect(polish).toContain(EDITOR_STYLES);
+    expect(polish).not.toContain("<template");
+    expect(polish).not.toContain("data-public-board-account");
+    expect(polish).not.toContain("/assets/handwriting-fixture.woff2");
+    expect(await page(owner, `/b/${shareCode}?lang=en`)).toContain(
+      "<button data-prerender-share>Share</button>",
+    );
+  });
+
+  it("keeps the interface from a guest until they have given a name", async () => {
+    const owner = new Browser();
+    await owner.signIn("Name form owner");
+    const { shareCode } = await owner.createBoard("Named guests only");
+    const guest = new Browser();
+
+    const first = await page(guest, `/b/${shareCode}`);
+    expect(first).not.toContain("data-board-prerender");
+    expect(first).toContain(EDITOR_STYLES);
+    expect(first).not.toContain("<template");
+
+    const named = await guest.bootstrap(shareCode, { name: "Named guest" });
+    expect(named.status).toBe(200);
+    expect(await page(guest, `/b/${shareCode}`)).toContain(PRERENDER);
+  });
+
+  it("shows no board interface where there is no board", async () => {
+    const member = new Browser();
+    await member.signIn("Lost member");
+
+    expect(await page(member, "/b/NoSuchBoard1")).not.toContain("data-board-prerender");
+  });
+
+  it("gives the board list its own scripts, and the editor's to warm on intent", async () => {
+    const member = new Browser();
+    await member.signIn("List member");
+    const html = await page(member, "/boards");
+
+    expect(html).toContain('<link rel="modulepreload" href="/assets/front-fixture.js"');
+    expect(html).not.toContain('<template data-for="boards assistants"');
+    expect(html).toMatch(
+      /<template data-for="landing board" data-board-preloads\s*><link rel="stylesheet"/u,
+    );
+    expect(html).not.toContain("data-board-prerender");
+    expect(html).not.toContain("data-landing-preview");
+    expect(html).not.toContain("/assets/handwriting-fixture.woff2");
+  });
+});
+
+describe("showing a standalone board inside another site", () => {
+  const framing = async (path: string) => {
+    const response = await new Browser().fetch(path);
+    return {
+      ancestors: directives(response).get("frame-ancestors"),
+      legacy: response.headers.get("X-Frame-Options"),
+    };
+  };
+
+  it("lets any site frame a board", async () => {
+    const owner = new Browser();
+    await owner.signIn("Framing owner");
+    const { shareCode } = await owner.createBoard("Framed table");
+
+    expect(await framing(`/b/${shareCode}`)).toEqual({ ancestors: ["*"], legacy: null });
+  });
+
+  it.each(["/", "/boards", "/assistants", "/docs", "/manifest.webmanifest"])(
+    "lets no site frame %s",
+    async (path) => {
+      expect(await framing(path)).toEqual({ ancestors: ["'none'"], legacy: "DENY" });
+    },
+  );
 });
 
 describe("standalone link previews", () => {
@@ -184,7 +310,7 @@ describe("standalone link previews", () => {
   it("describes the public board without running the client", async () => {
     const response = await new Browser().fetch("/?lang=en&utm_source=share", {}, config);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    expect(response.headers.get("Cache-Control")).toBe("no-cache");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-cache");
     const html = await response.text();
     expect(html).toContain('<meta property="og:title" content="Little Table">');
     expect(html).toContain(

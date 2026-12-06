@@ -5,10 +5,11 @@ import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { addDiceControls, type DiceControls } from "./dice-controls";
 import { blend, lerp, multiply, type Quat, type Vec } from "./dice-math";
 import { meshOf } from "./dice-mesh";
-import { FPS, FRAME_STRIDE } from "./dice-physics";
+import { BASE_TRAY, FPS, FRAME_STRIDE, trayOf } from "./dice-physics";
+import { POP_IN, popIn } from "./dice-pop";
 import {
   createRenderer,
-  EYE,
+  eyeOf,
   type Look,
   type Model,
   type Pose,
@@ -16,9 +17,15 @@ import {
   type Tier,
 } from "./dice-renderer";
 import { solid } from "./dice-solids";
-import { cameraFacingOf, type Die, type Planned, throwDice } from "./dice-throw";
+import { bodiesOf, cameraFacingOf, type Die, type Planned, throwDice } from "./dice-throw";
 
-type ThrowOptions = DiceControls & { kept: readonly boolean[]; launch?: DiceLaunch; seed: number };
+type ThrowOptions = DiceControls & {
+  /** The thrower's width-to-height ratio, which shapes the tray. */
+  aspect?: number;
+  kept: readonly boolean[];
+  launch?: DiceLaunch;
+  seed: number;
+};
 
 export type DiceThrow = {
   dispose: () => void;
@@ -98,6 +105,7 @@ function posesAt(
   dimming: (number | null)[],
   facing: (Quat | null)[],
   frame: number,
+  grown: number,
 ): Pose[] {
   return bodies.map((body, index) => {
     const frames = thrown.frames[index]!;
@@ -121,7 +129,7 @@ function posesAt(
       model: modelOf(body.kind),
       position: lerp(position(from), position(to), share),
       rotation: correction == null ? spun : multiply(correction, spun),
-      size: thrown.sizes[index]!,
+      size: thrown.sizes[index]! * grown,
     };
   });
 }
@@ -137,9 +145,10 @@ export async function createDiceThrow(
   canvas.setAttribute("aria-hidden", "true");
   canvas.className = "pointer-events-none absolute inset-0 size-full";
   let shown: Pose[] = [];
+  let tray = BASE_TRAY;
   let controls: ReturnType<typeof addDiceControls> | null = null;
   function redraw() {
-    renderer.draw(shown, document.querySelector(".tl-theme__dark") !== null);
+    renderer.draw(shown, tray, document.querySelector(".tl-theme__dark") !== null);
     controls?.measure();
   }
   const redrawSafely = () => {
@@ -162,6 +171,7 @@ export async function createDiceThrow(
   let finish: (() => void) | null = null;
   const stop = () => {
     cancelAnimationFrame(frameRequest);
+    canvas.style.filter = "";
     controls?.remove();
     controls = null;
     finish?.();
@@ -175,41 +185,59 @@ export async function createDiceThrow(
       renderer.dispose();
       canvas.remove();
     },
-    roll: async (dice, { kept, launch, seed, ...input }) =>
+    roll: async (dice, { aspect, kept, launch, seed, ...input }) =>
       new Promise<void>((resolve, reject) => {
         const focus =
           host.contains(document.activeElement) &&
           document.activeElement?.matches(":focus-visible");
         stop();
         finish = resolve;
-        const run = throwDice(dice, seed, launch);
+        const thrownTray = trayOf(aspect);
+        const unprepared = [...new Set(bodiesOf(dice).map(({ kind }) => kind))];
+        let run: ReturnType<typeof throwDice> | null = null;
         let planned: Planned | null = null;
         let dimming: (number | null)[] = [];
         let facing: (Quat | null)[] = [];
-        let startedAt = 0;
+        let startedAt: number | null = null;
         let length = 0;
         const tick = (now: number) => {
           try {
             if (planned === null) {
-              if (!run.advance(performance.now() + SLICE_MS)) {
-                frameRequest = requestAnimationFrame(tick);
-                return;
+              // WARNING: Prepare dice kinds before the throw. Doing it in the first drawn frame drops frames.
+              let prepared = false;
+              while (!prepared && unprepared.length > 0) {
+                prepared = renderer.prepare(modelOf(unprepared.shift()!));
               }
-              planned = run.planned();
-              dimming = dimFrom(planned, kept);
-              facing = cameraFacingOf(planned, EYE);
-              startedAt = now;
-              length = Math.max(
-                planned.thrown.frames[0]!.length / FRAME_STRIDE - 1,
-                ...dimming.map((dim) => (dim === null ? 0 : dim + SETTLE_FADE_FRAMES)),
-              );
+              if (prepared) redraw();
+              else {
+                run ??= throwDice(dice, seed, { launch, tray: thrownTray });
+                if (run.advance(performance.now() + SLICE_MS)) {
+                  planned = run.planned();
+                  dimming = dimFrom(planned, kept);
+                  facing = cameraFacingOf(planned, eyeOf(thrownTray));
+                  length = Math.max(
+                    planned.thrown.frames[0]!.length / FRAME_STRIDE - 1,
+                    ...dimming.map((dim) => (dim === null ? 0 : dim + SETTLE_FADE_FRAMES)),
+                  );
+                }
+              }
+              frameRequest = requestAnimationFrame(tick);
+              return;
             }
-            const frame = Math.min(((now - startedAt) / 1000) * FPS, length);
-            shown = posesAt(planned, dimming, facing, frame);
+            // WARNING: Start the clock in the first drawn frame. An earlier start makes the dice skip as they appear.
+            startedAt ??= now;
+            const elapsed = now - startedAt;
+            const frame = Math.min((elapsed / 1000) * FPS, length);
+            const pop = popIn(elapsed);
+            shown = posesAt(planned, dimming, facing, frame, pop.scale);
+            tray = thrownTray;
+            // WARNING: Keep the blur off the low tier. A filter over the whole screen slows a weak GPU.
+            canvas.style.filter =
+              renderer.tier === "full" && pop.blur > 0.01 ? `blur(${pop.blur}px)` : "";
             redraw();
-            if (frame < length) frameRequest = requestAnimationFrame(tick);
+            if (frame < length || elapsed < POP_IN.ms) frameRequest = requestAnimationFrame(tick);
             else {
-              controls = addDiceControls(host, shown, redrawSafely, input);
+              controls = addDiceControls(host, shown, tray, redrawSafely, input);
               controls.measure();
               if (focus) controls.focus();
               finish = null;

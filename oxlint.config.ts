@@ -7,7 +7,13 @@ const tailwindEntryPoint = fileURLToPath(new URL("client/src/app.css", import.me
 export default defineConfig({
   extends: [baseConfig],
   options: { typeAware: false },
-  ignorePatterns: [...ignorePatterns, "e2e/test-results", "e2e/report", "src/mcp/upstream"],
+  ignorePatterns: [
+    ...ignorePatterns,
+    "e2e/test-results",
+    "e2e/report",
+    "src/mcp/upstream",
+    "src/generated",
+  ],
   jsPlugins: ["@shadcn/lint"],
   overrides: [
     // The Worker logs one JSON line per event to the console, which is what
@@ -18,7 +24,7 @@ export default defineConfig({
       rules: { "no-console": "off" },
     },
     {
-      files: ["src/index.ts", "src/mcp/worker.ts", "dev/both.ts"],
+      files: ["src/index.ts", "src/mcp/worker.ts", "src/gizmo-rule-worker.ts", "dev/both.ts"],
       rules: { "import/no-default-export": "off" },
     },
     {

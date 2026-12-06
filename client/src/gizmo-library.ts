@@ -1,3 +1,7 @@
+import type { GizmoAction } from "../../src/gizmo-contract";
+
+export type { GizmoAction } from "../../src/gizmo-contract";
+
 import type { PassKeeper } from "./bootstrap";
 
 import registry from "../../gizmos/registry.json";
@@ -63,4 +67,14 @@ export async function changeGizmoRequest(
   if (!response.ok) throw new Error("Gizmo request failed");
   const entry: GizmoRequest = await response.json();
   return entry;
+}
+
+export async function runGizmoAction(keeper: PassKeeper, action: GizmoAction) {
+  const response = await fetch(`${keeper.room}/gizmo-actions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await keeper.pass()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(action),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error("Gizmo action failed");
 }

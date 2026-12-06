@@ -28,6 +28,16 @@ export function fakeGizmoUpstream(request: Request): Response | undefined {
   const prefix = "/test/gizmos/" + "1".repeat(40) + "/";
   const path = url.pathname.slice(prefix.length);
   if (!url.pathname.startsWith(prefix)) return new Response(null, { status: 404 });
+  if (path === "round/gizmo.json")
+    return Response.json({
+      version: 1,
+      kind: "button",
+      name,
+      preview: "button.png",
+      width: 80,
+      height: 80,
+      rule: { initialRound: 1, source: "const {round} = await read(); return {round: round + 2};" },
+    });
   if (path === "deck/gizmo.json") return Response.json(deck);
   if (path === "deck/front.png" || path === "deck/back.png")
     return new Response(new Uint8Array(png));

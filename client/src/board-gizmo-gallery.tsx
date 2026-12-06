@@ -10,6 +10,7 @@ import { GizmoDrawer } from "./gizmo-drawer";
 import { changeGizmoRequest, installGizmo, roomGizmoRequests, roomGizmos } from "./gizmo-library";
 import { registry } from "./gizmo-registry";
 import { GizmoRequestDialog } from "./gizmo-request-dialog";
+import { OwlbearBoard } from "./owlbear-board";
 import { useBoardUi } from "./ui";
 
 function useGizmoInventory(
@@ -155,7 +156,9 @@ export function BoardGizmoGallery({
           declined={requestsWith(history, "declined")}
           requested={requestsWith(history, "pending")}
           {...(pieces && actions)}
-        />
+        >
+          {online && pieces && <OwlbearBoard editor={editor} keeper={keeper} revision={revision} />}
+        </GizmoDrawer>
       )}
       {pending && (
         <GizmoRequestDialog

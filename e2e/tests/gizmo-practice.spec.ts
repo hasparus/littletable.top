@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { browseGizmos, joinAs, openGallery, reachEditor } from "./helpers";
+import { browseGizmos, joinAs, openGallery, reachEditor, reviewShot } from "./helpers";
 
 async function dragByTouch(page: Page, handle: Locator, target: Locator) {
   const start = (await handle.boundingBox())!;
@@ -533,5 +533,96 @@ test("requests survive the owner's absence, merge across players, and install on
   } finally {
     await first.close();
     await second.close();
+  }
+});
+
+test("a participant runs a forked PsychoScript round rule and both players rejoin it", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(STANDALONE + "/boards");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Iris");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
+  const board = page.url();
+  const market = await openGallery(page, "Gizmo marketplace");
+  await market
+    .getByRole("textbox", { name: /GitHub/ })
+    .fill("https://github.com/example/gizmos/tree/main/gizmos/round-counter");
+  await market.getByRole("button", { name: "Install", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Gizmo gallery" });
+  await drawer.getByRole("button", { name: "Round counter", exact: true }).press("Enter");
+  const ownerButton = page.getByRole("button", { name: /^Round counter · Advance round / });
+  await expect(ownerButton).toHaveAttribute("data-round", "1");
+  await reviewShot(page, "round-counter-placed");
+
+  const context = await browser.newContext();
+  try {
+    const guest = await context.newPage();
+    await guest.goto(board);
+    await joinAs(guest, "Robin");
+    const guestButton = guest.getByRole("button", { name: /^Round counter · Advance round / });
+    await guestButton.press("Space");
+    await expect(ownerButton).toHaveAttribute("data-round", "3");
+    await expect(guestButton).toHaveAttribute("data-round", "3");
+    await reviewShot(guest, "round-counter-advanced");
+    await Promise.all([page.reload(), guest.reload()]);
+    await expect(ownerButton).toHaveAttribute("data-round", "3");
+    await expect(guestButton).toHaveAttribute("data-round", "3");
+  } finally {
+    await context.close();
+  }
+});
+
+test("an external HTML Gizmo renders its own controls and persists a guest's choice", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(STANDALONE + "/boards");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Name").fill("Camp owner");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
+  const board = page.url();
+  await reviewShot(page, "artifact-empty-board");
+  const market = await openGallery(page, "Gizmo marketplace");
+  await market
+    .getByRole("textbox", { name: /GitHub/ })
+    .fill("https://github.com/example/gizmos/tree/main/gizmos/camp-watch");
+  await market.getByRole("button", { name: "Install", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Gizmo gallery" });
+  const tile = drawer.getByRole("button", { name: "Camp watch", exact: true });
+  await expect(tile).toBeFocused();
+  await reviewShot(page, "artifact-installed");
+  await tile.press("Enter");
+  const watch = (tab: Page) =>
+    tab.frameLocator('iframe[title="Camp watch"]').frameLocator('iframe[title="Gizmo"]');
+  await expect(watch(page).getByRole("button", { name: "Dusk" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await reviewShot(page, "artifact-placed");
+  const guestContext = await browser.newContext();
+  try {
+    const guest = await guestContext.newPage();
+    await guest.goto(board);
+    await joinAs(guest, "Morgan");
+    await watch(guest).getByRole("button", { name: "Midnight" }).click();
+    await expect(watch(page).getByRole("button", { name: "Midnight" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await Promise.all([page.reload(), guest.reload()]);
+    for (const tab of [guest, page])
+      await expect(watch(tab).getByRole("button", { name: "Midnight" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    await reviewShot(guest, "artifact-shared");
+  } finally {
+    await guestContext.close();
   }
 });

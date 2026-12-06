@@ -12,7 +12,14 @@ import {
   sub,
   type Vec,
 } from "./dice-math";
-import { FRAME_STRIDE, simulation, type Simulation, type Throw } from "./dice-physics";
+import {
+  BASE_TRAY,
+  FRAME_STRIDE,
+  simulation,
+  type Simulation,
+  type Throw,
+  type Tray,
+} from "./dice-physics";
 import { type DieKind, type Feature, solid, type Solid } from "./dice-solids";
 
 export type Die = { sides: number; value: number };
@@ -104,13 +111,13 @@ export function finalRotation(thrown: Throw, index: number): Quat {
 export function throwDice(
   dice: Die[],
   seed: number,
-  launch?: DiceLaunch,
+  { launch, tray = BASE_TRAY }: { launch?: DiceLaunch; tray?: Tray } = {},
 ): { advance: Simulation["advance"]; planned: () => Planned } {
   const bodies = bodiesOf(dice);
   const run = simulation(
     bodies.map((body) => body.kind),
     seed,
-    launch,
+    { launch, tray },
   );
   return {
     advance: run.advance,

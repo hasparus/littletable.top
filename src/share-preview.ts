@@ -1,4 +1,4 @@
-import { PhotonImage, resize, SamplingFilter, watermark } from "@cf-wasm/photon/workerd";
+import { crop, PhotonImage, resize, SamplingFilter, watermark } from "@cf-wasm/photon/workerd";
 
 import type { BoardRoom } from "./board-room";
 import type { Board } from "./standalone/store";
@@ -19,6 +19,26 @@ function solidBackground(width: number, height: number, background: string): Pho
   return new PhotonImage(pixels, width, height);
 }
 
+function visibleBounds(image: PhotonImage) {
+  const width = image.get_width();
+  const pixels = image.get_raw_pixels();
+  let left = width;
+  let top = -1;
+  let right = -1;
+  let bottom = -1;
+  for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+    if (pixels[alpha] === 0) continue;
+    const pixel = (alpha - 3) / 4;
+    const x = pixel % width;
+    const y = Math.floor(pixel / width);
+    if (top < 0) top = y;
+    bottom = y;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+  }
+  return right < 0 ? null : { bottom: bottom + 1, left, right: right + 1, top };
+}
+
 function renderPreview(
   templateBytes: ArrayBuffer,
   thumbnailBytes: ArrayBuffer,
@@ -31,7 +51,11 @@ function renderPreview(
     const card = solidBackground(template.get_width(), template.get_height(), background);
     images.push(card);
     watermark(card, template, 0n, 0n);
-    const drawing = PhotonImage.new_from_byteslice(new Uint8Array(thumbnailBytes));
+    const thumbnail = PhotonImage.new_from_byteslice(new Uint8Array(thumbnailBytes));
+    images.push(thumbnail);
+    const visible = visibleBounds(thumbnail);
+    if (visible === null) return card.get_bytes();
+    const drawing = crop(thumbnail, visible.left, visible.top, visible.right, visible.bottom);
     images.push(drawing);
 
     const { height, left, top, width } = SHARE_ART_WINDOW;

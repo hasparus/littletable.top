@@ -1,8 +1,17 @@
 import type { TLSyncStorage } from "@tldraw/sync-core";
 
-import { createTLSchema, type TLRecord } from "@tldraw/tlschema";
+import {
+  createTLSchema,
+  isPageId,
+  type TLAsset,
+  type TLAssetId,
+  type TLPageId,
+  type TLRecord,
+} from "@tldraw/tlschema";
 
 import type { CommitOutcome, DocumentDiff, DocumentScope, DocumentSnapshot } from "./room-contract";
+
+import { findableOf, type SearchList } from "./search-list";
 
 // The board's document as another Worker may use it: read a consistent
 // snapshot with the document clock, and later commit a diff computed from
@@ -67,6 +76,11 @@ export class RoomDocument {
     };
   }
 
+  /** Lists what search can find in the document, for a browser that has not opened it. */
+  searchList() {
+    return searchListOf(this.read("document").records);
+  }
+
   commit(diff: DocumentDiff, now = Date.now()): CommitOutcome {
     for (const record of diff.puts) {
       const type = (schema.types as Record<string, { validate: (r: unknown) => unknown }>)[
@@ -118,26 +132,54 @@ export class RoomDocument {
   }
 }
 
-// A page's own records: every page (for their names and order), the
-// page's shapes at any depth, and the bindings between them.
-function onPage(records: TLRecord[], pageId: string): TLRecord[] {
+function pagesOf(records: readonly TLRecord[]) {
   const parents = new Map<string, string>();
   for (const record of records) {
     if (record.typeName === "shape") parents.set(record.id, record.parentId);
   }
-  const here = (id: string): boolean => {
+  const pages = new Map<string, TLPageId>();
+  for (const id of parents.keys()) {
     let parent = parents.get(id);
     for (let depth = 0; parent !== undefined && depth < 1000; depth++) {
-      if (parent === pageId) return true;
+      if (isPageId(parent)) {
+        pages.set(id, parent);
+        break;
+      }
       parent = parents.get(parent);
     }
-    return false;
-  };
+  }
+  return pages;
+}
+
+// A page's own records: every page (for their names and order), the
+// page's shapes at any depth, and the bindings between them.
+function onPage(records: TLRecord[], pageId: string): TLRecord[] {
+  const pages = pagesOf(records);
   return records.filter(
     (record) =>
       record.typeName === "page" ||
       record.typeName === "document" ||
-      (record.typeName === "shape" && here(record.id)) ||
-      (record.typeName === "binding" && here(record.fromId)),
+      (record.typeName === "shape" && pages.get(record.id) === pageId) ||
+      (record.typeName === "binding" && pages.get(record.fromId) === pageId),
   );
+}
+
+/** Lists what search can find in a document, from its records alone. */
+export function searchListOf(records: readonly TLRecord[]) {
+  const pages = pagesOf(records);
+  const assets = new Map<TLAssetId, TLAsset>();
+  const list: SearchList = { entries: [], pages: [] };
+  for (const record of records) {
+    if (record.typeName === "asset") assets.set(record.id, record);
+    if (record.typeName === "page") {
+      list.pages.push({ id: record.id, index: record.index, name: record.name });
+    }
+  }
+  for (const record of records) {
+    const page = pages.get(record.id);
+    if (record.typeName !== "shape" || page === undefined) continue;
+    const found = findableOf(record, page, (id) => assets.get(id));
+    if ((found.text ?? found.place ?? found.image) !== undefined) list.entries.push(found);
+  }
+  return list;
 }

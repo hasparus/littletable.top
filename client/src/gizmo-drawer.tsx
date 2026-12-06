@@ -3,6 +3,7 @@ import type { Editor } from "tldraw";
 import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
+  type ReactNode,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -470,7 +471,9 @@ export function GizmoDrawer({
   arrival,
   status,
   seats,
+  children,
 }: {
+  children?: ReactNode;
   seats?: string[];
   editor: Editor;
   online: boolean;
@@ -596,6 +599,7 @@ export function GizmoDrawer({
             )}
           </>
         )}
+        {children}
       </dialog>
       {drag && <CarriedPiece drag={drag} />}
     </>

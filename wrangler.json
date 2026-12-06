@@ -11,6 +11,11 @@
     "html_handling": "none",
     "not_found_handling": "none"
   },
+  "build": {
+    "command": "node alchemy/build-gizmo-rule.js",
+    "watch_dir": ["src/gizmo-rule-worker.ts"]
+  },
+  "worker_loaders": [{ "binding": "GizmoRules" }],
   "durable_objects": {
     "bindings": [
       {

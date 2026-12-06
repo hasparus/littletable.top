@@ -3,7 +3,7 @@ import type { TLPageId, TLShapeId } from "tldraw";
 import { describe, expect, it } from "vitest";
 
 import { BoardIndex, type SearchDoc } from "../client/src/search-index";
-import { closeness, excerpt, EXCERPT_LENGTH, fold, richTextWords } from "../client/src/search-text";
+import { closeness, excerpt, EXCERPT_LENGTH, fold, richTextWords } from "../src/search-text";
 
 const PAGE_1 = "page:one" as TLPageId;
 const PAGE_2 = "page:two" as TLPageId;
@@ -26,7 +26,7 @@ function indexOf(...docs: SearchDoc[]): BoardIndex {
   const index = new BoardIndex();
   for (const shape of new Set(docs.map((doc) => doc.shape))) {
     const own = docs.filter((doc) => doc.shape === shape);
-    index.setShape(shape, own[0]!.page, own);
+    index.setText(shape, own[0]!.page, own);
   }
   return index;
 }
@@ -99,7 +99,7 @@ describe("ranking", () => {
 
   it("indexes text a shape says twice once", () => {
     const index = new BoardIndex();
-    index.setShape("shape:frame" as TLShapeId, PAGE_1, [
+    index.setText("shape:frame" as TLShapeId, PAGE_1, [
       place("frame", "Map"),
       native("frame", " map "),
     ]);
@@ -122,21 +122,21 @@ describe("ranking", () => {
 describe("keeping up", () => {
   it("finds a shape's new text and not its old", () => {
     const index = indexOf(native("note", "goblin camp"));
-    index.setShape("shape:note" as TLShapeId, PAGE_1, [native("note", "orc camp")]);
+    index.setText("shape:note" as TLShapeId, PAGE_1, [native("note", "orc camp")]);
     expect(found(index, "goblin")).toEqual([]);
     expect(found(index, "orc")).toEqual(["note:native"]);
   });
 
   it("forgets a deleted shape, its place name too", () => {
     const index = indexOf(native("note", "secret door"), place("note", "Secret"));
-    index.removeShape("shape:note" as TLShapeId);
+    index.remove("shape:note" as TLShapeId);
     expect(found(index, "secret")).toEqual([]);
     expect(index.size).toBe(0);
   });
 
   it("follows a shape moved to another page", () => {
     const index = indexOf(native("note", "treasure"));
-    index.setShape("shape:note" as TLShapeId, PAGE_2, [native("note", "treasure", PAGE_2)]);
+    index.setText("shape:note" as TLShapeId, PAGE_2, [native("note", "treasure", PAGE_2)]);
     expect(index.search("treasure").map((hit) => hit.doc.page)).toEqual([PAGE_2]);
   });
 
@@ -163,7 +163,7 @@ describe("lines read off an image", () => {
 
   function mapIndex(): BoardIndex {
     const index = new BoardIndex();
-    index.setShape(MAP, PAGE_1, [native("map", "Region map")]);
+    index.setText(MAP, PAGE_1, [native("map", "Region map")]);
     return index;
   }
 
@@ -186,7 +186,7 @@ describe("lines read off an image", () => {
   it("keeps the lines when the image's own text changes, and moves them with it", () => {
     const index = mapIndex();
     index.setImageText(MAP, [line(0, "Ravenhold")]);
-    index.setShape(MAP, PAGE_2, []);
+    index.setText(MAP, PAGE_2, []);
     expect(index.search("ravenhold").map((hit) => hit.doc.page)).toEqual([PAGE_2]);
   });
 
@@ -197,7 +197,7 @@ describe("lines read off an image", () => {
     ]);
     expect(found(index, "ghost")).toEqual([]);
     index.setImageText(MAP, [line(0, "Ravenhold")]);
-    index.removeShape(MAP);
+    index.remove(MAP);
     expect(index.size).toBe(0);
   });
 });

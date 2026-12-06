@@ -85,6 +85,21 @@ const dimension = T.integer.check((size) => {
 const art = T.string.check((path) => {
   if (!isPackageAssetPath(path)) throw new Error("Invalid package art path");
 });
+export const roundNumber = T.integer.check((round) => {
+  if (round < 1 || round > 9999) throw new Error("Invalid round");
+});
+const rule = T.object({
+  initialRound: roundNumber,
+  source: T.string.check((source) => {
+    if (!source.trim() || new TextEncoder().encode(source).byteLength > 8192)
+      throw new Error("Invalid rule source");
+  }),
+});
+export const artifactValue = T.string.check((value) => {
+  if (new TextEncoder().encode(value).byteLength > 4096) throw new Error("Gizmo state too large");
+  JSON.parse(value);
+});
+
 export const trackerLayout = T.literalEnum("rail", "sliders", "initiative");
 export type TrackerLayout = T.TypeOf<typeof trackerLayout>;
 
@@ -116,6 +131,15 @@ function manifestSchema(art: T.Validator<string>) {
   });
   return T.union("kind", {
     deck,
+    artifact: T.object({
+      ...common,
+      kind: T.literal("artifact"),
+      html: T.string.check((html) => {
+        if (!html.trim() || new TextEncoder().encode(html).byteLength > 48 * 1024)
+          throw new Error("Invalid Gizmo HTML");
+      }),
+      initial: artifactValue,
+    }),
     tracker: T.object({
       ...common,
       kind: T.literal("tracker"),
@@ -131,6 +155,7 @@ function manifestSchema(art: T.Validator<string>) {
       ...common,
       kind: T.literal("button"),
       burst: art.optional(),
+      rule: rule.optional(),
       effect: T.literalEnum("shake", "none").optional(),
     }),
   });

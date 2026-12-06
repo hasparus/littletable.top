@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+toolchain="${XDG_CACHE_HOME:-$HOME/.cache}/little-table/toolchain"
+bun_package=$(node -p "require('./package.json').packageManager")
+node_version=$(node -p "require('./package.json').devEngines.runtime.version")
+npm install --no-audit --no-fund --prefix "$toolchain" "$bun_package" "node@$node_version"
+export PATH="$toolchain/node_modules/.bin:$PATH"
+bun install --frozen-lockfile

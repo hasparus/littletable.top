@@ -77,7 +77,8 @@
   }
 }
 
-[data-board-root] {
+[data-board-root],
+[data-board-prerender] {
   --board-gutter: 12px;
   --board-top: max(var(--board-gutter), env(safe-area-inset-top));
   --board-top-control-size: 44px;
@@ -122,13 +123,28 @@
   padding-bottom: var(--board-toolbar-bottom);
 }
 
-[data-board-toolbar] .tlui-main-toolbar__tools.tlui-row,
+/* Neighbouring tool buttons overlap by twice this, as in tldraw. The
+   phone toolbar sizes its buttons to fill the row, so they do not overlap. */
+[data-board-toolbar] {
+  --board-tool-overlap: 2px;
+}
+
+[data-board-toolbar="compact"] {
+  --board-tool-overlap: 0px;
+}
+
+/* Only the pills pad their edges, so every button keeps the same pitch
+   and the first and last highlights stay evenly inset. */
+[data-board-toolbar] :is(.tlui-main-toolbar__tools.tlui-row, [data-board-toolbar-actions]) {
+  padding-inline: var(--board-tool-overlap);
+}
+
 [data-board-toolbar] .tlui-main-toolbar__tools > .tlui-row {
   padding-inline: 0;
 }
 
 /* tldraw's row offsets its children by 2px on both sides, including
-   the popover that wraps More. Keep the edge highlights evenly inset. */
+   the popover that wraps More. */
 [data-board-toolbar] .tlui-main-toolbar__tools > :is(.tlui-row, .tlui-popover) {
   margin-inline: 0;
 }
@@ -137,7 +153,7 @@
   width: var(--board-tool-size);
   min-width: var(--board-tool-size);
   height: var(--board-tool-size);
-  margin-inline: 0;
+  margin-inline: calc(-1 * var(--board-tool-overlap));
   padding-inline: 0;
 }
 
@@ -165,7 +181,8 @@
 }
 
 @media (width < 640px) {
-  [data-board-root] {
+  [data-board-root],
+  [data-board-prerender] {
     --board-gutter: 4px;
   }
 
@@ -226,6 +243,7 @@
   }
 
   [data-board-root]:has([data-board-shell]),
+  [data-board-prerender],
   [data-board-shell] {
     position: absolute;
   }
@@ -264,8 +282,21 @@
 
 /* Use the same guides on both sides of the canvas. Leave the first row
    available for the account or layer controls when they are present. */
-[data-board-editor] .tlui-style-panel__wrapper {
+[data-board-style-toggle] {
   margin: var(--board-style-panel-top, var(--board-top)) var(--board-right) 0 0;
+  border-radius: var(--board-control-radius);
+  background: var(--tl-color-panel);
+  box-shadow: var(--tl-shadow-2);
+  pointer-events: all;
+}
+
+[data-board-style-toggle] + .tlui-style-panel__wrapper {
+  margin: 8px var(--board-right) 0 0;
+}
+
+[data-board-style-toggle] .tlui-button {
+  width: var(--board-top-control-size);
+  height: var(--board-top-control-size);
 }
 
 [data-board-layout]:has(> [data-board-sharing]),
@@ -288,7 +319,8 @@
 }
 
 [data-public-board-controls] > :is(a, button),
-[data-board-sharing] > button {
+[data-board-sharing] > button,
+[data-board-chat] {
   display: grid;
   min-height: var(--board-top-control-size);
   align-items: center;
@@ -308,10 +340,21 @@
   place-items: center;
 }
 
-[data-public-board-chat],
+[data-board-chat],
 [data-public-board-github],
 [data-secret-layer-toggle] {
   width: var(--board-top-control-size);
+}
+
+[data-board-layout]:has(> [data-board-sharing]) .tlui-page-menu__trigger {
+  /* Leave room for the main menu and the row of sharing controls. */
+  max-inline-size: max(
+    var(--board-top-control-size),
+    calc(
+      100dvw - var(--board-left) - var(--board-right) - var(--board-top-control-size) -
+        var(--board-sharing-width, 0px) - 16px
+    )
+  );
 }
 
 [data-board-shell]:has(> [data-public-board-controls]) .tlui-page-menu__trigger {
@@ -331,12 +374,14 @@
 
 [data-public-board-controls] > :is(a, button):hover,
 [data-board-sharing] > button:hover,
-[data-public-board-chat][aria-expanded="true"] {
+[data-board-chat]:hover,
+[data-board-chat][aria-expanded="true"] {
   background: var(--color-bg-tertiary);
 }
 
 [data-public-board-controls] > :is(a, button):focus-visible,
-[data-board-sharing] > button:focus-visible {
+[data-board-sharing] > button:focus-visible,
+[data-board-chat]:focus-visible {
   outline: 2px solid var(--color-border-focus);
   outline-offset: 2px;
 }
@@ -349,7 +394,13 @@
   inset: var(--board-top) var(--board-right) auto auto;
 }
 
-[data-board-sharing] > button {
+/* WARNING: These buttons sit outside tldraw's stacking context, so they would cover the command palette on phones, where it opens at the top. */
+body:has(.tlui-command-palette) [data-board-sharing] {
+  visibility: hidden;
+}
+
+[data-board-sharing] > button,
+[data-board-chat] {
   place-items: center;
   cursor: pointer;
 }
@@ -513,5 +564,12 @@
     bottom: -5px;
     right: -5px;
     cursor: nwse-resize;
+  }
+}
+
+/* Vaul slides its drawer in even when motion should be reduced. */
+@media (prefers-reduced-motion: reduce) {
+  [data-board-layout] :is([data-vaul-drawer], [data-vaul-overlay]) {
+    animation: none;
   }
 }

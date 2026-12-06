@@ -1,6 +1,7 @@
 import type { DiceLaunch } from "./dice-notation";
+import type { Json } from "./json";
 
-import { DIE_SIDES, MAX_DICE } from "./limits";
+import { DIE_SIDES, MAX_DICE, MAX_TRAY_ASPECT, MIN_TRAY_ASPECT } from "./limits";
 
 export { rollDie } from "./roll-die";
 export type { Roll } from "./dice-notation";
@@ -18,6 +19,16 @@ export function parseLaunch(value: unknown): DiceLaunch | null {
   if (typeof value !== "object" || value === null) return null;
   const { vx, vz, x, z } = value as Partial<DiceLaunch>;
   return fraction(vx) && fraction(vz) && fraction(x) && fraction(z) ? { vx, vz, x, z } : null;
+}
+
+/**
+ * Reads the thrower's width-to-height ratio, which shapes the dice tray. Returns nothing when the
+ * ratio is absent and null when it is not a number within bounds.
+ */
+export function parseAspect(value: Json | undefined) {
+  if (value === undefined) return;
+  const aspect = Number.isFinite(value) ? Number(value) : Number.NaN;
+  return aspect >= MIN_TRAY_ASPECT && aspect <= MAX_TRAY_ASPECT ? aspect : null;
 }
 
 /** Draws an animation seed independently of the dice values. */

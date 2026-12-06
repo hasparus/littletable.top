@@ -3,14 +3,20 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PassKeeper } from "./bootstrap";
 import type { ChatSize } from "./chat-resize";
 
-import { CHAT_HISTORY_LENGTH, type ChatMessage, MAX_CHAT_LENGTH } from "../../src/chat";
+import {
+  CHAT_HISTORY_LENGTH,
+  type ChatMessage,
+  MAX_CHAT_LENGTH,
+  rollCommand,
+} from "../../src/chat";
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { Avatar } from "./avatar";
+import { ChatWindow } from "./chat-window";
 import { colorFor } from "./colors";
+import { diceAreaAspect } from "./dice-area";
 import { notationMessage } from "./dice-labels";
 import { Icon } from "./icons";
-import { Sheet } from "./sheet";
-import { useBoardUi } from "./ui";
+import { PANEL_ID, useBoardUi } from "./ui";
 
 type Refusal = "failed" | "too-fast" | ExpressionError;
 
@@ -20,7 +26,8 @@ const isChatMessage = (event: unknown): event is { message: ChatMessage; type: "
   (event as { type?: unknown }).type === "chat" &&
   typeof (event as { message?: { id?: unknown } }).message?.id === "number";
 
-export function useChat(keeper: PassKeeper, enabled: boolean) {
+export function useChat(keeper: PassKeeper) {
+  const enabled = !keeper.secret;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [load, setLoad] = useState<"failed" | "loading" | "ready">("loading");
   const [latestIncoming, setLatestIncoming] = useState(0);
@@ -36,8 +43,8 @@ export function useChat(keeper: PassKeeper, enabled: boolean) {
   }, []);
 
   const request = useCallback(
-    async (init?: RequestInit) =>
-      fetch(`${keeper.room}/chat`, {
+    async (init?: RequestInit, query = "") =>
+      fetch(`${keeper.room}/chat${query}`, {
         ...init,
         headers: { Authorization: `Bearer ${await keeper.pass()}`, ...init?.headers },
       }),
@@ -71,7 +78,9 @@ export function useChat(keeper: PassKeeper, enabled: boolean) {
   const send = useCallback(
     async (text: string): Promise<Refusal | null> => {
       try {
-        const response = await request({ body: text, method: "POST" });
+        const aspect = rollCommand(text) === null ? undefined : diceAreaAspect();
+        const query = aspect === undefined ? "" : `?aspect=${aspect}`;
+        const response = await request({ body: text, method: "POST" }, query);
         if (response.status === 429) return "too-fast";
         if (response.status === 400) {
           const body: { error?: unknown } | null = await response.json().catch(() => null);
@@ -98,6 +107,31 @@ export function useChat(keeper: PassKeeper, enabled: boolean) {
   );
 
   return { latestIncoming, load, messages, receive, refresh, send };
+}
+
+export function ChatButton({ unread }: { unread: boolean }) {
+  const { copy, open, panel } = useBoardUi();
+  const shown = panel === "chat";
+  return (
+    <button
+      aria-controls={shown ? PANEL_ID.chat : undefined}
+      aria-expanded={shown}
+      aria-label={copy.chat}
+      className="relative place-items-center"
+      data-board-chat
+      onClick={() => open(shown ? null : "chat")}
+      title={copy.chat}
+      type="button"
+    >
+      <Icon name="Chat" />
+      {!shown && unread && (
+        <span
+          aria-hidden="true"
+          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary"
+        />
+      )}
+    </button>
+  );
 }
 
 const MESSAGE_GROUP_GAP = 5 * 60 * 1000;
@@ -194,7 +228,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
           : notationMessage(copy, submission);
 
   return (
-    <Sheet chatResize={{ change: resize, size }} panel="chat" title={copy.chat}>
+    <ChatWindow layout={{ change: resize, size }} title={copy.chat}>
       <div
         aria-label={copy.chat}
         className={`min-h-0 overflow-y-auto overscroll-contain px-4 py-3 mask-[linear-gradient(to_top,transparent,black_8px)] [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus ${size.height === undefined ? "max-h-[min(52dvh,23rem)]" : "flex-1"}`}
@@ -323,6 +357,6 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
           </button>
         </div>
       </form>
-    </Sheet>
+    </ChatWindow>
   );
 }

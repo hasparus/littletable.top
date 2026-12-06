@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-shape-in-symbol-names -- tldraw registers its ShapeUtil extensions via the shapeUtils prop. */
 import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createShapeId, type Editor, type TLGeoShape, Tldraw, toRichText } from "tldraw";
 
@@ -18,8 +18,9 @@ import { DeckImageUtil } from "./deck-piece";
 import { GizmoDrawer } from "./gizmo-drawer";
 import { GizmoGeoUtil, placeGizmoGeo } from "./gizmo-geo";
 import { PracticeInstallations } from "./gizmo-installed";
-import { loadPracticeGizmo } from "./gizmo-library";
+import { type GizmoAction, loadPracticeGizmo } from "./gizmo-library";
 import { GizmoPracticeContext } from "./gizmo-ui";
+import { runPracticeRule } from "./practice-rule";
 import { PANEL_ID } from "./ui";
 
 const assetUrls = getAssetUrlsByImport();
@@ -47,6 +48,10 @@ function PracticeTable({
       initialPieces.length === 0 ||
       (!focused && matchMedia("(min-width: 760px) and (min-height: 600px)").matches),
   );
+  const act = useCallback(
+    (action: GizmoAction) => runPracticeRule(editor, pieces, action),
+    [editor, pieces],
+  );
   const trigger = useRef<HTMLButtonElement>(null);
   const title = locale === "pl" ? "Stół próbny" : "Practice table";
 
@@ -66,7 +71,12 @@ function PracticeTable({
     const spread = Math.max(70, Math.min(158, width * 0.21));
     const top = centerY - Math.min(72, h * 0.13);
     const bottom = centerY + Math.min(95, h * 0.26);
-    for (const kind of ["button", "tracker", "deck"] as const) {
+    for (const kind of [
+      "button",
+      "tracker",
+      "deck",
+      ...(focused ? (["artifact"] as const) : []),
+    ] as const) {
       const piece = pieces.find(({ manifest }) => manifest.kind === kind);
       if (!piece) continue;
       const point = mounted.screenToPage(
@@ -87,7 +97,7 @@ function PracticeTable({
   }
 
   return (
-    <PracticeInstallations pieces={pieces}>
+    <PracticeInstallations pieces={pieces} act={act}>
       <GizmoPracticeContext.Provider value={{ close, copy, locale, person }}>
         <DeckContext.Provider value={deck}>
           <main data-board-layout="" data-board-shell="" data-gizmo-practice="">

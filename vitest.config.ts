@@ -78,6 +78,7 @@ const mcp = cloudflareTest({
         },
         modules: [{ path: `${boardBundle}/index.js`, type: "ESModule" }, ...boardWasm],
         name: "tabletop",
+        workerLoaders: { GizmoRules: {} },
         r2Buckets: ["Files"],
       },
     ],

@@ -279,7 +279,7 @@ function placeDeck(
 
 type BoardPiece = Extract<TLRecord, { typeName: "shape" }>;
 
-function pagePlacement(drawing: Drawing, piece: BoardPiece, page: TLPageId) {
+export function pagePlacement(drawing: Pick<Drawing, "get">, piece: BoardPiece, page: TLPageId) {
   let { x, y, rotation, isLocked } = piece;
   let parent = drawing.get(piece.parentId);
   const seen = new Set<TLRecord["id"]>();

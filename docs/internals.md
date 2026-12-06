@@ -10,6 +10,27 @@ editable overlay above the live shared canvas. The overlay opens at the
 same page, zoom and position, and the selected tool follows the owner
 between layers. Shared edits from other participants remain visible.
 
+Search reads both layers wherever the owner is, and the layers stay in
+separate rooms. While the secret layer is not open, opening search fetches
+`GET /rooms/<board>/secret/search` with the secret pass. The room answers
+from its records alone with each shape's text, place name and page, and the
+hash of each image, whose stored readings the browser then fetches. The room
+and the browser's live index read a shape's text by one rule
+(`findableOf` in `src/search-list.ts`) and fill the same kind of index
+(`client/src/layer-index.ts`), so a layer gives the same results open or
+not. Nothing connects and no editor mounts until the owner chooses a secret result or
+place; that opens the layer as the toggle does and goes there. The list is
+as fresh as the moment search opened. Once the layer is open, search reads
+its live index instead. A result or place on the secret layer says so, and
+choosing a shared one from the secret layer returns to the shared board. Each
+layer has one loader for the text stored for its images
+(`client/src/stored-text.ts`), which the list, the live index and the reader
+share, so text loaded while the layer was only listed is still there when it
+opens. Only the layer in front reads new images
+(`client/src/image-text.ts`). The search sheet's notice counts, over all
+layers, the images whose stored text has not arrived or that someone is
+reading, and for the layer in front also the images this browser will read.
+
 The standalone bootstrap issues a separate signed `secretPass` only when
 the account owns the board. The pass is tied to the issuing account session.
 Signing out revokes its private access and closes its secret-layer sockets.
@@ -213,13 +234,26 @@ A roll has 1–20 dice and up to 256 characters, with a modifier from −1,000 t
 +1,000. Each rule applies to one group and may keep or drop between one die
 and the entire group. When a rule splits tied results, it keeps the earlier
 dice in the group. `adv`, `dis`, exploding dice, rerolls and success counting
-are outside the grammar. Chat commands `/roll` and `/rzut` can use the same
-parser when chat is added ([#1](https://github.com/hasparus/littletable.top/issues/1)).
+are outside the grammar. The chat commands `/roll` and `/r` use the same
+parser.
+
+Every board has a chat; the secret layer has none. The room accepts 20
+messages a minute from each person. On the public board, where a guest costs
+nothing to make, the Worker also accepts 20 a minute from each address.
 
 The Worker validates the expression and stores it alongside the raw dice.
 `src/dice-notation.ts` derives the kept dice and total from those two inputs.
 Dropped dice are dimmed as they settle, using the d100 result mark's timing.
 Rolls without an expression count every die.
+
+The tray takes the shape of the thrower's dice area. The client sends the
+area's width-to-height ratio with the roll, between 0.4 and 2.5, and every
+client builds the same tray from it (`trayOf` in `client/src/dice-physics.ts`).
+The tray grows the 10 × 14 base tray along one side, so the thrower sees the
+dice at the base size, filling the screen. Other screens fit the whole tray and
+leave empty bands where their shape differs. A reroll stays on the tray of the
+roll it came from. Like a flick's launch, the ratio travels only with the live
+roll, and rolls without it use the base tray.
 
 The simulation keeps one rule from the seed to the last frame: it uses only
 `+ - * /`, `Math.sqrt`, `Math.abs`, `Math.min`, `Math.max`, `Math.floor`
@@ -303,6 +337,29 @@ note outside the shared document.
 
 Board creation also accepts `"language": "pl"` to start with a Polish page name.
 
+### The page before the editor loads
+
+The editor is a large script, so the page carries the board's interface as
+plain HTML and shows it at first paint.
+
+- `client/src/board-prerender.tsx` draws tldraw's menu, toolbar, style button
+  and zoom panel, and the board's own top-right controls, with tldraw's class
+  names. tldraw's stylesheet then places them exactly where the live ones go.
+  The build (`vite.config.ts`) renders this to HTML for the phone, tablet and
+  desktop arrangements; `client/src/prerender.css` shows the one that fits.
+- The built page keeps this HTML and its resource hints in
+  `<template data-for="...">` elements. The Worker (`src/site.ts`) unwraps the
+  ones for the page asked for and drops the rest. In hosted mode the page is
+  served as built, so the client decides (`client/src/prerender.ts`).
+- The Worker reads cookies without checking them, only to choose what to show:
+  "My boards" for a member, and no interface for a guest who has not given a
+  name. Nothing private is in this HTML.
+- The prerendered controls are inert. The live interface removes them in the
+  same frame it mounts, so nothing moves.
+  `e2e/tests/prerender.spec.ts` compares the places of the two.
+- When tldraw changes its layout, the prerender must follow. That test fails
+  when the two differ.
+
 ### Link previews
 
 The current share link automatically includes the shared thumbnail when one
@@ -315,6 +372,30 @@ the branding and transparent drawing onto the light version of the board's
 saved background. The color comes from the board room's drawing settings.
 The Worker reuses the rendered card while the artwork, thumbnail, and color match.
 Missing thumbnails or a failed render get the generic card.
+
+### Frames
+
+A board can show other sites, and other sites can show a board.
+
+- **Embeds on a board.** A pasted YouTube or Figma link becomes tldraw's embed
+  shape. Any other link stays a bookmark. The page's policy allows frames only
+  from those sites (`EMBED_FRAMES` in `src/site.ts`), and the editor offers only
+  the matching embeds (`EMBEDS` in `client/src/board-editors.tsx`). tldraw's
+  frame sends the board's origin as referrer, never the path with the share
+  code.
+- **A board inside another site.** Only a standalone board page (`/b/<code>`)
+  leaves with `frame-ancestors *` and without `X-Frame-Options`. Every other
+  page, and every hosted page, refuses to be framed.
+- A browser sends no `SameSite=Lax` cookie from a frame inside another site. The
+  person in the frame is therefore always a guest, also when they are signed in
+  here, and gives a name on each visit. A site that frames a board can trick
+  that guest's taps, but it holds the share link and can already do all a guest
+  can.
+- Images are read with the files cookie, which is `SameSite=Strict`. A framed
+  client asks for `files/access?framed` and gets a `SameSite=None; Partitioned`
+  cookie, which the browser keeps apart for each embedding site.
+- Links followed in a frame open a new tab (`client/src/framed.ts`), because the
+  page they lead to refuses to be framed.
 
 ### The sign-in provider
 

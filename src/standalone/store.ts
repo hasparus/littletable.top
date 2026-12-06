@@ -1,10 +1,13 @@
 import type { Identity } from "./provider";
 
+import { MAX_BOARDS_PER_ACCOUNT, MAX_BOARDS_PER_HOUR } from "../limits";
+
 /** Stores the copied avatar’s SHA-256 alongside its original provider URL. */
 export type Account = { avatar: string | null; avatarUrl: string | null; id: string; name: string };
 
 export type Board = {
   createdAt: number;
+  firstPageName: string | null;
   hasThumbnail: boolean;
   id: string;
   linkVersion: number;
@@ -22,6 +25,8 @@ export type Listed = {
   shareCode: string;
   title: string;
 };
+export type PendingDeletion = Pick<Listed, "id" | "title">;
+
 /** A visit’s share code is null after the owner resets the link that was used. */
 export type Visited = {
   hasThumbnail?: true;
@@ -31,8 +36,11 @@ export type Visited = {
   visitedAt: number;
 };
 
+type BoardLists = { owned: Listed[]; pendingDeletions?: PendingDeletion[]; visited: Visited[] };
+
 type BoardRow = {
   created_at: number;
+  first_page_name: string | null;
   has_thumbnail: number;
   id: string;
   link_version: number;
@@ -43,6 +51,7 @@ type BoardRow = {
 
 const board = (row: BoardRow): Board => ({
   createdAt: row.created_at,
+  firstPageName: row.first_page_name,
   hasThumbnail: row.has_thumbnail === 1,
   id: row.id,
   linkVersion: row.link_version,
@@ -58,13 +67,17 @@ export type BoardPerson = {
   role: "manager" | "write";
 };
 
-export async function hasActiveSession(db: D1Database | undefined, hash: string | undefined) {
-  if (db === undefined || hash === undefined) return false;
+export async function activeSessionExpiry(db: D1Database | undefined, hash: string | undefined) {
+  if (db === undefined || hash === undefined) return null;
   const found = await db
-    .prepare("SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?")
+    .prepare("SELECT expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?")
     .bind(hash, Math.floor(Date.now() / 1000))
-    .first();
-  return found !== null;
+    .first<{ expires_at: number }>();
+  return found === null ? null : found.expires_at * 1000;
+}
+
+export async function hasActiveSession(db: D1Database | undefined, hash: string | undefined) {
+  return (await activeSessionExpiry(db, hash)) !== null;
 }
 
 export class Store {
@@ -142,28 +155,36 @@ export class Store {
     await this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
   }
 
-  async createBoard(input: Omit<Board, "hasThumbnail" | "linkVersion">): Promise<Board> {
-    await this.db
-      .prepare(
-        "INSERT INTO boards (id, owner_id, title, share_code, link_version, created_at, deployment) VALUES (?, ?, ?, ?, 0, ?, ?)",
-      )
-      .bind(input.id, input.ownerId, input.title, input.shareCode, input.createdAt, this.deployment)
-      .run();
-    return { ...input, hasThumbnail: false, linkVersion: 0 };
-  }
-
-  async boardsCreatedSince(ownerId: string, since: number): Promise<number> {
-    const row = await this.db
-      .prepare(
-        "SELECT count(*) AS n FROM boards WHERE owner_id = ? AND created_at > ? AND deployment = ?",
-      )
-      .bind(ownerId, since, this.deployment)
-      .first<{ n: number }>();
-    return row?.n ?? 0;
-  }
-
-  async countBoards(ownerId: string): Promise<number> {
-    return this.boardsCreatedSince(ownerId, -1);
+  async createBoard(input: Omit<Board, "hasThumbnail" | "linkVersion">) {
+    // WARNING: The count and insert have to share a transaction with the creation-history trigger.
+    const eligibility = `CASE
+      WHEN (SELECT count(*) FROM boards WHERE owner_id = ?1 AND deployment = ?2) >= ?4
+        THEN 'too-many-boards'
+      WHEN (SELECT count(*) FROM board_creations
+        WHERE owner_id = ?1 AND deployment = ?2 AND created_at > ?3 - 3600) >= ?5
+        THEN 'too-many-requests'
+    END`;
+    const scope = [
+      input.ownerId,
+      this.deployment,
+      input.createdAt,
+      MAX_BOARDS_PER_ACCOUNT,
+      MAX_BOARDS_PER_HOUR,
+    ] as const;
+    const [created, reason] = await this.db.batch<{
+      error?: "too-many-boards" | "too-many-requests";
+    }>([
+      this.db
+        .prepare(
+          `INSERT INTO boards (owner_id, deployment, created_at, id, title, share_code, first_page_name)
+         SELECT ?1, ?2, ?3, ?6, ?7, ?8, ?9 WHERE (${eligibility}) IS NULL`,
+        )
+        .bind(...scope, input.id, input.title, input.shareCode, input.firstPageName),
+      this.db.prepare(`SELECT ${eligibility} AS error`).bind(...scope),
+    ]);
+    if (created!.meta.changes > 0)
+      return { board: { ...input, hasThumbnail: false, linkVersion: 0 } };
+    return { error: reason!.results[0]!.error! };
   }
 
   async byShareCode(shareCode: string): Promise<Board | null> {
@@ -210,12 +231,40 @@ export class Store {
     return row === null ? null : board(row);
   }
 
-  async delete(id: string, ownerId: string): Promise<boolean> {
-    const result = await this.db
+  async beginDeletion(id: string, ownerId: string): Promise<boolean> {
+    const ownerKey = [id, ownerId, this.deployment] as const;
+    const results = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO pending_board_deletions (id, owner_id, deployment, title, created_at)
+           SELECT id, owner_id, deployment, title, created_at FROM boards
+           WHERE id = ? AND owner_id = ? AND deployment = ?
+           ON CONFLICT (id) DO NOTHING`,
+        )
+        .bind(...ownerKey),
+      this.db
+        .prepare(
+          "SELECT 1 FROM pending_board_deletions WHERE id = ? AND owner_id = ? AND deployment = ?",
+        )
+        .bind(...ownerKey),
+    ]);
+    return results[1]!.results.length > 0;
+  }
+
+  async removeBoardForDeletion(id: string, ownerId: string) {
+    await this.db
       .prepare("DELETE FROM boards WHERE id = ? AND owner_id = ? AND deployment = ?")
       .bind(id, ownerId, this.deployment)
       .run();
-    return result.meta.changes > 0;
+  }
+
+  async finishDeletion(id: string, ownerId: string): Promise<void> {
+    await this.db
+      .prepare(
+        "DELETE FROM pending_board_deletions WHERE id = ? AND owner_id = ? AND deployment = ?",
+      )
+      .bind(id, ownerId, this.deployment)
+      .run();
   }
 
   async visit(accountId: string, visited: Board, now: number): Promise<void> {
@@ -298,8 +347,8 @@ export class Store {
     return result.meta.changes > 0;
   }
 
-  async list(accountId: string): Promise<{ owned: Listed[]; visited: Visited[] }> {
-    const [owned, visited] = await this.db.batch([
+  async list(accountId: string) {
+    const [owned, visited, pending] = await this.db.batch<PendingDeletion>([
       this.db
         .prepare(
           "SELECT id, title, share_code, created_at, has_thumbnail FROM boards WHERE owner_id = ? AND deployment = ? ORDER BY created_at DESC",
@@ -312,8 +361,16 @@ export class Store {
            WHERE v.account_id = ? AND b.deployment = ? AND b.owner_id != v.account_id ORDER BY v.visited_at DESC LIMIT 100`,
         )
         .bind(accountId, this.deployment),
+      this.db
+        .prepare(
+          `SELECT p.id, p.title FROM pending_board_deletions p
+           WHERE p.owner_id = ? AND p.deployment = ?
+             AND NOT EXISTS (SELECT 1 FROM boards WHERE id = p.id)
+           ORDER BY p.created_at DESC`,
+        )
+        .bind(accountId, this.deployment),
     ]);
-    return {
+    const list: BoardLists = {
       owned: (owned!.results as Record<string, unknown>[]).map((row) => ({
         createdAt: row.created_at as number,
         ...(row.has_thumbnail === 1 ? { hasThumbnail: true as const } : {}),
@@ -331,5 +388,7 @@ export class Store {
         visitedAt: row.visited_at as number,
       })),
     };
+    if (pending!.results.length > 0) list.pendingDeletions = pending!.results;
+    return list;
   }
 }

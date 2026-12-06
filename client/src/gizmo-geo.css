@@ -106,3 +106,45 @@
   :is(button, input, select, [data-portrait], [data-tracker-scroll]) {
   pointer-events: none;
 }
+
+[data-gizmo-round-face] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #fff8dc;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+[data-gizmo-action-error] {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  border-radius: 4px;
+  background: #fff5e8;
+  color: #722c20;
+  font: 600 12px/1.3 system-ui;
+  text-align: center;
+}
+
+[data-artifact-piece] {
+  padding: 5px;
+  background: #263f38;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+[data-artifact-piece] > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  pointer-events: auto;
+}
+
+.tl-container[data-state]:not([data-state^="select."]) [data-artifact-piece] > iframe {
+  pointer-events: none;
+}

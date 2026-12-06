@@ -7,12 +7,15 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import type { ArtifactCommit } from "../../src/gizmo-contract";
 import type { PassKeeper } from "./bootstrap";
 
 import { gizmoSource, type InstalledGizmo } from "../../src/gizmo-packages";
-import { roomGizmos } from "./gizmo-library";
+import { type GizmoAction, roomGizmos, runGizmoAction } from "./gizmo-library";
 
 type Lookup = {
+  save?: (commit: ArtifactCommit) => Promise<boolean>;
+  act?: (action: GizmoAction) => Promise<void>;
   get(url: string): InstalledGizmo | undefined;
   load(url: string): void;
   subscribe(fn: () => void): () => void;
@@ -27,6 +30,19 @@ function boardLookup(keeper: PassKeeper) {
   let pending: Promise<void> | undefined;
   const listeners = new Set<() => void>();
   return {
+    async save(commit: ArtifactCommit) {
+      const response = await fetch(`${keeper.room}/gizmo-state`, {
+        method: "POST",
+        signal: AbortSignal.timeout(12_000),
+        headers: {
+          Authorization: `Bearer ${await keeper.pass()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(commit),
+      });
+      return response.ok;
+    },
+    act: (action: GizmoAction) => runGizmoAction(keeper, action),
     get: (url: string) => known.get(url),
     load(url: string) {
       if (known.has(url) || pending || !gizmoSource(url)) return;
@@ -59,14 +75,16 @@ export function BoardInstallations({
 
 export function PracticeInstallations({
   pieces,
+  act,
   children,
 }: {
   pieces: InstalledGizmo[];
+  act?: Lookup["act"];
   children: ReactNode;
 }) {
   const lookup = useMemo(
-    () => ({ ...empty, get: (url: string) => pieces.find((piece) => piece.url === url) }),
-    [pieces],
+    () => ({ ...empty, act, get: (url: string) => pieces.find((piece) => piece.url === url) }),
+    [act, pieces],
   );
   return <Context.Provider value={lookup}>{children}</Context.Provider>;
 }
@@ -82,4 +100,12 @@ export function useInstalledGizmo(url: string) {
     return () => globalThis.removeEventListener("online", refresh);
   }, [lookup, piece, url]);
   return piece;
+}
+
+export function useGizmoAction() {
+  return useContext(Context).act;
+}
+
+export function useArtifactCommit() {
+  return useContext(Context).save;
 }

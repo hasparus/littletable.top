@@ -1,6 +1,6 @@
 import { T } from "@tldraw/validate";
 /* oxlint-disable anti-slop/no-shape-in-symbol-names -- ShapeUtil is the tldraw extension API this piece implements. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   createShapeId,
@@ -14,16 +14,18 @@ import {
   useValue,
 } from "tldraw";
 
+import { artifactState, type ArtifactState } from "../../src/gizmo-contract";
 import {
   type InstalledGizmo,
   isGizmoAssetUrl,
   trackerLayout,
   type TrackerLayout,
 } from "../../src/gizmo-packages";
+import { ArtifactPiece } from "./artifact-piece";
 import { fill } from "./copy";
 import { playGizmoBurst } from "./gizmo-burst";
 import { playGizmoCue, springGizmo } from "./gizmo-feedback";
-import { useInstalledGizmo } from "./gizmo-installed";
+import { useGizmoAction, useInstalledGizmo } from "./gizmo-installed";
 import { useGizmoUi } from "./gizmo-ui";
 import { InitiativeRail } from "./initiative-rail";
 import { SpotlightRail } from "./spotlight-rail";
@@ -67,7 +69,12 @@ const tracker = T.object({
   portraits: T.arrayOf(T.string).optional(),
   seats: T.arrayOf(T.object({ id: T.integer, name: T.string, marks: T.integer })),
 });
-const button = T.object({ ...common, kind: T.literal("button"), hits: T.integer });
+const button = T.object({
+  ...common,
+  kind: T.literal("button"),
+  hits: T.integer,
+  round: T.positiveInteger.optional(),
+});
 type Tracker = T.TypeOf<typeof tracker>;
 type Actuator = T.TypeOf<typeof button>;
 
@@ -80,8 +87,9 @@ function trackerSize(layout: TrackerLayout | undefined, count: number) {
   return { w: WIDTH, h: heightFor(count) };
 }
 
-function readPiece(shape: TLGeoShape) {
+export function readPiece(shape: TLGeoShape) {
   const value = shape.meta.gizmo;
+  if (artifactState.isValid(value) && isGizmoAssetUrl(value.preview)) return value;
   if (button.isValid(value) && isGizmoAssetUrl(value.preview)) return value;
   if (
     tracker.isValid(value) &&
@@ -126,7 +134,28 @@ export function placeGizmoGeo(
               ...(piece.manifest.portraits && { portraits: piece.manifest.portraits }),
             }),
         }
-      : { version: 1, kind, name, preview, url: piece.url, hits: 0 };
+      : piece.manifest.kind === "artifact"
+        ? {
+            version: 1,
+            kind,
+            name,
+            preview,
+            url: piece.url,
+            revision: 0,
+            value: piece.manifest.initial,
+          }
+        : {
+            version: 1,
+            kind,
+            name,
+            preview,
+            url: piece.url,
+            hits: 0,
+            ...(piece.manifest.kind === "button" &&
+              piece.manifest.rule && {
+                round: piece.manifest.rule.initialRound,
+              }),
+          };
   const id = createShapeId();
   const base = trackerSize(layout, 2);
   const size = trackerSize(layout, seats.length);
@@ -548,6 +577,73 @@ function Pressable({
   );
 }
 
+function RuleButton({
+  editor,
+  shape,
+  state,
+  initial,
+}: {
+  editor: Editor;
+  shape: TLGeoShape;
+  state: Actuator;
+  initial: number;
+}) {
+  const act = useGizmoAction();
+  const { copy, locale } = useGizmoUi();
+  const readonly = useValue(
+    "rule button access",
+    () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape),
+    [editor, shape],
+  );
+  const retryId = useRef<string | null>(null);
+  const [status, setStatus] = useState<"ready" | "pending" | "failed">("ready");
+  async function press() {
+    if (!act || readonly || status === "pending") return;
+    setStatus("pending");
+    // WARNING: Keep the action id after a lost response so retrying cannot advance the round twice.
+    const id = (retryId.current ??= crypto.randomUUID());
+    try {
+      await act({ id, page: editor.getCurrentPageId(), button: shape.id });
+      retryId.current = null;
+      setStatus("ready");
+      playGizmoCue("place");
+    } catch {
+      setStatus("failed");
+    }
+  }
+  const title = state.name[locale === "pl" ? "pl" : "en"];
+  const round = state.round ?? initial;
+  return (
+    <HTMLContainer data-gizmo-actuator="" style={{ width: shape.props.w, height: shape.props.h }}>
+      <img src={state.preview} alt="" draggable={false} />
+      <svg viewBox="0 0 150 150" data-gizmo-round-face="" aria-hidden="true">
+        <text x="75" y="52" fontSize="13">
+          {copy.gizmoRound}
+        </text>
+        <text x="75" y="102" fontFamily="Georgia, serif" fontSize={round > 999 ? "37" : "47"}>
+          {round}
+        </text>
+      </svg>
+      <button
+        type="button"
+        data-gizmo-button=""
+        data-round={round}
+        aria-label={title + " · " + fill(copy.gizmoAdvanceRound, { round: String(round) })}
+        aria-busy={status === "pending"}
+        disabled={readonly || !act || status === "pending"}
+        onPointerDown={editor.markEventAsHandled}
+        onPointerUp={editor.markEventAsHandled}
+        onClick={() => void press()}
+      />
+      {status === "failed" && (
+        <span data-gizmo-action-error="" role="alert">
+          {copy.gizmoRoundFailed}
+        </span>
+      )}
+    </HTMLContainer>
+  );
+}
+
 function StandardGeo({ util, shape }: { util: GeoShapeUtil; shape: TLGeoShape }) {
   return GeoShapeUtil.prototype.component.call(util, shape);
 }
@@ -559,7 +655,7 @@ function InstalledPiece({
 }: {
   util: GizmoGeoUtil;
   shape: TLGeoShape;
-  state: Actuator | Tracker;
+  state: Actuator | Tracker | ArtifactState;
 }) {
   const installed = useInstalledGizmo(state.url);
   const manifest = installed?.manifest;
@@ -579,6 +675,25 @@ function InstalledPiece({
         );
       return <TrackerPiece editor={util.editor} shape={shape} state={state} />;
     }
+    if (state.kind === "artifact" && manifest.kind === "artifact")
+      return (
+        <ArtifactPiece
+          key={state.url}
+          editor={util.editor}
+          piece={shape}
+          state={state}
+          html={manifest.html}
+        />
+      );
+    if (state.kind === "button" && manifest.kind === "button" && manifest.rule)
+      return (
+        <RuleButton
+          editor={util.editor}
+          shape={shape}
+          state={state}
+          initial={manifest.rule.initialRound}
+        />
+      );
     if (state.kind === "button" && manifest.kind === "button")
       return (
         <Pressable
@@ -640,7 +755,18 @@ export class GizmoGeoUtil extends GeoShapeUtil {
         />
       ),
     });
-    if (state.kind === "button") return <use href={`#${exportId}`} />;
+    if (state.kind === "artifact") return <use href={`#${exportId}`} />;
+    if (state.kind === "button")
+      return (
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+          <use href={`#${exportId}`} />
+          {state.round !== undefined && (
+            <text x={w / 2} y={h * 0.61} textAnchor="middle" fill={palette.light} fontSize={h / 4}>
+              {state.round}
+            </text>
+          )}
+        </svg>
+      );
     return (
       <svg
         width={w}

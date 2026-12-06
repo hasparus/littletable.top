@@ -2,6 +2,7 @@ import type { ChatMessage } from "./chat";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll } from "./dice-notation";
 
+import { frontView } from "../client/src/front-page";
 import {
   AVATAR_HEADER,
   type AvatarSource,
@@ -13,13 +14,18 @@ import {
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES_PER_MINUTE } from "./chat";
 import { type Config, type ConfigEnv, ConfigError, readConfig } from "./config";
 import { deckCommand } from "./deck";
-import { parseLaunch, parsePool } from "./dice";
+import { parseAspect, parseLaunch, parsePool } from "./dice";
 import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
+import { gizmoAction } from "./gizmo-actions";
+import { artifactCommit } from "./gizmo-contract";
+import { gizmoFrame } from "./gizmo-frame";
 import { gizmoDecision, gizmoInstallRequest } from "./gizmo-packages";
 import { submitGizmo } from "./gizmo-submissions";
+import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
+import { trackerOrigin } from "./owlbear-practice-source";
 import {
   type Pass,
   publicKeyFrom,
@@ -29,7 +35,7 @@ import {
   verifyPass,
 } from "./pass";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
-import { aliasRedirect, serveBoards, serveSite } from "./site";
+import { aliasRedirect, serveFront, serveSite } from "./site";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
 import { Standalone, type StandaloneEnv } from "./standalone/routes";
 import { hasActiveSession } from "./standalone/store";
@@ -126,7 +132,7 @@ const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
 const GIZMO_ASSET = /^\/rooms\/([\w-]{1,64})\/gizmo-assets\/([a-f\d]{64})\/([\w./-]{1,240})$/u;
 const ACTION =
-  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|gizmos|gizmo-requests|link|rolls?|deck|summon)$/u;
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|gizmos|owlbear|gizmo-requests|gizmo-actions|gizmo-state|link|rolls?|deck|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -155,11 +161,37 @@ async function summon(request: Request, room: DurableObjectStub<BoardRoom>, pass
   return refusal === null ? new Response(null, { status: 204 }) : answer(refusal);
 }
 
+async function chat(
+  request: Request,
+  room: DurableObjectStub<BoardRoom>,
+  pass: Pass,
+  limiter: Env["Limiter"],
+) {
+  if (request.method === "GET") return answer(await room.chatHistory(pass));
+  if (request.method !== "POST") return new Response(null, { status: 404 });
+  const address = limiter?.get(limiter.idFromName(await addressKey(request)));
+  if (address && !(await address.take("chat", MAX_CHAT_MESSAGES_PER_MINUTE, 60_000))) {
+    return answer("too-fast");
+  }
+  const body = await readCapped(request.body, {
+    declared: Number(request.headers.get("Content-Length")),
+    max: 4 * MAX_CHAT_LENGTH,
+  });
+  if (body === "too-large") return new Response(null, { status: 413 });
+  const text = new TextDecoder().decode(body).trim();
+  if (text === "" || text.length > MAX_CHAT_LENGTH) return new Response(null, { status: 400 });
+  const requestedAspect = new URL(request.url).searchParams.get("aspect");
+  const aspect = parseAspect(requestedAspect === null ? undefined : Number(requestedAspect));
+  if (aspect === null) return new Response(null, { status: 400 });
+  return answerRoll(await room.sendChat(pass, text, aspect));
+}
+
 async function rooms(
   request: Request,
   env: Env,
   config: Config,
   verifiers: Verifiers,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
   const asset = GIZMO_ASSET.exec(url.pathname);
@@ -173,10 +205,8 @@ async function rooms(
   const [, filesOf, file] = FILES.exec(url.pathname) ?? [];
   const [, board = filesOf, action] = ACTION.exec(url.pathname) ?? [];
   if (board === undefined) return new Response("Not found", { status: 404 });
-  if (action === "chat" && (config.mode !== "standalone" || board !== PUBLIC_BOARD)) {
-    return new Response("Not found", { status: 404 });
-  }
   const secret = isSecretLayer(board);
+  if (action === "chat" && secret) return new Response("Not found", { status: 404 });
   if (secret && (config.mode !== "standalone" || board === secretLayerOf(PUBLIC_BOARD))) {
     return new Response("Not found", { status: 404 });
   }
@@ -186,7 +216,10 @@ async function rooms(
   ) {
     return new Response("Not found", { status: 404 });
   }
-  if (action === "deck" && (secret || board === PUBLIC_BOARD || request.method !== "POST")) {
+  if (
+    (action === "deck" || action === "gizmo-actions" || action === "gizmo-state") &&
+    (secret || board === PUBLIC_BOARD || request.method !== "POST")
+  ) {
     return new Response(null, { status: 404 });
   }
   const passOf = async (token: string | null) => {
@@ -203,12 +236,25 @@ async function rooms(
         board: filesOf,
         bucket: env.Files,
         config,
+        ctx,
         passOf,
         room,
         secret,
       },
       file,
     );
+  }
+  if (action === "owlbear") {
+    if (secret || board === PUBLIC_BOARD || !["GET", "PUT", "DELETE"].includes(request.method))
+      return new Response(null, { status: 404 });
+    const pass = await passOf(bearer(request));
+    if (pass === null) return new Response(null, { status: 403 });
+    const publisher = config.trackerPublisher ?? trackerOrigin;
+    if (publisher === url.origin) return new Response(null, { status: 503 });
+    const state = await room.owlbearTracker(pass, request.method, publisher);
+    return state === "forbidden"
+      ? new Response(null, { status: 403 })
+      : answer({ ...state, publisher });
   }
   if (action === "gizmos" || action === "gizmo-requests") {
     if (secret || board === PUBLIC_BOARD || (request.method !== "GET" && request.method !== "POST"))
@@ -259,22 +305,8 @@ async function rooms(
   if (action === "summon") return summon(request, room, pass);
 
   if (action === "chat") {
-    if (request.method === "GET") return answer(await room.chatHistory(pass));
-    if (request.method !== "POST" || env.Limiter === undefined)
-      return new Response(null, { status: 404 });
-    const key = await addressKey(request);
-    const limiter = env.Limiter.get(env.Limiter.idFromName(key));
-    if (!(await limiter.take("public-chat", MAX_CHAT_MESSAGES_PER_MINUTE, 60_000))) {
-      return answer("too-fast");
-    }
-    const body = await readCapped(request.body, {
-      declared: Number(request.headers.get("Content-Length")),
-      max: 4 * MAX_CHAT_LENGTH,
-    });
-    if (body === "too-large") return new Response(null, { status: 413 });
-    const text = new TextDecoder().decode(body).trim();
-    if (text === "" || text.length > MAX_CHAT_LENGTH) return new Response(null, { status: 400 });
-    return answerRoll(await room.sendChat(pass, text));
+    // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
+    return chat(request, room, pass, board === PUBLIC_BOARD ? env.Limiter : undefined);
   }
 
   if (action === "connect" && request.headers.get("Upgrade") === "websocket") {
@@ -288,23 +320,39 @@ async function rooms(
     forwarded.headers.set(AVATAR_HEADER, avatar ?? "");
     return room.fetch(forwarded);
   }
-  if (action === "deck") {
+  if (action === "deck" || action === "gizmo-actions" || action === "gizmo-state") {
     const body = await readCapped(request.body, {
       declared: Number(request.headers.get("Content-Length")),
-      max: 1024,
+      max: action === "gizmo-state" ? 32 * 1024 : 1024,
     });
     if (body === "too-large") return new Response(null, { status: 413 });
     const value: unknown = await new Response(body).json().catch(() => null);
+    if (action === "gizmo-state") {
+      if (!artifactCommit.isValid(value)) return new Response(null, { status: 400 });
+      return new Response(null, { status: await room.saveArtifact(pass, value) });
+    }
+    if (action === "gizmo-actions") {
+      if (!gizmoAction.isValid(value)) return new Response(null, { status: 400 });
+      const result = await room.pressGizmo(pass, value);
+      return "error" in result
+        ? Response.json({ error: result.error }, { status: result.status })
+        : answer(result);
+    }
     if (!deckCommand.isValid(value)) return new Response(null, { status: 400 });
     const result = await room.deck(pass, value);
     return result === null ? new Response(null, { status: 409 }) : answer(result);
   }
   if (action === "rolls" && request.method === "GET") return answer(await room.rolls(pass));
+  if (action === "search" && secret && request.method === "GET") {
+    return answer(await room.searchList(pass));
+  }
   if (action === "roll" && request.method === "POST") {
-    const body = await request.json().catch(() => null);
+    const body = await request.json<Json>().catch(() => null);
+    const aspect = parseAspect(fieldOf(body, "aspect"));
+    if (aspect === null) return new Response("Bad request", { status: 400 });
     if (typeof body === "object" && body !== null && "expression" in body) {
       if (typeof body.expression !== "string") return new Response("Bad request", { status: 400 });
-      return answerRoll(await room.roll(pass, { expression: body.expression }));
+      return answerRoll(await room.roll(pass, { aspect, expression: body.expression }));
     }
     const pool = parsePool(body);
     if (pool === null) return new Response("Bad request", { status: 400 });
@@ -313,12 +361,12 @@ async function rooms(
     if (launch === null || (launch !== undefined && pool.length !== 1)) {
       return new Response("Bad request", { status: 400 });
     }
-    return answerRoll(await room.roll(pass, { dice: pool, launch }));
+    return answerRoll(await room.roll(pass, { aspect, dice: pool, launch }));
   }
   return new Response("Not found", { status: 404 });
 }
 
-async function routeRequest(request: Request, env: Env): Promise<Response> {
+async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   let config: Config;
   let verifiers: Verifiers;
   try {
@@ -332,7 +380,9 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
   const moved = aliasRedirect(request, config.hosts);
   if (moved !== null) return moved;
   const { pathname } = new URL(request.url);
-  if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers);
+  if (pathname === "/gizmo-frame" || pathname === "/gizmo-render")
+    return gizmoFrame(request, pathname === "/gizmo-render");
+  if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers, ctx);
   if (pathname === "/api/gizmo-submissions") {
     if (!env.Limiter) return new Response(null, { status: 503 });
     return submitGizmo(request, env.GIZMO_SUBMISSIONS_TOKEN, env.Limiter);
@@ -356,8 +406,13 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       config,
       verifiers.keys!,
     );
-    if (pathname === "/boards" && (request.method === "GET" || request.method === "HEAD")) {
-      return serveBoards(request, env.ASSETS, config, own);
+    const view = frontView(pathname);
+    if (
+      view !== null &&
+      (view !== "assistants" || config.assistants === true) &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return serveFront(request, env.ASSETS, config, own, view);
     }
     const route = own.route(request);
     if (route !== null) return route;
@@ -365,9 +420,18 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
   return serveSite(request, env, config);
 }
 
-export async function handle(request: Request, env: Env) {
+function quotaRoute(path: string) {
+  if (path.startsWith("/auth/")) return "auth";
+  if (path.startsWith("/b/") || path.startsWith("/api/b/")) return "share";
+  if (path.startsWith("/p/")) return "published-image";
+  if (ROOMS.test(path)) return "room";
+  if (path.startsWith("/api/")) return "api";
+  return "site";
+}
+
+export async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
   try {
-    return await routeRequest(request, env);
+    return await routeRequest(request, env, ctx);
   } catch (error) {
     if (
       !(error instanceof Error) ||
@@ -380,8 +444,9 @@ export async function handle(request: Request, env: Env) {
     const day = 24 * 60 * 60 * 1000;
     const retry = Math.ceil((day - (now % day)) / 1000);
     const headers = { "Cache-Control": "no-store", "Retry-After": String(retry) };
-    console.error(JSON.stringify({ event: "tabletop.daily-server-limit", path }));
-    return path.startsWith("/auth/")
+    const route = quotaRoute(path);
+    console.error(JSON.stringify({ event: "tabletop.daily-server-limit", route }));
+    return route === "auth"
       ? new Response("Little Table reached its daily server limit. Try again after 00:00 UTC.", {
           headers,
           status: 503,

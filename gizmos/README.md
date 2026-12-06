@@ -31,3 +31,7 @@ A tracker declares its `layout` in `gizmo.json`. Choose `rail` for a brass marke
 A shared board stores the installed manifest. Its images resolve on demand from the pinned public repository. Keep the source and its images available while a board uses it.
 
 The [research notebook](../client/public/research/gizmos/index.html) compares options for scripting, distribution, and agent authoring beyond this format.
+
+## HTML pieces
+
+An `artifact` manifest supplies its own inline `html` document and an `initial` JSON string. The host loads installed markup in a sandboxed frame. Inline scripts and styles are supported. Package images and fonts inside the frame can use data URLs. The package receives its own state through `window.gizmo`. Read `gizmo.state`, subscribe to remote changes with `gizmo.subscribe(listener)`, and call `await gizmo.save(value)` to submit a replacement. The returned unsubscribe function detaches a listener. Check `gizmo.readonly` before enabling controls. A save may reject if another player updated the piece, the board locked it, or the connection failed. Each save compares the revision read by that frame with the current revision on the board. JSON state is limited to 4 KiB and HTML to 48 KiB. The [camp watch package](camp-watch/gizmo.json) demonstrates these operations.

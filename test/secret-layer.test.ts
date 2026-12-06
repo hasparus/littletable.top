@@ -1,10 +1,17 @@
+import type { IndexKey } from "@tldraw/utils";
+
+import { createTLSchema, type TLPageId } from "@tldraw/tlschema";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { decodeJwt } from "jose";
 import { describe, expect, it } from "vitest";
 
 import { fileKey, textKey } from "../src/file-store";
 import { FILE_COOKIE } from "../src/files";
 import { handle } from "../src/index";
+import { noteRecord, toRichText, toShapeId } from "../src/ops/records";
 import { secretLayerOf } from "../src/secret-layer";
 import { Browser, openSocket, ORIGIN, roomCall, standaloneEnv } from "./standalone-support";
+import { TLSYNC_PROTOCOL_VERSION, until } from "./support";
 
 type Bootstrap = { board: string; pass: string; secretPass?: string };
 
@@ -23,6 +30,38 @@ async function accountBoard() {
     secretPass: passes.secretPass!,
     sharedPass: passes.pass,
   };
+}
+
+async function readSecretLayer(board: string, pass: string) {
+  const open = await openSocket(board, pass);
+  expect(open.response.status).toBe(101);
+  const received: string[] = [];
+  open.socket!.addEventListener("message", ({ data }) => {
+    received.push(String(data));
+  });
+  open.socket!.send(
+    JSON.stringify({
+      connectRequestId: crypto.randomUUID(),
+      lastServerClock: 0,
+      protocolVersion: TLSYNC_PROTOCOL_VERSION,
+      schema: createTLSchema().serialize(),
+      type: "connect",
+    }),
+  );
+  await until(() => received.some((message) => message.includes('"type":"connect"')));
+  return {
+    ...open,
+    received,
+    send: (message: object) => open.socket!.send(JSON.stringify(message)),
+  };
+}
+
+async function rollSecretLayer(board: string, token: string) {
+  const response = await roomCall(`/rooms/${board}/roll`, token, {
+    body: JSON.stringify({ dice: [6] }),
+    method: "POST",
+  });
+  expect(response.status).toBe(200);
 }
 
 const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
@@ -80,6 +119,50 @@ describe("the secret layer", () => {
     }
   });
 
+  it("lists what search can find on the layer, for the owner alone", async () => {
+    const { board, secret, secretPass, sharedPass } = await accountBoard();
+    const writer = await readSecretLayer(secret, secretPass);
+    const page = { id: "page:crypt", index: "a2", meta: {}, name: "Crypt", typeName: "page" };
+    const note = noteRecord(
+      {
+        id: toShapeId("ambush"),
+        index: "a1" as IndexKey,
+        meta: { place: "Ambush site" },
+        parentId: page.id as TLPageId,
+        x: 0,
+        y: 0,
+      },
+      {
+        color: "yellow",
+        font: "draw",
+        fontSizeAdjustment: 0,
+        growY: 0,
+        richText: toRichText("An ambush past the bridge"),
+        size: "m",
+      },
+    );
+    const blank = { ...note, id: toShapeId("blank"), meta: {}, props: { ...note.props } };
+    Object.assign(blank.props, { richText: toRichText("") });
+    writer.send({
+      clientClock: 1,
+      diff: { [blank.id]: ["put", blank], [note.id]: ["put", note], [page.id]: ["put", page] },
+      type: "push",
+    });
+    await until(() => writer.received.some((message) => message.includes("push_result")));
+
+    const listed = await roomCall(`/rooms/${secret}/search`, secretPass);
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("Cache-Control")).toBe("no-store");
+    const list = (await listed.json()) as { entries: object[]; pages: object[] };
+    expect(list.entries).toEqual([
+      { id: note.id, page: page.id, place: "Ambush site", text: "An ambush past the bridge" },
+    ]);
+    expect(list.pages).toContainEqual({ id: page.id, index: page.index, name: page.name });
+
+    expect((await roomCall(`/rooms/${secret}/search`, sharedPass)).status).toBe(403);
+    expect((await roomCall(`/rooms/${board.id}/search`, sharedPass)).status).toBe(404);
+  });
+
   it("keeps the layer after a link reset and removes it with the board", async () => {
     const { board, owner, secret, secretFiles, secretPass } = await accountBoard();
     const old = await openSocket(secret, secretPass);
@@ -124,5 +207,114 @@ describe("the secret layer", () => {
     expect((await roomCall(`/rooms/${secret}/rolls`, second.secretPass!)).status).toBe(403);
     expect((await roomCall(`/rooms/${secret}/rolls`, secretPass)).status).toBe(200);
     open.socket?.close();
+  });
+
+  it("disconnects a receive-only reader of an expired account session", async () => {
+    const { owner, board, secret, secretPass } = await accountBoard();
+    const hash = String(decodeJwt(secretPass).sessionHash);
+    const expiry = Math.floor(Date.now() / 1000) + 2;
+    await standaloneEnv
+      .DB!.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ?")
+      .bind(expiry, hash)
+      .run();
+    const { BoardRoom } = standaloneEnv;
+    const room = BoardRoom.get(BoardRoom.idFromName(secret));
+
+    const reader = await readSecretLayer(secret, secretPass);
+    expect(await runInDurableObject(room, (_room, { storage }) => storage.getAlarm())).toBe(
+      expiry * 1000,
+    );
+
+    await owner.signIn("Game master");
+    const current = (await (await owner.bootstrap(board.shareCode)).json()) as Bootstrap;
+    const peer = await readSecretLayer(secret, current.secretPass!);
+    await expect.poll(() => Date.now(), { timeout: 4000 }).toBeGreaterThanOrEqual(expiry * 1000);
+
+    await rollSecretLayer(secret, current.secretPass!);
+    await until(() => peer.received.some((message) => message.includes('"type":"roll"')));
+    expect(await reader.closure).toEqual({ code: 4099, reason: "FORBIDDEN" });
+    expect(reader.received.some((message) => message.includes('"type":"roll"'))).toBe(false);
+    peer.socket?.close();
+  });
+
+  it("lets valid private readers reconnect after a session lookup fails on wake", async () => {
+    const { secret, secretPass } = await accountBoard();
+    const reader = await readSecretLayer(secret, secretPass);
+    const { BoardRoom, DB } = standaloneEnv;
+    const room = BoardRoom.get(BoardRoom.idFromName(secret));
+
+    await evictDurableObject(room, { webSockets: "hibernate" });
+    await DB!.exec("ALTER TABLE sessions RENAME TO unavailable_sessions");
+    try {
+      // A protocol event wakes the room even when hibernation handles pings automatically.
+      reader.send({ type: "push", clientClock: 1, diff: {} });
+      expect(await reader.closure).toEqual({
+        code: 1012,
+        reason: "Session verification unavailable",
+      });
+    } finally {
+      await DB!.exec("ALTER TABLE unavailable_sessions RENAME TO sessions");
+    }
+
+    const recovered = await readSecretLayer(secret, secretPass);
+    recovered.socket?.close();
+  });
+
+  it("rechecks private readers after hibernation and recovers from failed sign-out fanout", async () => {
+    const { owner, board, secret, secretPass } = await accountBoard();
+    const retained = await readSecretLayer(secret, secretPass);
+    await owner.signIn("Game master");
+    const current = (await (await owner.bootstrap(board.shareCode)).json()) as Bootstrap;
+    const revoked = await readSecretLayer(secret, current.secretPass!);
+    const { BoardRoom } = standaloneEnv;
+    const room = BoardRoom.get(BoardRoom.idFromName(secret));
+
+    await evictDurableObject(room, { webSockets: "hibernate" });
+    const page = {
+      id: "page:private-after-hibernation",
+      index: "a2",
+      meta: {},
+      name: "After hibernation",
+      typeName: "page",
+    };
+    retained.send({ clientClock: 1, diff: { [page.id]: ["put", page] }, type: "push" });
+    await until(() => revoked.received.some((message) => message.includes(page.id)));
+
+    let deliveryAttempts = 0;
+    const unavailableRooms = {
+      get() {
+        return {
+          disconnectSession() {
+            deliveryAttempts++;
+            return Promise.reject(new Error("Unavailable room"));
+          },
+        };
+      },
+      idFromName: (name: string) => BoardRoom.idFromName(name),
+    } as unknown as typeof BoardRoom;
+    const signedOut = await owner.fetch(
+      "/auth/sign-out",
+      {
+        body: "{}",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: ORIGIN,
+          "X-CSRF-Token": owner.csrf!,
+        },
+        method: "POST",
+      },
+      { ...standaloneEnv, BoardRoom: unavailableRooms },
+    );
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    expect(deliveryAttempts).toBe(1);
+    expect(await runDurableObjectAlarm(room)).toBe(true);
+    expect(await revoked.closure).toEqual({ code: 4099, reason: "FORBIDDEN" });
+    expect((await openSocket(secret, current.secretPass!)).response.status).toBe(403);
+
+    await rollSecretLayer(secret, secretPass);
+    await until(() => retained.received.some((message) => message.includes('"type":"roll"')));
+    expect(revoked.received.some((message) => message.includes('"type":"roll"'))).toBe(false);
+    retained.socket?.close();
   });
 });

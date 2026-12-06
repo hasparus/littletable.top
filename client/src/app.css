@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @import "./theme/theme.css";
 @import "./theme/buttons.css";
+@import "./prerender.css";
 
 @source "./";
 

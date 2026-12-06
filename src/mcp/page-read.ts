@@ -2,9 +2,9 @@ import type { TLArrowBinding, TLArrowShape, TLPage, TLShape } from "@tldraw/tlsc
 
 import type { Doc } from "../ops/doc";
 
-import { closeness, excerpt, fold, oneLine } from "../../client/src/search-text";
 import { apply, arrowPath, localBounds, pageBounds, pageTransform } from "../ops/geometry";
 import { textOf } from "../ops/records";
+import { closeness, excerpt, fold, oneLine } from "../search-text";
 import { type McpPageRead, readMcpPage, toShapeMeasurements } from "./upstream/shared/mcpPageRead";
 import { type ThumbnailShapeMeasurement } from "./upstream/shared/types";
 
@@ -63,7 +63,7 @@ export type ShapeMatch = {
 };
 
 // NOTE: the same folding, ranking and excerpts as the board's own search
-// sheet (client/src/search-text.ts, pure text code), so "zolw" finds "żółw"
+// sheet (src/search-text.ts, pure text code), so "zolw" finds "żółw"
 // here as it does there. The sheet's index (typos, prefixes) is not used.
 export function searchShapes(doc: Doc, query: string, pageId: string | null): ShapeMatch[] {
   const words = fold(oneLine(query)).split(" ").filter(Boolean);

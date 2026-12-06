@@ -3,15 +3,17 @@ import { type Editor, reactor } from "tldraw";
 
 import type { PassKeeper } from "./bootstrap";
 
-import { canSummon, type SummonRequest, type SummonView } from "../../src/summon";
+import { type BoardView, canSummon, type SummonRequest } from "../../src/summon";
+import { showView, viewOf } from "./view";
 
 type IncomingSummons = {
   editor: Editor | null;
-  queued?: SummonView;
+  queued?: BoardView;
   cancel?: () => void;
 };
 
-function applySummon(editor: Editor, { page, x, y, zoom }: SummonView) {
+function applySummon(editor: Editor, view: BoardView) {
+  const { page } = view;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const pending = reactor("apply summon when ready", () => {
     // WARNING: tldraw may batch the page record until the next frame after the summon arrives.
@@ -24,12 +26,8 @@ function applySummon(editor: Editor, { page, x, y, zoom }: SummonView) {
     // WARNING: Changing the camera dispatches a pointer move. Let the active gesture finish first.
     if (editor.inputs.getIsPointing() || editor.inputs.getIsPinching()) return;
     stop();
-    if (editor.getCurrentPageId() !== page) {
-      editor.markHistoryStoppingPoint("change-page");
-      editor.setCurrentPage(page);
-    }
-    const { width, height } = editor.getViewportScreenBounds();
-    editor.setCamera({ x: width / (2 * zoom) - x, y: height / (2 * zoom) - y, z: zoom });
+    if (editor.getCurrentPageId() !== page) editor.markHistoryStoppingPoint("change-page");
+    showView(editor, view);
   });
   function stop() {
     clearTimeout(expiry);
@@ -40,14 +38,7 @@ function applySummon(editor: Editor, { page, x, y, zoom }: SummonView) {
 }
 
 async function sendSummon(editor: Editor, keeper: PassKeeper, target: string) {
-  const { x, y } = editor.getViewportPageBounds().center;
-  const view: SummonRequest = {
-    page: editor.getCurrentPageId(),
-    target,
-    x,
-    y,
-    zoom: editor.getZoomLevel(),
-  };
+  const view: SummonRequest = { ...viewOf(editor), target };
   try {
     const response = await fetch(`${keeper.room}/summon`, {
       body: JSON.stringify(view),
@@ -89,7 +80,7 @@ export function useSummon(editor: Editor | null, active: boolean, keeper: PassKe
     };
   }, [active, editor, keeper]);
 
-  const receiveSummon = useCallback((view: SummonView) => {
+  const receiveSummon = useCallback((view: BoardView) => {
     const target = incoming.current;
     if (target === null) return;
     if (target.editor === null) {

@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildClient } from "./build-client.js";
+import { buildGizmoRule } from "./build-gizmo-rule.js";
 
 // oxlint-disable-next-line landmines-style/no-comments -- TypeScript uses this JSDoc to check the JavaScript entry.
 const packageFile = (/** @type {string} */ path) =>
@@ -146,6 +147,7 @@ export const Tabletop = (id, props) =>
     const assets =
       prebuilt === undefined ? resolve(".alchemy", "tabletop", id) : sourceFile("client");
     if (prebuilt === undefined) {
+      yield* Effect.promise(buildGizmoRule);
       yield* Effect.promise(() =>
         buildClient(packageFile("vite.config.ts"), assets, client, props.iconsDir),
       );
@@ -189,6 +191,7 @@ export const Tabletop = (id, props) =>
       env: {
         ...env,
         ...standalone,
+        GizmoRules: Cloudflare.WorkerLoader("GizmoRules"),
         Limiter: Cloudflare.DurableObject("Limiter"),
         BoardRoom: Cloudflare.DurableObject("BoardRoom"),
         Files: files,

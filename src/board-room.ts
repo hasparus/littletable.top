@@ -16,6 +16,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { ThumbnailType } from "./board-thumbnail";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
+import type { ArtifactCommit } from "./gizmo-contract";
 import type { GizmoDecision } from "./gizmo-packages";
 import type { Pass } from "./pass";
 import type {
@@ -25,22 +26,36 @@ import type {
   DocumentScope,
   DocumentSnapshot,
 } from "./room-contract";
+import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
-import type { EngineKey } from "./text-result";
+import type { EngineKey, Reading, TextListing } from "./text-result";
 
+import { LANDING_PAGE_NAME } from "../client/src/front-copy";
 import { AVATAR, copyAvatar, hostRule, logAvatar } from "./avatars";
 import { type BoardColor, isBoardColor } from "./board-palette";
-import { type ChatMessage, rollCommand } from "./chat";
+import { boardSeat } from "./board-seat";
+import { type ChatMessage, MAX_CHAT_MESSAGES_PER_MINUTE, rollCommand } from "./chat";
 import { appendChat, openChat, recentChat } from "./chat-store";
 import { changeDeck, type DeckCommand } from "./deck";
 import { addRollColumns, drawSeed, rollDie } from "./dice";
 import { evaluateExpression } from "./dice-evaluation";
 import { InvalidRoll, parseExpression } from "./dice-expression";
-import { FileLedger, type FileRefusal, publicationKey, type StoredFile } from "./file-store";
+import {
+  FileLedger,
+  type FileRefusal,
+  publicationKey,
+  sha256Hex,
+  type StoredFile,
+} from "./file-store";
+import { changeRound, type GizmoAction, GizmoActions } from "./gizmo-actions";
+import { changeArtifact } from "./gizmo-artifact";
 import { gizmoProblem, GizmoRequests } from "./gizmo-requests";
+import { evaluateRule } from "./gizmo-rule-runner";
 import { GizmoStore, readInstalledGizmo } from "./gizmo-store";
-import { AVATAR_RETRY_MS, MAX_PEOPLE, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
+import { FixedWindows } from "./limiter";
+import { AVATAR_RETRY_MS, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
 import { stampPresence } from "./presence";
+import { PrivateBoardSockets } from "./private-board-sockets";
 import {
   expirePublicShapes,
   preservesPublicShapeAge,
@@ -58,21 +73,27 @@ import {
 } from "./public-signature";
 import { openRoomAllowances } from "./room-allowance";
 import { RoomDocument } from "./room-document";
+import { closeRoomSessions } from "./room-sessions";
 import { isSecretLayer } from "./secret-layer";
+import {
+  readSocketAttachment,
+  saveSocketSnapshot,
+  SOCKET_SNAPSHOT_PREFIX,
+  type SocketAttachment,
+  type SocketSnapshotState,
+} from "./socket-snapshot";
 import { AssistantGrants } from "./standalone/assistant-grants";
-import { hasActiveSession } from "./standalone/store";
 import {
   type Claim,
   type ClaimRequest,
-  type Reading,
   type StoredText,
   TextLedger,
-  type TextListing,
   type TextRefusal,
 } from "./text-store";
 import { type ThumbnailWrite, writeThumbnail } from "./thumbnail-store";
 
 type Env = {
+  GizmoRules?: WorkerLoader;
   BOARD_DATA_SCOPE?: string;
   BoardRoom: DurableObjectNamespace<BoardRoom>;
   DB?: D1Database;
@@ -82,9 +103,10 @@ type Env = {
 export type Refusal = "full" | "link-reset" | "too-fast";
 
 // WARNING: tldraw retries ordinary closes. Code 4099 passes the final reason to useSync.
-const SOCKET_REFUSAL: Record<"full" | "link-reset", string> = {
+const SOCKET_REFUSAL = {
   full: TLSyncErrorCloseEventReason.ROOM_FULL,
   "link-reset": TLSyncErrorCloseEventReason.FORBIDDEN,
+  "session-conflict": TLSyncErrorCloseEventReason.FORBIDDEN,
 };
 
 /** Account board IDs are alphanumeric, so they cannot collide with this room name. */
@@ -95,7 +117,6 @@ const PUBLIC_ORDER_NORMALIZED = "publicOrderNormalized";
 const PUBLIC_SIGNATURE_PAGE = "publicSignaturePage";
 const RETIRED = "retired";
 const CONNECT_TIMEOUT_MS = 10_000;
-const SOCKET_SNAPSHOT_PREFIX = "socketSnapshot:";
 
 export const PASS_HEADER = "X-Board-Pass";
 export const AVATAR_HEADER = "X-Board-Avatar";
@@ -105,18 +126,8 @@ export type AvatarSource = { hostOrigin: string; mode: "hosted" } | { mode: "sta
 type Person = Pick<Pass, "link" | "name" | "owner" | "sessionHash" | "sub"> & {
   avatar: string | null;
 };
-type SocketAttachment = {
-  sessionId: string;
-  person: Person;
-} & (
-  | { snapshot?: SessionStateSnapshot; stored?: never }
-  | { snapshot: SessionStateSnapshot; stored: true }
-);
-type RoomSocket = {
-  socket: WebSocket;
+type RoomSocket = SocketSnapshotState & {
   connectTimer?: ReturnType<typeof setTimeout>;
-  snapshot?: SessionStateSnapshot;
-  stored?: boolean;
 };
 type RollCompletion =
   | { refusal: Refusal }
@@ -139,13 +150,18 @@ export class BoardRoom extends DurableObject<Env> {
   private document!: RoomDocument;
   private drawingRoom?: DrawingRoom;
   private readonly sockets = new Map<string, RoomSocket>();
+  private readonly privateSockets: PrivateBoardSockets;
   private publicExpiryEnabled = false;
   private publicSignaturePage?: TLPageId;
   private retired = false;
+  private destruction?: Promise<void>;
   private lastRollAt = new Map<string, number>();
+  private chatWindows = new FixedWindows();
   private files!: FileLedger;
   private texts!: TextLedger;
   private gizmos!: GizmoStore;
+  private readonly gizmoActions = new GizmoActions();
+  private readonly gizmoActionWindows = new FixedWindows();
   private gizmoRequests!: GizmoRequests;
   private readonly textUploads = new Map<string, number>();
   private thumbnailPending = false;
@@ -153,11 +169,23 @@ export class BoardRoom extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.privateSockets = new PrivateBoardSockets(ctx.storage, env.DB, (socket) => {
+      const saved = readSocketAttachment<Person>(socket);
+      return saved?.person.sessionHash;
+    });
     this.open();
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'),
     );
-    this.restoreSockets();
+    const sockets = ctx.getWebSockets();
+    if (this.privateSockets.hasSessions(sockets)) {
+      void ctx.blockConcurrencyWhile(async () => {
+        await this.privateSockets.refresh(sockets);
+        this.restoreSockets(sockets);
+      });
+    } else {
+      this.restoreSockets(sockets);
+    }
   }
 
   // WARNING: After deleteAll, the cached room still refers to rows whose tables were dropped.
@@ -184,6 +212,7 @@ export class BoardRoom extends DurableObject<Env> {
     this.retired = this.ctx.storage.kv.get(RETIRED) === true;
     this.drawingRoom = undefined;
     this.lastRollAt = new Map();
+    this.chatWindows = new FixedWindows();
     // WARNING: The image ledger queries the texts table for its quota, so initialize that table first.
     this.gizmos = new GizmoStore(sql, (url, init) => this.fetchGizmoFile(url, init));
     this.gizmoRequests = new GizmoRequests(sql);
@@ -270,7 +299,7 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   initializeDrawing(firstPageName: string): void {
-    this.openDrawing(firstPageName);
+    if (!this.retired) this.openDrawing(firstPageName);
   }
 
   private link(): number {
@@ -280,7 +309,7 @@ export class BoardRoom extends DurableObject<Env> {
 
   // WARNING: A fresh pass can arrive before the host notifies the room of a link reset.
   private admit(pass: Pass): "link-reset" | null {
-    if (this.retired) return "link-reset";
+    if (this.retired || this.destruction !== undefined) return "link-reset";
     const current = this.link();
     if (pass.link < current) return "link-reset";
     if (pass.link > current) this.moveLink(pass.board, pass.link);
@@ -289,65 +318,68 @@ export class BoardRoom extends DurableObject<Env> {
 
   /** Advances the link version and evicts sessions still using an older one. */
   moveLink(board: string, link: number): void {
-    if (this.retired || link <= this.link()) return;
+    if (this.retired || this.destruction !== undefined || link <= this.link()) return;
     this.assistantGrantsChanged();
     this.ctx.storage.sql.exec(
       "INSERT INTO board (id, link) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET link = excluded.link",
       link,
     );
-    for (const session of this.room.getSessions()) {
-      if (session.meta.link < link) {
-        this.room.closeSession(session.sessionId, TLSyncErrorCloseEventReason.FORBIDDEN);
-      }
-    }
     log("board.link_reset", { board, link });
+    closeRoomSessions(
+      this.drawingRoom?.room,
+      TLSyncErrorCloseEventReason.FORBIDDEN,
+      (person) => person.link < link,
+    );
   }
 
   // WARNING: WebSockets cannot cross Durable Object RPC. Forward the upgrade request with the verified pass.
   override fetch(request: Request): Promise<Response> | Response {
     const pass: Pass = JSON.parse(request.headers.get(PASS_HEADER)!);
     if (!isSecretLayer(pass.board)) return this.connectRoom(request, pass);
+    const { sessionHash } = pass;
+    if (sessionHash === undefined) return new Response("Forbidden", { status: 403 });
 
-    // WARNING: Disconnection can miss a secret socket opened after its final session check unless both are serialized.
+    // WARNING: Keep authorization and acceptance in the same input gate as logout.
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (!(await hasActiveSession(this.env.DB, pass.sessionHash))) {
-        return new Response("Forbidden", { status: 403 });
-      }
-      return this.connectRoom(request, pass);
+      const access = await this.privateSockets.authorize(sessionHash);
+      if (access === "unavailable") return new Response("Service unavailable", { status: 503 });
+      if (access === "revoked") return new Response("Forbidden", { status: 403 });
+      return this.connectRoom(request, pass, sessionHash);
     });
   }
 
   disconnectSession(hash: string): void {
-    const room = this.drawingRoom?.room;
-    if (room === undefined) return;
-    for (const session of room.getSessions()) {
-      if (session.meta.sessionHash === hash) {
-        room.closeSession(session.sessionId, TLSyncErrorCloseEventReason.FORBIDDEN);
-      }
-    }
+    this.privateSockets.revoke(hash);
+    closeRoomSessions(
+      this.drawingRoom?.room,
+      TLSyncErrorCloseEventReason.FORBIDDEN,
+      (person) => person.sessionHash === hash,
+    );
   }
 
-  private connectRoom(request: Request, pass: Pass): Response {
+  private async connectRoom(request: Request, pass: Pass, sessionHash?: string): Promise<Response> {
+    const tabId = new URL(request.url).searchParams.get("sessionId")!;
+    const key = new TextEncoder().encode(JSON.stringify([tabId, pass.sub]));
+    const scopedId = await sha256Hex(key.buffer);
     const avatar = request.headers.get(AVATAR_HEADER) || null;
-    const sessionId = new URL(request.url).searchParams.get("sessionId")!;
-    const refusal =
-      this.admit(pass) ?? (this.room.getNumActiveSessions() >= MAX_PEOPLE ? "full" : null);
+    const seat = this.admit(pass) ?? boardSeat(this.room.getSessions(), tabId, scopedId, pass.sub);
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    if (refusal !== null) {
-      log("board.refused", { board: pass.board, person: kind(pass.sub), reason: refusal });
+    if (typeof seat === "string") {
+      log("board.refused", { board: pass.board, person: kind(pass.sub), reason: seat });
       server.close(
         TLSyncErrorCloseEventCode,
-        this.retired ? TLSyncErrorCloseEventReason.NOT_FOUND : SOCKET_REFUSAL[refusal],
+        this.retired ? TLSyncErrorCloseEventReason.NOT_FOUND : SOCKET_REFUSAL[seat],
       );
       return new Response(null, { status: 101, webSocket: client });
     }
+    const { sessionId } = seat;
     const person: Person = {
       avatar,
       link: pass.link,
       name: pass.name,
       owner: pass.owner,
-      sessionHash: pass.sessionHash,
+      sessionHash,
       sub: pass.sub,
     };
     const previous = this.sockets.get(sessionId);
@@ -356,7 +388,7 @@ export class BoardRoom extends DurableObject<Env> {
       if (previous.stored === true) this.ctx.storage.kv.delete(SOCKET_SNAPSHOT_PREFIX + sessionId);
       previous.socket.close(1012, "Session replaced");
     }
-    server.serializeAttachment({ sessionId, person } satisfies SocketAttachment);
+    server.serializeAttachment({ sessionId, person } satisfies SocketAttachment<Person>);
     this.sockets.set(sessionId, {
       socket: server,
       connectTimer: setTimeout(() => this.room.closeSession(sessionId), CONNECT_TIMEOUT_MS),
@@ -364,14 +396,7 @@ export class BoardRoom extends DurableObject<Env> {
     this.room.handleSocketConnect({
       meta: person,
       sessionId,
-      // WARNING: Hibernatable WebSockets deliver events to the object, not socket listeners.
-      socket: {
-        get readyState() {
-          return server.readyState;
-        },
-        close: (code, reason) => server.close(code, reason),
-        send: (message) => server.send(message),
-      },
+      socket: this.privateSockets.transport(server, person.sessionHash),
     });
     log("board.connected", {
       board: pass.board,
@@ -381,14 +406,13 @@ export class BoardRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private restoreSockets() {
-    const sockets = this.ctx.getWebSockets();
+  private restoreSockets(sockets: WebSocket[]) {
     const { kv } = this.ctx.storage;
     const unused = new Map(kv.list<SessionStateSnapshot>({ prefix: SOCKET_SNAPSHOT_PREFIX }));
     const link = sockets.length === 0 ? 0 : this.link();
     for (const socket of sockets) {
       if (socket.readyState !== WebSocket.OPEN) continue;
-      const saved = socket.deserializeAttachment() as SocketAttachment | null;
+      const saved = readSocketAttachment<Person>(socket);
       if (saved === null) continue;
       if (this.retired || saved.person.link < link) {
         socket.close(
@@ -397,7 +421,7 @@ export class BoardRoom extends DurableObject<Env> {
             ? TLSyncErrorCloseEventReason.NOT_FOUND
             : TLSyncErrorCloseEventReason.FORBIDDEN,
         );
-      } else {
+      } else if (this.privateSockets.mayUse(socket, saved.person.sessionHash)) {
         const key = SOCKET_SNAPSHOT_PREFIX + saved.sessionId;
         const inStorage = saved.stored === true;
         const snapshot = inStorage ? unused.get(key) : saved.snapshot;
@@ -409,7 +433,7 @@ export class BoardRoom extends DurableObject<Env> {
         this.sockets.set(saved.sessionId, { socket, snapshot, stored: inStorage });
         this.room.handleSocketResume({
           sessionId: saved.sessionId,
-          socket,
+          socket: this.privateSockets.transport(socket, saved.person.sessionHash),
           meta: saved.person,
           snapshot,
         });
@@ -419,10 +443,11 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
-    const saved = socket.deserializeAttachment() as SocketAttachment | null;
+    const saved = readSocketAttachment<Person>(socket);
     if (saved === null) return;
     const connection = this.sockets.get(saved.sessionId);
     if (connection?.socket !== socket) return;
+    if (!this.privateSockets.mayUse(socket, saved.person.sessionHash)) return;
     this.room.handleSocketMessage(saved.sessionId, message);
     const compact = this.room.getSessionSnapshot(saved.sessionId);
     if (compact === null) return;
@@ -436,48 +461,25 @@ export class BoardRoom extends DurableObject<Env> {
       };
       snapshot.presenceRecord = room.getPresenceRecords()[compact.presenceId] ?? null;
     }
-    const previous = connection.snapshot;
-    if (
-      previous?.serializedSchema === snapshot.serializedSchema &&
-      previous.presenceRecord === snapshot.presenceRecord
-    )
-      return;
-    const { person, sessionId } = saved;
-    const key = SOCKET_SNAPSHOT_PREFIX + sessionId;
-    const { kv } = this.ctx.storage;
-    try {
-      socket.serializeAttachment({ person, sessionId, snapshot } satisfies SocketAttachment);
-      if (connection.stored === true) {
-        kv.delete(key);
-        connection.stored = false;
-      }
-    } catch {
-      try {
-        kv.put(key, snapshot);
-        connection.stored = true;
-        socket.serializeAttachment({
-          person,
-          sessionId,
-          snapshot: compact,
-          stored: true,
-        } satisfies SocketAttachment);
-      } catch {
-        this.room.closeSession(sessionId, TLSyncErrorCloseEventReason.UNKNOWN_ERROR);
-        return;
-      }
+    if (!saveSocketSnapshot(this.ctx.storage.kv, connection, saved, snapshot, compact)) {
+      this.room.closeSession(saved.sessionId, TLSyncErrorCloseEventReason.UNKNOWN_ERROR);
     }
-    connection.snapshot = snapshot;
   }
 
   override webSocketClose(socket: WebSocket) {
-    const saved = socket.deserializeAttachment() as SocketAttachment | null;
+    const saved = readSocketAttachment<Person>(socket);
     if (saved === null) return;
     const { person, sessionId, snapshot } = saved;
     const connection = this.sockets.get(sessionId);
     if (connection === undefined) {
       // WARNING: A disconnect can wake the room after getWebSockets has already dropped that socket.
       if (snapshot?.presenceRecord == null) return;
-      this.room.handleSocketResume({ sessionId, socket, meta: person, snapshot });
+      this.room.handleSocketResume({
+        sessionId,
+        socket: this.privateSockets.transport(socket, person.sessionHash),
+        meta: person,
+        snapshot,
+      });
     } else {
       if (connection.socket !== socket) return;
       clearTimeout(connection.connectTimer);
@@ -494,18 +496,19 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   roll(pass: Pass, request: RollRequest) {
+    const refusal = this.admit(pass);
+    if (refusal !== null) return refusal;
     const result = this.rollWithChat(pass, request);
     if ("refusal" in result) return result.refusal;
     return "error" in result ? result : result.roll;
   }
 
+  // WARNING: Callers admit the pass first; this does not check it again.
   private rollWithChat: (pass: Pass, request: RollRequest, inChat?: boolean) => RollCompletion = (
     pass,
     request,
     inChat = false,
   ) => {
-    const refusal = this.admit(pass);
-    if (refusal !== null) return { refusal };
     const expression = "expression" in request ? request.expression : undefined;
     const formula = expression === undefined ? null : parseExpression(expression);
     if (formula !== null && "error" in formula) return formula;
@@ -528,6 +531,7 @@ export class BoardRoom extends DurableObject<Env> {
     const { sql } = storage;
     const seed = drawSeed();
     const launch = "launch" in request ? request.launch : undefined;
+    const { aspect } = request;
     const text = expression?.trim();
     const { name, sub } = pass;
     const { roll, message } = storage.transactionSync(() => {
@@ -547,6 +551,7 @@ export class BoardRoom extends DurableObject<Env> {
       const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
       if (inChat) roll.chat = true;
       if (text !== undefined) roll.expression = text;
+      if (aspect !== undefined) roll.aspect = aspect;
       if (launch !== undefined) roll.launch = launch;
       if (outcome !== undefined) roll.outcome = outcome;
       sql.exec("DELETE FROM rolls WHERE id <= ?", roll.id - ROLL_LOG_LENGTH);
@@ -610,16 +615,17 @@ export class BoardRoom extends DurableObject<Env> {
     return recentChat(this.ctx.storage.sql);
   }
 
-  sendChat(pass: Pass, text: string) {
+  sendChat(pass: Pass, text: string, aspect?: number) {
+    const refusal = this.admit(pass);
+    if (refusal !== null) return refusal;
+    if (!this.chatWindows.take(pass.sub, MAX_CHAT_MESSAGES_PER_MINUTE, 60_000)) return "too-fast";
     const expression = rollCommand(text);
     if (expression !== null) {
-      const result = this.rollWithChat(pass, { expression }, true);
+      const result = this.rollWithChat(pass, { aspect, expression }, true);
       if ("refusal" in result) return result.refusal;
       return "error" in result ? result : result.message!;
     }
 
-    const refusal = this.admit(pass);
-    if (refusal !== null) return refusal;
     const { storage } = this.ctx;
     const { name, sub } = pass;
     const message = storage.transactionSync(() =>
@@ -702,8 +708,49 @@ export class BoardRoom extends DurableObject<Env> {
     ).result;
   }
 
+  pressGizmo(pass: Pass, command: GizmoAction) {
+    if (this.admit(pass) !== null) return gizmoProblem(403, "Forbidden");
+    if (!this.gizmoActionWindows.take("board", 120, 60_000))
+      return gizmoProblem(429, "Too many rule actions");
+    const loader = this.env.GizmoRules;
+    if (!loader) return gizmoProblem(503, "Rule runtime unavailable");
+    const store = this.gizmos;
+    return this.gizmoActions.dispatch(() =>
+      changeRound(
+        this.drawing,
+        this.ctx.storage,
+        command,
+        () => this.gizmos === store && this.admit(pass) === null,
+        (source, round) => evaluateRule(loader, source, round),
+      ),
+    );
+  }
+
+  saveArtifact(pass: Pass, command: ArtifactCommit) {
+    if (this.admit(pass) !== null) return 403;
+    if (!this.gizmoActionWindows.take("artifact:" + pass.sub, 120, 60_000)) return 429;
+    return this.drawing.transaction((store) =>
+      changeArtifact(store, command, (url) => readInstalledGizmo(this.ctx.storage.sql, url)),
+    ).result
+      ? 204
+      : 409;
+  }
+
   protected fetchGizmoFile(url: string, init: RequestInit) {
     return fetch(url, init);
+  }
+
+  owlbearTracker(pass: Pass, method: string, publisher: string) {
+    if (this.admit(pass) !== null) return "forbidden" as const;
+    const key = "owlbear-initiative-installed";
+    if (method !== "GET") {
+      if (!pass.owner || kind(pass.sub) !== "member") return "forbidden" as const;
+      if (method === "PUT") this.ctx.storage.kv.put(key, publisher);
+      else if (method === "DELETE") this.ctx.storage.kv.delete(key);
+      else return "forbidden" as const;
+      this.gizmosChanged();
+    }
+    return { installed: this.ctx.storage.kv.get(key) === publisher };
   }
 
   listGizmos(pass: Pass) {
@@ -824,7 +871,7 @@ export class BoardRoom extends DurableObject<Env> {
     body: ArrayBuffer,
     type: ThumbnailType,
   ): Promise<ThumbnailWrite> {
-    if (this.retired || link < this.link()) return "forbidden";
+    if (this.retired || this.destruction !== undefined || link < this.link()) return "forbidden";
     if (this.thumbnailPending) return { retryAt: Date.now() + 5000 };
     if (link > this.link()) this.moveLink(board, link);
     this.thumbnailPending = true;
@@ -853,8 +900,17 @@ export class BoardRoom extends DurableObject<Env> {
     }
   }
 
+  /** Lists what the owner's search can find on this layer without opening it. */
+  searchList(pass: Pass): "link-reset" | SearchList {
+    return this.admit(pass) ?? this.document.searchList();
+  }
+
   textListing(pass: Pass): "link-reset" | TextListing {
     return this.admit(pass) ?? this.texts.listing();
+  }
+
+  async recoverTexts(pass: Pass): Promise<void> {
+    if (this.admit(pass) === null) await this.trackUpload(this.texts.recover(pass.board));
   }
 
   claimText(pass: Pass, request: ClaimRequest): Claim | Refusal | null {
@@ -915,8 +971,8 @@ export class BoardRoom extends DurableObject<Env> {
         .filter((record) => record.typeName === "page")
         .sort(sortByIndex)[0];
       if (first === undefined) return;
-      if (namePage && first.name !== "Landing Page") {
-        store.set(first.id, { ...first, name: "Landing Page" });
+      if (namePage && first.name !== LANDING_PAGE_NAME) {
+        store.set(first.id, { ...first, name: LANDING_PAGE_NAME });
       }
       placePublicSignature(store, first.id);
       return first.id;
@@ -954,7 +1010,12 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    if (!this.publicExpiryEnabled) return;
+    if (!this.publicExpiryEnabled) {
+      await this.ctx.blockConcurrencyWhile(() =>
+        this.privateSockets.recheckConnected(this.ctx.getWebSockets()),
+      );
+      return;
+    }
     await this.ctx.blockConcurrencyWhile(async () => {
       const now = Date.now();
       const { assetsByHash, live } = this.drawing.transaction((store) => {
@@ -966,7 +1027,7 @@ export class BoardRoom extends DurableObject<Env> {
         live,
         now,
         PUBLIC_SWEEP_MS,
-        (hash) => this.textUploads.has(hash),
+        (hash) => this.textUploads.has(hash) || this.texts.busy(hash),
       );
       this.drawing.transaction((store) => {
         for (const hash of reclaimed) {
@@ -977,11 +1038,18 @@ export class BoardRoom extends DurableObject<Env> {
     });
   }
 
-  async retire(board: string): Promise<void> {
-    // WARNING: Without the retired marker, a still-valid pass could reopen the deleted private room.
+  async markRetired() {
+    // WARNING: Persist the marker before acknowledging retirement so old passes cannot reopen an evicted room.
     this.retired = true;
     this.ctx.storage.kv.put(RETIRED, true);
-    await this.destroy(board);
+    this.disconnectAll();
+    this.drawingRoom = undefined;
+    await this.ctx.storage.sync();
+  }
+
+  async wipeRetired(board: string): Promise<void> {
+    if (!this.retired) throw new Error("Board must be retired before wiping");
+    return this.destroy(board);
   }
 
   private grantVersion() {
@@ -1002,13 +1070,14 @@ export class BoardRoom extends DurableObject<Env> {
     if (this.retired) return "revoked";
     if (grant.standalone !== undefined) {
       const epoch = this.assistantGrantEpoch;
-      if (
-        !this.env.DB ||
-        !(await new AssistantGrants(this.env.DB, this.env.BOARD_DATA_SCOPE).admits(grant))
-      )
-        return "revoked";
+      if (!this.env.DB) return "revoked";
+      const board = await new AssistantGrants(this.env.DB, this.env.BOARD_DATA_SCOPE).admittedBoard(
+        grant,
+      );
       // WARNING: A stale D1 result can arrive after revocation, a link reset, or deletion.
-      return this.assistantGrantEpoch === epoch ? apply() : "revoked";
+      if (board === null || this.assistantGrantEpoch !== epoch) return "revoked";
+      if (board.first_page_name !== null) this.initializeDrawing(board.first_page_name);
+      return apply();
     }
     const current = this.grantVersion();
     if (grant.role !== "manager" && grant.role !== "owner") return "revoked";
@@ -1061,18 +1130,30 @@ export class BoardRoom extends DurableObject<Env> {
     });
   }
 
-  async destroy(board: string) {
+  private disconnectAll() {
     this.assistantGrantsChanged();
-    for (const session of this.room.getSessions()) {
-      this.room.closeSession(session.sessionId, TLSyncErrorCloseEventReason.NOT_FOUND);
+    const room = this.drawingRoom?.room;
+    if (room !== undefined) {
+      closeRoomSessions(room, TLSyncErrorCloseEventReason.NOT_FOUND);
+      room.close();
     }
-    this.room.close();
     for (const connection of this.sockets.values()) clearTimeout(connection.connectTimer);
     this.sockets.clear();
+  }
+
+  async destroy(board: string): Promise<void> {
+    this.destruction ??= this.clearBoard(board).finally(() => {
+      this.destruction = undefined;
+    });
+    return this.destruction;
+  }
+
+  private async clearBoard(board: string) {
+    this.disconnectAll();
     // WARNING: Keep the document intact so deletion can be retried after a file storage error.
     let files: number;
     try {
-      if (this.retired) await Promise.allSettled(this.pendingUploads);
+      await Promise.allSettled(this.pendingUploads);
       files = await this.files.wipe(board);
     } catch (error) {
       this.open();
