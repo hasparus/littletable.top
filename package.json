@@ -81,11 +81,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "@alchemy.run/github": "2.0.0-beta.85",
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@alchemy.run/github": "2.0.0-beta.87",
     "@cloudflare/vitest-pool-workers": "0.20.1",
     "@cloudflare/workers-types": "5.20261119.1",
-    "@effect/platform-node": "4.1.2",
+    "@effect/platform-node": "4.1.4",
     "@hasparus/oxlint-config": "file:vendor/oxlint/hasparus-oxlint-config-0.5.0.tgz",
     "@playwright/test": "1.65.0",
     "@shadcn/lint": "0.2.5",
@@ -95,8 +95,8 @@
     "@types/react": "19.2.8",
     "@types/react-dom": "19.2.3",
     "@webgpu/types": "0.1.74",
-    "alchemy": "2.0.0-beta.85",
-    "effect": "4.1.2",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "4.1.4",
     "oxfmt": "0.56.0",
     "oxlint": "1.94.0",
     "oxlint-tsgolint": "7.0.2007",
@@ -107,9 +107,9 @@
     "wrangler": "4.145.0"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "alchemy": "2.0.0-beta.85",
-    "effect": "4.1.2"
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "4.1.4"
   },
   "devEngines": {
     "runtime": {
