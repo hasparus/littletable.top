@@ -31,3 +31,6 @@ export const MAX_TEXT_WRITES_PER_MINUTE = 60;
 export const MAX_TEXT_CLAIMS_PER_MINUTE = 60;
 export const TEXT_LEASE_MS = 30_000;
 export const MAX_TEXT_FAILURES = 3;
+/** One ping per person in this time, so a ping stays a call and not a stream. */
+export const MIN_PING_INTERVAL_MS = 3000;
+export const MAX_PINGS_PER_MINUTE = 20;

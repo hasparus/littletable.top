@@ -18,6 +18,7 @@ import type { CommentActor, CommentRequest } from "./comment-store";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
 import type { Pass } from "./pass";
+import type { PingSpot } from "./ping";
 import type {
   BoardGrant,
   CommitOutcome,
@@ -46,8 +47,13 @@ import {
   sha256Hex,
   type StoredFile,
 } from "./file-store";
-import { FixedWindows } from "./limiter";
-import { AVATAR_RETRY_MS, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
+import { FixedWindows, Spacing } from "./limiter";
+import {
+  AVATAR_RETRY_MS,
+  MIN_PING_INTERVAL_MS,
+  MIN_ROLL_INTERVAL_MS,
+  ROLL_LOG_LENGTH,
+} from "./limits";
 import { activeBoardUsers, stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
@@ -149,8 +155,9 @@ export class BoardRoom extends DurableObject<Env> {
   private publicSignaturePage?: TLPageId;
   private retired = false;
   private destruction?: Promise<void>;
-  private lastRollAt = new Map<string, number>();
+  private rollSpacing = new Spacing(MIN_ROLL_INTERVAL_MS);
   private chatWindows = new FixedWindows();
+  private pingSpacing = new Spacing(MIN_PING_INTERVAL_MS);
   private files!: FileLedger;
   private texts!: TextLedger;
   private readonly textUploads = new Map<string, number>();
@@ -200,8 +207,9 @@ export class BoardRoom extends DurableObject<Env> {
     this.publicSignaturePage = this.ctx.storage.kv.get<TLPageId>(PUBLIC_SIGNATURE_PAGE);
     this.retired = this.ctx.storage.kv.get(RETIRED) === true;
     this.drawingRoom = undefined;
-    this.lastRollAt = new Map();
+    this.rollSpacing = new Spacing(MIN_ROLL_INTERVAL_MS);
     this.chatWindows = new FixedWindows();
+    this.pingSpacing = new Spacing(MIN_PING_INTERVAL_MS);
     // WARNING: The image ledger queries the texts table for its quota, so initialize that table first.
     this.texts = new TextLedger(sql, this.env.Files);
     this.files = new FileLedger(sql, this.env.Files);
@@ -501,9 +509,7 @@ export class BoardRoom extends DurableObject<Env> {
     const formula = expression === undefined ? null : parseExpression(expression);
     if (formula !== null && "error" in formula) return formula;
     const at = Date.now();
-    if (at - (this.lastRollAt.get(pass.sub) ?? 0) < MIN_ROLL_INTERVAL_MS)
-      return { refusal: "too-fast" };
-    this.lastRollAt.set(pass.sub, at);
+    if (!this.rollSpacing.take(pass.sub, at)) return { refusal: "too-fast" };
 
     let dice: Roll["dice"];
     let outcome: Roll["outcome"];
@@ -571,6 +577,21 @@ export class BoardRoom extends DurableObject<Env> {
       room.sendCustomMessage(session.sessionId, { ...view, type: "summon" });
     }
     return recipients.length === 0 ? ("participant-missing" as const) : null;
+  }
+
+  ping(pass: Pass, ping: PingSpot) {
+    const refusal = this.admit(pass);
+    if (refusal !== null) return refusal;
+    if (this.room.getRecord(ping.page)?.typeName !== "page") return "page-missing" as const;
+    const at = Date.now();
+    if (!this.pingSpacing.take(pass.sub, at)) return "too-fast";
+    const { storage } = this.ctx;
+    const { name, sub } = pass;
+    const message = storage.transactionSync(() =>
+      appendChat(storage.sql, { at, name, ping, sub, text: "" }),
+    );
+    this.announceChat(message);
+    return message;
   }
 
   rolls(pass: Pass): Refusal | Roll[] {

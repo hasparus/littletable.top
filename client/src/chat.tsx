@@ -16,6 +16,7 @@ import { colorFor } from "./colors";
 import { diceAreaAspect } from "./dice-area";
 import { notationMessage } from "./dice-labels";
 import { Icon } from "./icons";
+import { PingLine } from "./pings";
 import { PANEL_ID, useBoardUi } from "./ui";
 
 type Refusal = "failed" | "too-fast" | ExpressionError;
@@ -146,6 +147,20 @@ function sameRun(previous: ChatMessage | undefined, next: ChatMessage | undefine
   );
 }
 
+function LineText({ diceTotal, ping, text }: Pick<ChatMessage, "diceTotal" | "ping" | "text">) {
+  const { copy } = useBoardUi();
+  if (ping !== undefined) return <PingLine ping={ping} />;
+  if (diceTotal === undefined) return text;
+  return (
+    <>
+      <code className="text-[0.875em]">{text}</code>
+      <span aria-hidden="true"> = </span>
+      <span className="sr-only"> {copy.total} </span>
+      <strong className="tabular-nums">{diceTotal}</strong>
+    </>
+  );
+}
+
 export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; shown: boolean }) {
   const { copy, locale, person } = useBoardUi();
   const [text, setText] = useState("");
@@ -248,7 +263,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
         tabIndex={0}
       >
         {chat.messages.map((message, index, messages) => {
-          const { at, diceTotal, id, name, sub, text } = message;
+          const { at, diceTotal, id, name, ping, sub, text } = message;
           const own = sub === person.id;
           const first = !sameRun(messages[index - 1], message);
           const last = !sameRun(message, messages[index + 1]);
@@ -288,16 +303,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
                   title={timestamp}
                 >
                   <span className="block" dir="auto">
-                    {diceTotal === undefined ? (
-                      text
-                    ) : (
-                      <>
-                        <code className="text-[0.875em]">{text}</code>
-                        <span aria-hidden="true"> = </span>
-                        <span className="sr-only"> {copy.total} </span>
-                        <strong className="tabular-nums">{diceTotal}</strong>
-                      </>
-                    )}
+                    <LineText diceTotal={diceTotal} ping={ping} text={text} />
                   </span>
                 </p>
               </div>

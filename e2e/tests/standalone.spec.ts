@@ -1,6 +1,6 @@
 import type { Editor, TLArrowShape, TLShapeId } from "tldraw";
 
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { createShapeId } from "@tldraw/tlschema";
 import { execFileSync } from "node:child_process";
 
@@ -159,14 +159,24 @@ test("a board thumbnail warms the shared editor and opens its board", async ({ p
   expect(box).not.toBeNull();
   const x = box!.x + box!.width / 2;
   const y = box!.y + box!.height / 2;
-  const editor = page.waitForResponse(/\/assets\/board-[^/]+\.js$/u);
+  // WARNING: Shared chunks can also start with "board-"; the editor's own chunk is "board-" and its 8-character hash.
+  const editorChunk = /\/assets\/board-[\w-]{8}\.js$/u;
+  const editor = page.waitForResponse(editorChunk);
   await page.mouse.move(x, y);
   const editorResponse = await editor;
   expect(editorResponse.ok()).toBe(true);
-  const warmed = page.locator('head > link[rel="modulepreload"][href*="/board-"]');
-  await expect(warmed).toHaveCount(1);
+  const warmed = () =>
+    page
+      .locator('head > link[rel="modulepreload"]')
+      .evaluateAll(
+        (links, source) =>
+          links.filter((link) => new RegExp(source, "u").test(link.getAttribute("href") ?? ""))
+            .length,
+        editorChunk.source,
+      );
+  await expect.poll(warmed).toBe(1);
   await page.getByRole("link", { name: "Created 1", exact: true }).focus();
-  await expect(warmed).toHaveCount(1);
+  await expect.poll(warmed).toBe(1);
   await expect(page).toHaveURL(`${STANDALONE}/boards`);
   const target = await firstBoard.getAttribute("href");
   await page.mouse.click(x, y);
@@ -206,6 +216,11 @@ test("landing header controls fit narrow phones before and after sign-in", async
     await landing.context().close();
   }
 });
+
+async function rightOf(control: Locator) {
+  const box = (await control.boundingBox())!;
+  return box.x + box.width;
+}
 
 test("the board menu and right-hand controls share guides on public and private boards", async ({
   browser,
@@ -257,22 +272,23 @@ test("the board menu and right-hand controls share guides on public and private 
 
   await page.setViewportSize({ height: 900, width: 1200 });
   const styles = page.getByRole("button", { exact: true, name: "Styles" });
-  await expect(styles).toBeVisible();
+  const share = page.getByRole("button", { exact: true, name: "Share" });
+  // WARNING: The resize lays out the desktop controls over several frames. Measure once the styles settle under Share.
+  await expect
+    .poll(async () => Math.abs((await rightOf(styles)) - (await rightOf(share))))
+    .toBeLessThan(0.5);
   const desktopMenu = (await menu.boundingBox())!;
   const desktopToggle = (await toggle.boundingBox())!;
   const desktopChat = (await page
     .getByRole("button", { exact: true, name: "Chat" })
     .boundingBox())!;
-  const desktopShare = (await page
-    .getByRole("button", { exact: true, name: "Share" })
-    .boundingBox())!;
+  const desktopShare = (await share.boundingBox())!;
   const desktopStyles = (await styles.boundingBox())!;
   expect(desktopMenu.y).toBe(desktopToggle.y);
   for (const control of [desktopChat, desktopShare]) expect(control.y).toBe(desktopToggle.y);
   expect(desktopChat.x).toBeGreaterThan(desktopToggle.x + desktopToggle.width);
   expect(desktopShare.x).toBeGreaterThan(desktopChat.x + desktopChat.width);
   expect(desktopStyles.y).toBeGreaterThan(desktopToggle.y + desktopToggle.height);
-  expect(desktopStyles.x + desktopStyles.width).toBeCloseTo(desktopShare.x + desktopShare.width, 0);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
