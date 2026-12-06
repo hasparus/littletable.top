@@ -8,8 +8,8 @@ import type { PassKeeper } from "./bootstrap";
 import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
-import { type PingLine, pingMessage } from "../../src/ping";
 import { boardSchema } from "../../src/board-schema";
+import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 
