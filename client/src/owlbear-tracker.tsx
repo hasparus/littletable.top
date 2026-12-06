@@ -2,10 +2,10 @@
 import type { Editor, TLShapeId } from "tldraw";
 
 import { useEffect, useId, useEffectEvent, useRef, useState } from "react";
-import { z } from "zod";
 
 import { type Listing, initiativeValue, trackerKey } from "./owlbear-extension";
 import { navigateTracker, navigationFields } from "./owlbear-navigation";
+import { z } from "./zod";
 
 const theme = {
   mode: "LIGHT",

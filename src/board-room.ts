@@ -18,7 +18,6 @@ import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
 import type { ArtifactCommit, DrawerCommit } from "./gizmo-contract";
 import type { GizmoDecision } from "./gizmo-packages";
-import type { TrackerPresentation } from "./owlbear-practice-source";
 import type { Pass } from "./pass";
 import type {
   BoardGrant,
@@ -55,6 +54,7 @@ import { evaluateRule } from "./gizmo-rule-runner";
 import { GizmoStore, readInstalledGizmo } from "./gizmo-store";
 import { FixedWindows } from "./limiter";
 import { AVATAR_RETRY_MS, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
+import { type TrackerCommand, updateTracker } from "./owlbear-installation";
 import { stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
@@ -733,7 +733,7 @@ export class BoardRoom extends DurableObject<Env> {
     if (this.admit(pass) !== null) return 403;
     if (!this.gizmoActionWindows.take("drawer:" + pass.sub, 120, 60_000)) return 429;
     if (!this.ctx.storage.transactionSync(() => this.gizmos.saveDrawer(command))) return 409;
-    this.gizmosChanged();
+    this.broadcastGizmo("gizmo-drawer-changed");
     return 204;
   }
 
@@ -751,59 +751,44 @@ export class BoardRoom extends DurableObject<Env> {
     return fetch(url, init);
   }
 
-  owlbearTracker(
-    pass: Pass,
-    method: string,
-    publisher: string,
-    presentation?: TrackerPresentation,
-  ) {
-    if (this.admit(pass) !== null) return "forbidden" as const;
-    const key = "owlbear-initiative-installed";
-    const preference = "owlbear-initiative-presentation";
-    const { kv } = this.ctx.storage;
-    if (method !== "GET") {
-      if (!pass.owner || kind(pass.sub) !== "member") return "forbidden" as const;
-      if (method === "PUT") {
-        if (kv.get(key) !== publisher) kv.delete(preference);
-        kv.put(key, publisher);
-      } else if (method === "PATCH" && presentation) {
-        if (kv.get(key) !== publisher) return "uninstalled" as const;
-        kv.put(preference, presentation);
-      } else if (method === "DELETE") {
-        kv.delete(key);
-        kv.delete(preference);
-      } else return "forbidden" as const;
-      this.gizmosChanged();
-    }
-    return {
-      installed: kv.get(key) === publisher,
-      presentation: kv.get<TrackerPresentation>(preference) ?? "drawer",
-    };
+  owlbearTracker(pass: Pass, publisher: string, command: TrackerCommand) {
+    if (
+      this.admit(pass) !== null ||
+      (command.kind !== "read" && (!pass.owner || kind(pass.sub) !== "member"))
+    )
+      return "forbidden" as const;
+    const result = updateTracker(this.ctx.storage.kv, publisher, command);
+    if (command.kind !== "read" && result !== "uninstalled") this.broadcastGizmo("gizmos-changed");
+    return result;
   }
 
   listGizmos(pass: Pass) {
     return this.admit(pass) ?? this.gizmos.list();
   }
 
-  private gizmosChanged(removed?: string) {
+  private broadcastGizmo(
+    message: "gizmos-changed" | "gizmo-drawer-changed" | { gizmoRemoved: string },
+  ) {
     for (const session of this.room.getSessions()) {
-      this.room.sendCustomMessage(
-        session.sessionId,
-        removed ? { gizmoRemoved: removed } : "gizmos-changed",
-      );
+      this.room.sendCustomMessage(session.sessionId, message);
     }
   }
 
-  listGizmoRequests(pass: Pass) {
+  listGizmoRequests(pass: Pass, pendingOnly: boolean, before: number | null) {
     return (
       this.admit(pass) ??
-      this.gizmoRequests.list(pass.owner && kind(pass.sub) === "member" ? null : pass.sub)
+      this.gizmoRequests.list(
+        pass.owner && kind(pass.sub) === "member" ? null : pass.sub,
+        null,
+        pendingOnly,
+        before,
+      )
     );
   }
 
   requestGizmo(pass: Pass, url: string) {
     if (this.admit(pass) !== null) return gizmoProblem(403, "Forbidden");
-    return this.gizmoRequests.submit(pass, url, () => this.gizmosChanged());
+    return this.gizmoRequests.submit(pass, url, () => this.broadcastGizmo("gizmos-changed"));
   }
 
   async reviewGizmo(pass: Pass, { id, action }: GizmoDecision) {
@@ -816,7 +801,7 @@ export class BoardRoom extends DurableObject<Env> {
     if (current.status !== "pending") return gizmoProblem(409, "Request already resolved");
     if (action === "decline") {
       requests.decline(id);
-      this.gizmosChanged();
+      this.broadcastGizmo("gizmos-changed");
     } else {
       const result = await this.installPackage(pass, current.url, () => requests.pending(id));
       if (requests !== this.gizmoRequests || this.admit(pass) !== null)
@@ -843,7 +828,7 @@ export class BoardRoom extends DurableObject<Env> {
       return true;
     });
     if (!removed) return 400;
-    this.gizmosChanged(url);
+    this.broadcastGizmo({ gizmoRemoved: url });
     return 204;
   }
 
@@ -860,7 +845,7 @@ export class BoardRoom extends DurableObject<Env> {
         active(),
       (pinned) => {
         this.gizmoRequests.installed(url, pinned);
-        this.gizmosChanged();
+        this.broadcastGizmo("gizmos-changed");
       },
     );
   }
@@ -1156,7 +1141,7 @@ export class BoardRoom extends DurableObject<Env> {
       const result = this.gizmoRequests.submit(
         { sub: "mcp:" + identity, name: "MCP assistant" },
         url,
-        () => this.gizmosChanged(),
+        () => this.broadcastGizmo("gizmos-changed"),
       );
       return "error" in result ? result : { id: result.id, status: result.status };
     });

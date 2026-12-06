@@ -30,15 +30,31 @@ export class GizmoRequests {
     );
   }
 
-  list(sub: string | null, id: number | null = null) {
+  list(
+    sub: string | null,
+    id: number | null = null,
+    pendingOnly = false,
+    before: number | null = null,
+  ) {
     const entries = this.sql.exec<Entry & { name: string }>(
       `SELECT q.id, q.url, q.status, q.installed_url, p.name FROM gizmo_requests q
        JOIN gizmo_requesters p ON p.request_id=q.id
-       WHERE q.status!='removed' AND (? IS NULL OR p.sub=?) AND (? IS NULL OR q.id=?) ORDER BY q.id DESC, p.rowid`,
+       WHERE q.id IN (
+         SELECT r.id FROM gizmo_requests r WHERE r.status!='removed'
+           AND (?=0 OR r.status='pending') AND (? IS NULL OR r.id<?)
+           AND (? IS NULL OR EXISTS (SELECT 1 FROM gizmo_requesters u WHERE u.request_id=r.id AND u.sub=?))
+           AND (? IS NULL OR r.id=?) ORDER BY r.id DESC LIMIT ?
+       ) AND (? IS NULL OR p.sub=?) ORDER BY q.id DESC, p.rowid`,
+      Number(pendingOnly),
+      before,
+      before,
       sub,
       sub,
       id,
       id,
+      before === null ? -1 : 64,
+      sub,
+      sub,
     );
     const groups = new Map<number, GizmoRequest>();
     for (const row of entries) {
@@ -148,10 +164,9 @@ export class GizmoRequests {
       pinned,
     );
     this.sql.exec(
-      "UPDATE gizmo_requests SET status='installed', installed_url=? WHERE url IN (?,?) AND status!='removed' AND (status!='installed' OR installed_url!=?)",
+      "UPDATE gizmo_requests SET status='installed', installed_url=? WHERE url IN (?,?) AND status='pending'",
       pinned,
       url,
-      pinned,
       pinned,
     );
   }

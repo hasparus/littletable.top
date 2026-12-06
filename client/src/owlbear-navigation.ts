@@ -1,6 +1,7 @@
 /* oxlint-disable anti-slop/no-shape-in-symbol-names -- Editor.getShapePageBounds returns a token's document bounds. */
 import { Box, type Editor, type TLShapeId } from "tldraw";
-import { z } from "zod";
+
+import { z } from "./zod";
 
 const point = z.object({ x: z.number().min(-1e8).max(1e8), y: z.number().min(-1e8).max(1e8) });
 export const navigationFields = {

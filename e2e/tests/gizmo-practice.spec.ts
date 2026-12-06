@@ -489,12 +489,14 @@ test("requests survive the owner's absence, merge across players, and install on
     await expect(inbox).toContainText("Mira");
     await expect(inbox).toContainText("Sam");
     await expect(inbox.getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\//u);
+    await page.route("**/rooms/*/gizmos", (route) => route.fulfill({ status: 503 }));
     await inbox.getByRole("button", { name: "Install", exact: true }).click();
     await expect(inbox).toBeHidden();
     const installed = page.getByRole("dialog", { name: "Gizmo gallery" });
     await expect(
-      installed.getByRole("button", { name: "Explosion button", exact: true }),
-    ).toBeFocused();
+      installed.getByText("Couldn’t load the gallery. Reopen it to retry."),
+    ).toBeVisible();
+    await page.unroute("**/rooms/*/gizmos");
     await installed.getByRole("button", { name: "Close" }).click();
     const drawer = player.getByRole("dialog", { name: "Gizmo gallery" });
     const explosion = drawer.getByRole("button", { name: "Explosion button", exact: true });

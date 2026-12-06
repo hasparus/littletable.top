@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import type { PassKeeper } from "./bootstrap";
 
 import {
@@ -7,6 +5,7 @@ import {
   trackerPresentations,
   type TrackerPresentation,
 } from "../../src/owlbear-practice-source";
+import { z } from "./zod";
 export const trackerKey = "rodeo.owlbear.initiative-tracker/metadata";
 export const initiativeValue = z.object({ count: z.string().max(60), active: z.boolean() });
 export type Listing = { name: string; origin: string; panel: string; width: number };

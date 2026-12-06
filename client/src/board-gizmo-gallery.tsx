@@ -27,10 +27,12 @@ function useGizmoInventory(
   owner: boolean,
   shown: boolean,
   revision: number,
+  drawerRevision: number,
 ) {
   const [tracker, setTracker] = useState<TrackerInstallation | null>(null);
   const [pieces, setPieces] = useState<InstalledGizmo[] | null>(null);
   const [entries, setEntries] = useState<GizmoRequest[]>([]);
+  const [inventoryFailed, setInventoryFailed] = useState(false);
   const [failed, setFailed] = useState(false);
   const [arrival, setArrival] = useState<string>();
   const [localRevision, setLocalRevision] = useState(0);
@@ -42,11 +44,7 @@ function useGizmoInventory(
   }
   const loadFailed = useEffectEvent(() => setFailed(true));
   const receive = useEffectEvent(
-    (
-      items: InstalledGizmo[] | null,
-      requests: GizmoRequest[],
-      extension: TrackerInstallation | null,
-    ) => {
+    (requests: GizmoRequest[], extension: TrackerInstallation | null) => {
       setTracker(extension);
       if (shown && !owner) {
         const pendingIds = new Set(
@@ -56,23 +54,39 @@ function useGizmoInventory(
         if (approved) setArrival(approved.installedUrl);
       }
       known.current = requests;
-      if (items) setPieces(items);
+
       setEntries(requests);
       setFailed(false);
     },
   );
 
   useEffect(() => {
+    if (!online || !shown) return;
+    const controller = new AbortController();
+    void roomGizmos(keeper, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) {
+          setPieces(items);
+          setInventoryFailed(false);
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) setInventoryFailed(true);
+      },
+    );
+    return () => controller.abort();
+  }, [keeper, online, shown, revision, localRevision, drawerRevision]);
+
+  useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
     const { signal } = controller;
     void Promise.all([
-      shown ? roomGizmos(keeper, signal) : null,
-      owner || shown ? roomGizmoRequests(keeper, signal) : [],
+      owner || shown ? roomGizmoRequests(keeper, signal, owner) : [],
       trackerState(keeper, "GET", signal).catch(() => null),
     ]).then(
-      ([items, requests, extension]) => {
-        if (!signal.aborted) receive(items, requests, extension);
+      ([requests, extension]) => {
+        if (!signal.aborted) receive(requests, extension);
       },
       () => {
         if (!signal.aborted) loadFailed();
@@ -106,9 +120,6 @@ function useGizmoInventory(
   async function review(id: number, action: GizmoDecision["action"]) {
     const entry = await changeGizmoRequest(keeper, { id, action });
     if (entry.installedUrl && action === "approve") {
-      const items = await roomGizmos(keeper, AbortSignal.timeout(15_000));
-      setPieces(items);
-      setFailed(false);
       setArrival(entry.installedUrl);
     }
     remember(entry);
@@ -117,7 +128,7 @@ function useGizmoInventory(
   return {
     pieces,
     entries,
-    failed,
+    failed: failed || inventoryFailed,
     arrival,
     install,
     remove,
@@ -153,6 +164,7 @@ export function BoardGizmoGallery({
   deck,
   keeper,
   revision,
+  drawerRevision,
   anchor,
 }: {
   editor: Editor;
@@ -160,6 +172,7 @@ export function BoardGizmoGallery({
   deck: DeckActions;
   keeper: PassKeeper;
   revision: number;
+  drawerRevision: number;
   anchor: HTMLDivElement | null;
 }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
@@ -176,7 +189,7 @@ export function BoardGizmoGallery({
     review,
     tracker,
     setTracker,
-  } = useGizmoInventory(keeper, online, person.owner, shown, revision);
+  } = useGizmoInventory(keeper, online, person.owner, shown, revision, drawerRevision);
   const { pending, dismiss } = usePendingRequest(entries, person.owner && online, shown);
   const actions = person.owner ? { install, remove } : { request };
   const history = person.owner ? [] : entries;

@@ -125,7 +125,7 @@ export function BoardCanvas({
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
   const files = useMemo(() => new BoardFiles(keeper, landing !== undefined), [keeper, landing]);
   const installations = useMemo(() => boardLookup(keeper), [keeper]);
-  const { refusal, store, gizmoRevision } = useBoardStore({
+  const { refusal, store, gizmoRevision, drawerRevision } = useBoardStore({
     active,
     color,
     files,
@@ -317,6 +317,7 @@ export function BoardCanvas({
         {active && panel === "people" && <PeopleSheet />}
         {active && canUseGizmos && editor && (
           <BoardGizmoGallery
+            drawerRevision={drawerRevision}
             anchor={trackerAnchor}
             editor={editor}
             online={online}

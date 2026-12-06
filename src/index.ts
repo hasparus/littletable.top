@@ -25,6 +25,7 @@ import { gizmoDecision, gizmoInstallRequest } from "./gizmo-packages";
 import { submitGizmo } from "./gizmo-submissions";
 import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
+import { trackerCommand } from "./owlbear-installation";
 import { trackerOrigin, trackerPresentation } from "./owlbear-practice-source";
 import {
   type Pass,
@@ -264,8 +265,9 @@ async function rooms(
       return new Response(null, { status: 409 });
     if (publisher === url.origin) return new Response(null, { status: 503 });
     const presentation = trackerPresentation(request.headers.get("X-Tracker-Presentation"));
-    if (request.method === "PATCH" && !presentation) return new Response(null, { status: 400 });
-    const state = await room.owlbearTracker(pass, request.method, publisher, presentation);
+    const command = trackerCommand(request.method, presentation);
+    if (!command) return new Response(null, { status: 400 });
+    const state = await room.owlbearTracker(pass, publisher, command);
     if (state === "uninstalled") return new Response(null, { status: 409 });
     return state === "forbidden"
       ? new Response(null, { status: 403 })
@@ -281,10 +283,16 @@ async function rooms(
       return new Response(null, { status: 404 });
     const pass = await passOf(bearer(request));
     if (pass === null) return new Response(null, { status: 403 });
-    if (request.method === "GET")
+    if (request.method === "GET") {
+      if (action === "gizmos") return answer(await room.listGizmos(pass));
+      const cursor = url.searchParams.get("before");
+      const before = cursor === null ? null : Number(cursor);
+      if (before !== null && (!Number.isSafeInteger(before) || before <= 0))
+        return new Response(null, { status: 400 });
       return answer(
-        action === "gizmos" ? await room.listGizmos(pass) : await room.listGizmoRequests(pass),
+        await room.listGizmoRequests(pass, url.searchParams.get("status") === "pending", before),
       );
+    }
     if (action === "gizmos" && (!pass.owner || pass.sub.startsWith("g:")))
       return new Response(null, { status: 403 });
     const body = await readCapped(request.body, {

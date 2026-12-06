@@ -137,6 +137,11 @@ describe("Gizmo install requests", () => {
       status: "installed",
       installedUrl: source,
     });
+    expect(await list(first)).toEqual([{ ...original, status: "declined" }]);
+    const pending = await call("/rooms/" + board + "/gizmo-requests?status=pending", owner);
+    expect(await pending.json()).toEqual([missing]);
+    const earlier = await call("/rooms/" + board + "/gizmo-requests?before=" + fresh.id, owner);
+    expect(await earlier.json()).toEqual([{ ...original, status: "declined" }]);
     const reset = await linkReset({ board, link: 1 });
     await call("/rooms/" + board + "/link", reset, { method: "POST" });
     expect((await api(first, { url: source })).status).toBe(403);

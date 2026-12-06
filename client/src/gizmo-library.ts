@@ -54,8 +54,24 @@ export async function removeGizmo(keeper: PassKeeper, url: string) {
   if (!response.ok) throw new Error("Remove failed");
 }
 
-export async function roomGizmoRequests(keeper: PassKeeper, signal: AbortSignal) {
-  const response = await fetch(`${keeper.room}/gizmo-requests`, {
+export async function roomGizmoRequests(
+  keeper: PassKeeper,
+  signal: AbortSignal,
+  pendingOnly: boolean,
+) {
+  if (pendingOnly) return requestPage(keeper, signal, "status=pending");
+  const history: GizmoRequest[] = [];
+  let before = Number.MAX_SAFE_INTEGER;
+  for (;;) {
+    const page = await requestPage(keeper, signal, "before=" + before);
+    history.push(...page);
+    if (page.length < 64) return history;
+    before = page.at(-1)!.id;
+  }
+}
+
+async function requestPage(keeper: PassKeeper, signal: AbortSignal, query: string) {
+  const response = await fetch(`${keeper.room}/gizmo-requests?${query}`, {
     signal,
     headers: { Authorization: `Bearer ${await keeper.pass()}` },
   });

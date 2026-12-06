@@ -50,6 +50,7 @@ export function useBoardStore({
   const { person } = keeper.bootstrap;
   const [attempt, setAttempt] = useState(0);
 
+  const [drawerRevision, setDrawerRevision] = useState(0);
   const [gizmoRevision, setGizmoRevision] = useState(0);
   const { receive } = rolls;
   // WARNING: useSync reconnects when this object changes, so recreating it on every render causes a loop.
@@ -64,6 +65,7 @@ export function useBoardStore({
       assets: files.store,
       attempt,
       onCustomMessageReceived: (message: unknown) => {
+        if (message === "gizmo-drawer-changed") setDrawerRevision((value) => value + 1);
         if (gizmoRemoval.isValid(message)) removeGizmo(message.gizmoRemoved);
         if (message === "gizmos-changed" || gizmoRemoval.isValid(message))
           setGizmoRevision((value) => value + 1);
@@ -100,5 +102,5 @@ export function useBoardStore({
     return () => clearTimeout(retry);
   }, [keeper, refusal]);
 
-  return { refusal, store, gizmoRevision };
+  return { refusal, store, gizmoRevision, drawerRevision };
 }
