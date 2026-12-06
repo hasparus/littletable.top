@@ -8,6 +8,7 @@ import type { Board } from "./standalone/store";
 import { COPY } from "../client/src/copy";
 import { FRONT_COPY, FRONT_TITLES } from "../client/src/front-copy";
 import { ASSISTANTS_SIGN_IN } from "../client/src/front-page";
+import { trackerOrigin, trackerOrigins } from "./owlbear-practice-source";
 import { renderFront } from "./render-front";
 import { composeBoardPreview } from "./share-preview";
 import { claimsOf } from "./standalone/routes";
@@ -55,6 +56,18 @@ export function contentSecurityPolicy(request: Request, config: Config, framable
     "style-src": ["'self'", "'unsafe-inline'"],
     "worker-src": WORKER_SRC,
   };
+  const page = new URL(request.url);
+  if (/^\/dev\/gizmos\/?$/u.test(page.pathname) && page.searchParams.has("owlbear")) {
+    const origins = trackerOrigins(page);
+    directives["frame-src"] = origins;
+    connect.push(...origins);
+  } else if (SHELL.test(page.pathname)) {
+    const publisher = config.trackerPublisher ?? trackerOrigin;
+    directives["frame-src"] = [...EMBED_FRAMES, publisher, page.origin + "/gizmo-frame"];
+    connect.push(publisher);
+  } else if (/^\/dev\/gizmos\/?$/u.test(page.pathname)) {
+    directives["frame-src"] = [...EMBED_FRAMES, page.origin + "/gizmo-frame"];
+  }
   return Object.entries(directives)
     .map(([name, sources]) => `${name} ${sources.join(" ")}`)
     .join("; ");
@@ -307,6 +320,11 @@ export async function serveSite(
   if (request.method !== "GET" && request.method !== "HEAD") {
     return harden(new Response("Method not allowed", { status: 405 }), request, config);
   }
+  if (url.pathname === "/research/gizmos/") {
+    const index = new Request(new URL("index.html", url), request);
+    return harden(await assets.fetch(index), request, config);
+  }
+  if (/^\/dev\/gizmos\/?$/.test(url.pathname)) return shell(request, assets, config);
   if (url.pathname === "/") {
     if (config.mode === "hosted") {
       return harden(Response.redirect(config.homeUrl, 302), request, config);

@@ -85,6 +85,11 @@ if (framed) {
 }
 
 async function mount(): Promise<void> {
+  if (/^\/dev\/gizmos\/?$/.test(location.pathname)) {
+    const { mountGizmoPlayground } = await import("./gizmo-playground");
+    mountGizmoPlayground(root, language, settings.licenseKey);
+    return;
+  }
   const view = frontView(location.pathname);
   if (settings.hosted === null && view !== null) {
     if (view === "boards") warmBoardLinks();

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "kind": "button",
+  "name": { "en": "Round counter", "pl": "Licznik rund" },
+  "preview": "dial.webp",
+  "width": 150,
+  "height": 150,
+  "rule": {
+    "source": "const { round } = await read();\nreturn { round: round + 1 };\n",
+    "initialRound": 1
+  }
+}

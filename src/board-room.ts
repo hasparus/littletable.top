@@ -17,6 +17,8 @@ import type { ThumbnailType } from "./board-thumbnail";
 import type { CommentActor, CommentRequest } from "./comment-store";
 import type { ExpressionError } from "./dice-expression";
 import type { Roll, RollRequest } from "./dice-notation";
+import type { ArtifactCommit, DrawerCommit } from "./gizmo-contract";
+import type { GizmoDecision } from "./gizmo-packages";
 import type { Pass } from "./pass";
 import type { PingSpot } from "./ping";
 import type {
@@ -37,6 +39,7 @@ import { boardSchema } from "./board-schema";
 import { boardSeat } from "./board-seat";
 import { type ChatMessage, MAX_CHAT_MESSAGES_PER_MINUTE, rollCommand } from "./chat";
 import { appendChat, openChat, recentChat } from "./chat-store";
+import { changeDeck, type DeckCommand } from "./deck";
 import { addRollColumns, drawSeed, rollDie } from "./dice";
 import { evaluateExpression } from "./dice-evaluation";
 import { InvalidRoll, parseExpression } from "./dice-expression";
@@ -47,6 +50,11 @@ import {
   sha256Hex,
   type StoredFile,
 } from "./file-store";
+import { changeRound, type GizmoAction, GizmoActions } from "./gizmo-actions";
+import { changeArtifact } from "./gizmo-artifact";
+import { gizmoProblem, GizmoRequests } from "./gizmo-requests";
+import { evaluateRule } from "./gizmo-rule-runner";
+import { GizmoStore, readInstalledGizmo } from "./gizmo-store";
 import { FixedWindows, Spacing } from "./limiter";
 import {
   AVATAR_RETRY_MS,
@@ -54,6 +62,7 @@ import {
   MIN_ROLL_INTERVAL_MS,
   ROLL_LOG_LENGTH,
 } from "./limits";
+import { type TrackerCommand, updateTracker } from "./owlbear-installation";
 import { activeBoardUsers, stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
@@ -94,6 +103,7 @@ import {
 import { type ThumbnailWrite, writeThumbnail } from "./thumbnail-store";
 
 type Env = {
+  GizmoRules?: WorkerLoader;
   BOARD_DATA_SCOPE?: string;
   BoardRoom: DurableObjectNamespace<BoardRoom>;
   DB?: D1Database;
@@ -160,6 +170,10 @@ export class BoardRoom extends DurableObject<Env> {
   private pingSpacing = new Spacing(MIN_PING_INTERVAL_MS);
   private files!: FileLedger;
   private texts!: TextLedger;
+  private gizmos!: GizmoStore;
+  private readonly gizmoActions = new GizmoActions();
+  private readonly gizmoActionWindows = new FixedWindows();
+  private gizmoRequests!: GizmoRequests;
   private readonly textUploads = new Map<string, number>();
   private thumbnailPending = false;
   private readonly pendingUploads = new Set<Promise<unknown>>();
@@ -211,6 +225,8 @@ export class BoardRoom extends DurableObject<Env> {
     this.chatWindows = new FixedWindows();
     this.pingSpacing = new Spacing(MIN_PING_INTERVAL_MS);
     // WARNING: The image ledger queries the texts table for its quota, so initialize that table first.
+    this.gizmos = new GizmoStore(sql, (url, init) => this.fetchGizmoFile(url, init));
+    this.gizmoRequests = new GizmoRequests(sql);
     this.texts = new TextLedger(sql, this.env.Files);
     this.files = new FileLedger(sql, this.env.Files);
   }
@@ -696,6 +712,173 @@ export class BoardRoom extends DurableObject<Env> {
     );
   }
 
+  deck(pass: Pass, command: DeckCommand) {
+    if (this.admit(pass) !== null) return "link-reset";
+    const { kv, sql } = this.ctx.storage;
+    return this.drawing.transaction((store) =>
+      changeDeck(
+        store,
+        {
+          get: (key) => kv.get(key),
+          set: (key, value) => {
+            kv.put(key, value);
+          },
+          delete: (key) => {
+            kv.delete(key);
+          },
+        },
+        (url) => readInstalledGizmo(sql, url),
+        command,
+      ),
+    ).result;
+  }
+
+  pressGizmo(pass: Pass, command: GizmoAction) {
+    if (this.admit(pass) !== null) return gizmoProblem(403, "Forbidden");
+    if (!this.gizmoActionWindows.take("board", 120, 60_000))
+      return gizmoProblem(429, "Too many rule actions");
+    const loader = this.env.GizmoRules;
+    if (!loader) return gizmoProblem(503, "Rule runtime unavailable");
+    const store = this.gizmos;
+    return store.trackRemoval((available) =>
+      this.gizmoActions.dispatch(() =>
+        changeRound(
+          this.drawing,
+          this.ctx.storage,
+          command,
+          (url) => this.gizmos === store && this.admit(pass) === null && (!url || available(url)),
+          (source, round) => evaluateRule(loader, source, round),
+        ),
+      ),
+    );
+  }
+
+  saveDrawerArtifact(pass: Pass, command: DrawerCommit) {
+    if (this.admit(pass) !== null) return 403;
+    if (!this.gizmoActionWindows.take("drawer:" + pass.sub, 120, 60_000)) return 429;
+    if (!this.ctx.storage.transactionSync(() => this.gizmos.saveDrawer(command))) return 409;
+    this.broadcastGizmo("gizmo-drawer-changed");
+    return 204;
+  }
+
+  saveArtifact(pass: Pass, command: ArtifactCommit) {
+    if (this.admit(pass) !== null) return 403;
+    if (!this.gizmoActionWindows.take("artifact:" + pass.sub, 120, 60_000)) return 429;
+    return this.drawing.transaction((store) =>
+      changeArtifact(store, command, (url) => readInstalledGizmo(this.ctx.storage.sql, url)),
+    ).result
+      ? 204
+      : 409;
+  }
+
+  protected fetchGizmoFile(url: string, init: RequestInit) {
+    return fetch(url, init);
+  }
+
+  owlbearTracker(pass: Pass, publisher: string, command: TrackerCommand) {
+    if (
+      this.admit(pass) !== null ||
+      (command.kind !== "read" && (!pass.owner || kind(pass.sub) !== "member"))
+    )
+      return "forbidden" as const;
+    const result = updateTracker(this.ctx.storage.kv, publisher, command);
+    if (command.kind !== "read" && result !== "uninstalled") this.broadcastGizmo("gizmos-changed");
+    return result;
+  }
+
+  listGizmos(pass: Pass) {
+    return this.admit(pass) ?? this.gizmos.list();
+  }
+
+  private broadcastGizmo(
+    message: "gizmos-changed" | "gizmo-drawer-changed" | { gizmoRemoved: string },
+  ) {
+    for (const session of this.room.getSessions()) {
+      this.room.sendCustomMessage(session.sessionId, message);
+    }
+  }
+
+  listGizmoRequests(pass: Pass, pendingOnly: boolean, before: number | null) {
+    return (
+      this.admit(pass) ??
+      this.gizmoRequests.list(
+        pass.owner && kind(pass.sub) === "member" ? null : pass.sub,
+        null,
+        pendingOnly,
+        before,
+      )
+    );
+  }
+
+  requestGizmo(pass: Pass, url: string) {
+    if (this.admit(pass) !== null) return gizmoProblem(403, "Forbidden");
+    return this.gizmoRequests.submit(pass, url, () => this.broadcastGizmo("gizmos-changed"));
+  }
+
+  async reviewGizmo(pass: Pass, { id, action }: GizmoDecision) {
+    if (!pass.owner || kind(pass.sub) !== "member" || this.admit(pass) !== null)
+      return gizmoProblem(403, "Forbidden");
+    const requests = this.gizmoRequests;
+    const [current] = requests.list(null, id);
+    if (!current) return gizmoProblem(404, "Unknown request");
+    if (current.status === (action === "approve" ? "installed" : "declined")) return current;
+    if (current.status !== "pending") return gizmoProblem(409, "Request already resolved");
+    if (action === "decline") {
+      requests.decline(id);
+      this.broadcastGizmo("gizmos-changed");
+    } else {
+      const result = await this.installPackage(pass, current.url, () => requests.pending(id));
+      if (requests !== this.gizmoRequests || this.admit(pass) !== null)
+        return gizmoProblem(403, "Forbidden");
+      if ("error" in result) {
+        const [latest] = requests.list(null, id);
+        if (latest?.status === "installed") return latest;
+        if (latest?.status === "declined") return gizmoProblem(409, "Request already resolved");
+        return result;
+      }
+    }
+    return requests.list(null, id)[0]!;
+  }
+
+  installGizmo(pass: Pass, url: string) {
+    return this.installPackage(pass, url, () => true);
+  }
+
+  removeGizmo(pass: Pass, url: string) {
+    if (!pass.owner || kind(pass.sub) !== "member" || this.admit(pass) !== null) return 403;
+    const removed = this.ctx.storage.transactionSync(() => {
+      if (!this.gizmos.remove(url)) return false;
+      this.gizmoRequests.removed(url);
+      return true;
+    });
+    if (!removed) return 400;
+    this.broadcastGizmo({ gizmoRemoved: url });
+    return 204;
+  }
+
+  private installPackage(pass: Pass, url: string, active: () => boolean) {
+    const store = this.gizmos;
+    return store.install(
+      pass.board,
+      url,
+      () =>
+        store === this.gizmos &&
+        pass.owner &&
+        kind(pass.sub) === "member" &&
+        this.admit(pass) === null &&
+        active(),
+      (pinned) => {
+        this.gizmoRequests.installed(url, pinned);
+        this.broadcastGizmo("gizmos-changed");
+      },
+    );
+  }
+
+  gizmoImage(key: string, path: string, head: boolean) {
+    if (this.retired) return new Response(null, { status: 404 });
+    return this.gizmos.image(key, path, head);
+  }
+
   fileAccess(pass: Pass): "link-reset" | null {
     return this.admit(pass);
   }
@@ -955,6 +1138,20 @@ export class BoardRoom extends DurableObject<Env> {
     const version = this.assistantGrants.version() + 1;
     this.revokeMcpGrants(board, version);
     return version;
+  }
+
+  async proposeGizmo(grant: BoardGrant, requester: string, url: string) {
+    const identity = await sha256Hex(new TextEncoder().encode(requester).buffer);
+    return this.withDocumentGrant(grant, () => {
+      if (grant.access !== "write" || grant.board === PUBLIC_BOARD || grant.board.includes("/"))
+        return gizmoProblem(403, "A shared board with edit access is required.");
+      const result = this.gizmoRequests.submit(
+        { sub: "mcp:" + identity, name: "MCP assistant" },
+        url,
+        () => this.broadcastGizmo("gizmos-changed"),
+      );
+      return "error" in result ? result : { id: result.id, status: result.status };
+    });
   }
 
   readDocument(

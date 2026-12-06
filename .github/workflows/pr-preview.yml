@@ -249,6 +249,7 @@ jobs:
         if: github.event.action != 'closed'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          OWLBEAR_TRACKER_ORIGIN: ${{ vars.OWLBEAR_TRACKER_ORIGIN }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           WORKOS_CLIENT_ID: ${{ vars.WORKOS_CLIENT_ID || secrets.WORKOS_CLIENT_ID }}
           MCP_AUTHKIT_ORIGIN: ${{ vars.MCP_AUTHKIT_ORIGIN }}

@@ -15,13 +15,21 @@ import {
 } from "./board-room";
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES_PER_MINUTE } from "./chat";
 import { type Config, type ConfigEnv, ConfigError, readConfig } from "./config";
+import { deckCommand } from "./deck";
 import { parseAspect, parseLaunch, parsePool } from "./dice";
 import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
+import { gizmoAction } from "./gizmo-actions";
+import { artifactCommit, drawerCommit } from "./gizmo-contract";
+import { gizmoFrame } from "./gizmo-frame";
+import { gizmoDecision, gizmoInstallRequest } from "./gizmo-packages";
+import { submitGizmo } from "./gizmo-submissions";
 import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
 import { MAX_PINGS_PER_MINUTE } from "./limits";
+import { trackerCommand } from "./owlbear-installation";
+import { trackerOrigin, trackerPresentation } from "./owlbear-practice-source";
 import {
   type Pass,
   publicKeyFrom,
@@ -41,11 +49,12 @@ import { canSummon, MAX_SUMMON_BYTES, summonRequest } from "./summon";
 export { BoardRoom } from "./board-room";
 export { Limiter } from "./limiter";
 
-/** The standalone deployment alone binds D1 and the address limiter. */
+/** Only standalone deployments bind the accounts database. */
 export type Env = ConfigEnv &
   FeedbackEnv &
   Partial<Pick<StandaloneEnv, "BOARD_DATA_SCOPE" | "DB" | "Limiter">> & {
     ASSETS: Fetcher;
+    GIZMO_SUBMISSIONS_TOKEN?: string;
     BoardRoom: DurableObjectNamespace<BoardRoom>;
     Files: R2Bucket;
   };
@@ -126,8 +135,9 @@ async function newLinkOf(request: Request, verifier: Verifier | null, board: str
 
 const ROOMS = /^\/rooms\//u;
 const FILES = /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/files(?:\/([\w./-]{1,160}))?$/u;
+const GIZMO_ASSET = /^\/rooms\/([\w-]{1,64})\/gizmo-assets\/([a-f\d]{64})\/([\w./-]{1,240})$/u;
 const ACTION =
-  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|link|ping|rolls?|search|summon)$/u;
+  /^\/rooms\/([\w-]{1,64}(?:\/secret)?)\/(chat|connect|delete|gizmos|owlbear|gizmo-requests|gizmo-actions|gizmo-state|gizmo-drawer-state|link|ping|rolls?|deck|search|summon)$/u;
 
 const avatarSource = (config: Config): AvatarSource =>
   config.mode === "hosted"
@@ -210,6 +220,14 @@ async function rooms(
   ctx?: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
+  const asset = GIZMO_ASSET.exec(url.pathname);
+  if (asset) {
+    const [, board, key, path] = asset;
+    if (board === PUBLIC_BOARD || (request.method !== "GET" && request.method !== "HEAD"))
+      return new Response(null, { status: 404 });
+    const room = env.BoardRoom.get(env.BoardRoom.idFromName(board!));
+    return room.gizmoImage(key!, path!, request.method === "HEAD");
+  }
   const [, filesOf, file] = FILES.exec(url.pathname) ?? [];
   const [, board = filesOf, action] = ACTION.exec(url.pathname) ?? [];
   if (board === undefined) return new Response("Not found", { status: 404 });
@@ -225,6 +243,15 @@ async function rooms(
     (secret || (config.mode === "standalone" && board === PUBLIC_BOARD))
   ) {
     return new Response("Not found", { status: 404 });
+  }
+  if (
+    (action === "deck" ||
+      action === "gizmo-actions" ||
+      action === "gizmo-state" ||
+      action === "gizmo-drawer-state") &&
+    (secret || board === PUBLIC_BOARD || request.method !== "POST")
+  ) {
+    return new Response(null, { status: 404 });
   }
   const passOf = async (token: string | null) => {
     const pass = await verifiedPass(token, verifiers.pass, board);
@@ -247,6 +274,75 @@ async function rooms(
       },
       file,
     );
+  }
+  if (action === "owlbear") {
+    if (
+      secret ||
+      board === PUBLIC_BOARD ||
+      !["GET", "PUT", "PATCH", "DELETE"].includes(request.method)
+    )
+      return new Response(null, { status: 404 });
+    const pass = await passOf(bearer(request));
+    if (pass === null) return new Response(null, { status: 403 });
+    const publisher = config.trackerPublisher ?? trackerOrigin;
+    if (
+      ["PUT", "PATCH"].includes(request.method) &&
+      request.headers.get("X-Tracker-Publisher") !== publisher
+    )
+      return new Response(null, { status: 409 });
+    if (publisher === url.origin) return new Response(null, { status: 503 });
+    const presentation = trackerPresentation(request.headers.get("X-Tracker-Presentation"));
+    const command = trackerCommand(request.method, presentation);
+    if (!command) return new Response(null, { status: 400 });
+    const state = await room.owlbearTracker(pass, publisher, command);
+    if (state === "uninstalled") return new Response(null, { status: 409 });
+    return state === "forbidden"
+      ? new Response(null, { status: 403 })
+      : answer({ ...state, publisher });
+  }
+  if (action === "gizmos" || action === "gizmo-requests") {
+    const remove = action === "gizmos" && request.method === "DELETE";
+    if (
+      secret ||
+      board === PUBLIC_BOARD ||
+      (!remove && request.method !== "GET" && request.method !== "POST")
+    )
+      return new Response(null, { status: 404 });
+    const pass = await passOf(bearer(request));
+    if (pass === null) return new Response(null, { status: 403 });
+    if (request.method === "GET") {
+      if (action === "gizmos") return answer(await room.listGizmos(pass));
+      const cursor = url.searchParams.get("before");
+      const before = cursor === null ? null : Number(cursor);
+      if (before !== null && (!Number.isSafeInteger(before) || before <= 0))
+        return new Response(null, { status: 400 });
+      return answer(
+        await room.listGizmoRequests(pass, url.searchParams.get("status") === "pending", before),
+      );
+    }
+    if (action === "gizmos" && (!pass.owner || pass.sub.startsWith("g:")))
+      return new Response(null, { status: 403 });
+    const body = await readCapped(request.body, {
+      declared: Number(request.headers.get("Content-Length")),
+      max: 2048,
+    });
+    if (body === "too-large") return new Response(null, { status: 413 });
+    const input: unknown = await new Response(body).json().catch(() => null);
+    if (remove)
+      return new Response(null, {
+        status: gizmoInstallRequest.isValid(input) ? await room.removeGizmo(pass, input.url) : 400,
+      });
+    const result = gizmoInstallRequest.isValid(input)
+      ? action === "gizmos"
+        ? await room.installGizmo(pass, input.url)
+        : await room.requestGizmo(pass, input.url)
+      : action === "gizmo-requests" && gizmoDecision.isValid(input)
+        ? await room.reviewGizmo(pass, input)
+        : null;
+    if (result === null) return new Response(null, { status: 400 });
+    return "error" in result
+      ? Response.json({ error: result.error }, { status: result.status })
+      : answer(result);
   }
   if (action === "delete") {
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
@@ -282,6 +378,37 @@ async function rooms(
     forwarded.headers.set(PASS_HEADER, JSON.stringify(pass));
     forwarded.headers.set(AVATAR_HEADER, avatar ?? "");
     return room.fetch(forwarded);
+  }
+  if (
+    action === "deck" ||
+    action === "gizmo-actions" ||
+    action === "gizmo-state" ||
+    action === "gizmo-drawer-state"
+  ) {
+    const body = await readCapped(request.body, {
+      declared: Number(request.headers.get("Content-Length")),
+      max: action === "gizmo-state" || action === "gizmo-drawer-state" ? 32 * 1024 : 1024,
+    });
+    if (body === "too-large") return new Response(null, { status: 413 });
+    const value: unknown = await new Response(body).json().catch(() => null);
+    if (action === "gizmo-drawer-state") {
+      if (!drawerCommit.isValid(value)) return new Response(null, { status: 400 });
+      return new Response(null, { status: await room.saveDrawerArtifact(pass, value) });
+    }
+    if (action === "gizmo-state") {
+      if (!artifactCommit.isValid(value)) return new Response(null, { status: 400 });
+      return new Response(null, { status: await room.saveArtifact(pass, value) });
+    }
+    if (action === "gizmo-actions") {
+      if (!gizmoAction.isValid(value)) return new Response(null, { status: 400 });
+      const result = await room.pressGizmo(pass, value);
+      return "error" in result
+        ? Response.json({ error: result.error }, { status: result.status })
+        : answer(result);
+    }
+    if (!deckCommand.isValid(value)) return new Response(null, { status: 400 });
+    const result = await room.deck(pass, value);
+    return result === null ? new Response(null, { status: 409 }) : answer(result);
   }
   if (action === "rolls" && request.method === "GET") return answer(await room.rolls(pass));
   if (action === "search" && secret && request.method === "GET") {
@@ -321,7 +448,13 @@ async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext):
   const moved = aliasRedirect(request, config.hosts);
   if (moved !== null) return moved;
   const { pathname } = new URL(request.url);
+  if (pathname === "/gizmo-frame" || pathname === "/gizmo-render")
+    return gizmoFrame(request, pathname === "/gizmo-render");
   if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers, ctx);
+  if (pathname === "/api/gizmo-submissions") {
+    if (!env.Limiter) return new Response(null, { status: 503 });
+    return submitGizmo(request, env.GIZMO_SUBMISSIONS_TOKEN, env.Limiter);
+  }
   if (config.mode === "standalone") {
     if (env.DB === undefined || env.Limiter === undefined) {
       console.error(

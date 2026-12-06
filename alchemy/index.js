@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildClient } from "./build-client.js";
+import { buildGizmoRule } from "./build-gizmo-rule.js";
 
 // oxlint-disable-next-line landmines-style/no-comments -- TypeScript uses this JSDoc to check the JavaScript entry.
 const packageFile = (/** @type {string} */ path) =>
@@ -141,9 +142,13 @@ export const Tabletop = (id, props) =>
     /** @type {{ compatibility_date: string }} */
     const testedRuntime = JSON.parse(readFileSync(sourceFile("wrangler.json"), "utf8"));
     const { client, env } = configure(props);
+    if (props.trackerPublisher) env.OWLBEAR_TRACKER_ORIGIN = props.trackerPublisher;
+    if (props.gizmoSubmissionsToken)
+      env.GIZMO_SUBMISSIONS_TOKEN = secret(props.gizmoSubmissionsToken);
     const assets =
       prebuilt === undefined ? resolve(".alchemy", "tabletop", id) : sourceFile("client");
     if (prebuilt === undefined) {
+      yield* Effect.promise(buildGizmoRule);
       yield* Effect.promise(() =>
         buildClient(packageFile("vite.config.ts"), assets, client, props.iconsDir),
       );
@@ -156,7 +161,6 @@ export const Tabletop = (id, props) =>
               (yield* Cloudflare.D1.Database(`${id}Accounts`, {
                 migrations: sourceFile("migrations"),
               })),
-            Limiter: Cloudflare.DurableObject("Limiter"),
           }
         : {};
     const files = yield* Cloudflare.R2.Bucket(
@@ -188,6 +192,8 @@ export const Tabletop = (id, props) =>
       env: {
         ...env,
         ...standalone,
+        GizmoRules: Cloudflare.WorkerLoader("GizmoRules"),
+        Limiter: Cloudflare.DurableObject("Limiter"),
         BoardRoom: Cloudflare.DurableObject("BoardRoom"),
         Files: files,
       },

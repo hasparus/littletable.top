@@ -33,6 +33,7 @@ function interleaved(b: Board, meanwhile: (read: number) => Promise<void>): Room
       await meanwhile(++reads);
       return snapshot;
     },
+    proposeGizmo: (grant, requester, url) => b.room.proposeGizmo(grant, requester, url),
     revokeMcpGrants: (board, version) => b.room.revokeMcpGrants(board, version),
   };
 }

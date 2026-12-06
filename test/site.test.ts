@@ -36,12 +36,23 @@ describe("the board shell", () => {
 
     expect(Object.fromEntries(policy)).toEqual({
       "base-uri": ["'none'"],
-      "connect-src": ["'self'", "wss://board.test", "http://localhost:8000"],
+      "connect-src": [
+        "'self'",
+        "wss://board.test",
+        "http://localhost:8000",
+        "https://initiative-tracker.owlbear.rodeo",
+      ],
       "default-src": ["'none'"],
       "font-src": ["'self'"],
       "form-action": ["'none'"],
       "frame-ancestors": ["'none'"],
-      "frame-src": ["https://www.youtube.com", "https://www.figma.com", "https://embed.figma.com"],
+      "frame-src": [
+        "https://www.youtube.com",
+        "https://www.figma.com",
+        "https://embed.figma.com",
+        "https://initiative-tracker.owlbear.rodeo",
+        "https://board.test/gizmo-frame",
+      ],
       "img-src": ["'self'", "data:", "blob:"],
       "manifest-src": ["'self'"],
       "object-src": ["'none'"],
@@ -49,6 +60,20 @@ describe("the board shell", () => {
       "style-src": ["'self'", "'unsafe-inline'"],
       "worker-src": ["'self'"],
     });
+  });
+
+  it("allows the loopback tracker publisher only on the loopback practice route", async () => {
+    const extension = "https://initiative-tracker.owlbear.rodeo";
+    const fixture = "http://127.0.0.1:4329";
+    const publicLab = directives(await get("https://board.test/dev/gizmos/?owlbear"));
+    expect(publicLab.get("frame-src")).toEqual([extension]);
+    expect(publicLab.get("connect-src")).toContain(extension);
+    expect(publicLab.get("connect-src")).not.toContain(fixture);
+    const localLab = directives(await get("http://127.0.0.1/dev/gizmos/?owlbear"));
+    expect(localLab.get("frame-src")).toEqual([extension, fixture]);
+    const board = directives(await get("https://board.test/b/AbC123xyz789?owlbear"));
+    expect(board.get("frame-src")).not.toContain(fixture);
+    expect(board.get("connect-src")).toContain(extension);
   });
 
   it("opens its socket in plain text where the page is plain text", async () => {

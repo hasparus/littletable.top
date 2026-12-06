@@ -9,6 +9,7 @@ import type { Rolls } from "./rolls";
 import type { StoredText } from "./stored-text";
 
 import { boardSchema } from "../../src/board-schema";
+import { gizmoRemoval } from "../../src/gizmo-contract";
 import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
@@ -32,6 +33,7 @@ export function useBoardStore({
   color,
   files,
   keeper,
+  removeGizmo,
   receiveChat,
   receivePing,
   receiveSummon,
@@ -42,6 +44,7 @@ export function useBoardStore({
   color: string;
   files: BoardFiles;
   keeper: PassKeeper;
+  removeGizmo: (url: string) => void;
   receiveChat: (message: unknown) => void;
   receivePing: (line: PingLine) => void;
   receiveSummon: (view: BoardView) => void;
@@ -51,6 +54,8 @@ export function useBoardStore({
   const { person } = keeper.bootstrap;
   const [attempt, setAttempt] = useState(0);
 
+  const [drawerRevision, setDrawerRevision] = useState(0);
+  const [gizmoRevision, setGizmoRevision] = useState(0);
   const { receive } = rolls;
   // WARNING: useSync reconnects when this object changes, so recreating it on every render causes a loop.
   const syncOptions = useMemo(() => {
@@ -64,6 +69,10 @@ export function useBoardStore({
       assets: files.store,
       attempt,
       onCustomMessageReceived: (message: unknown) => {
+        if (message === "gizmo-drawer-changed") setDrawerRevision((value) => value + 1);
+        if (gizmoRemoval.isValid(message)) removeGizmo(message.gizmoRemoved);
+        if (message === "gizmos-changed" || gizmoRemoval.isValid(message))
+          setGizmoRevision((value) => value + 1);
         receive(message);
         receiveChat(message);
         if (pingMessage.isValid(message)) receivePing(message.message);
@@ -81,6 +90,7 @@ export function useBoardStore({
     keeper,
     person,
     receive,
+    removeGizmo,
     receiveChat,
     receivePing,
     receiveSummon,
@@ -99,5 +109,5 @@ export function useBoardStore({
     return () => clearTimeout(retry);
   }, [keeper, refusal]);
 
-  return { refusal, store };
+  return { refusal, store, gizmoRevision, drawerRevision };
 }

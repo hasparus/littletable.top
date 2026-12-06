@@ -10,6 +10,7 @@ import type { ToolHandler } from "./tool-contract";
 import { Doc } from "../ops/doc";
 import { applyOps } from "./board";
 import { commentToolHandlers, COMMENT_TOOLS } from "./comment-tools";
+import { gizmoTools, proposal, validateDraft } from "./gizmos";
 import { addImage, addImageTool, MAX_IMAGE_REQUEST_BYTES, parseImageInput } from "./image-tool";
 import { readPage, searchShapes } from "./page-read";
 import {
@@ -44,7 +45,7 @@ import { findMcpPage, type PageSelector } from "./upstream/shared/mcpPageRead";
 // board-info, page, cluster and apply_ops tools are tldraw's (./upstream);
 // search_boards and search_shapes are ours.
 
-export const SERVER_INFO = { name: "tabletop-boards", title: "Tabletop boards", version: "0.2.0" };
+export const SERVER_INFO = { name: "tabletop-boards", title: "Tabletop boards", version: "0.3.0" };
 
 // One answer for "no such board" and "not yours", so ids cannot be probed.
 export const BOARD_NOT_FOUND =
@@ -203,6 +204,18 @@ function serverFor(
   };
   const userId = createUserId(grant.account);
   const tools: Record<string, ToolHandler> = {
+    validate_gizmo: async (input) => ({ result: toolJsonResult(validateDraft(input)) }),
+    propose_gizmo: async (input) => {
+      const { boardId, url } = proposal.validate(input);
+      const granted = board(boardId);
+      if (!granted) return { board: boardId, result: toolError(BOARD_NOT_FOUND) };
+      const proposed = await roomOf(granted).proposeGizmo(granted, grant.account, url);
+      if (proposed === "revoked") return { board: boardId, result: toolError(BOARD_NOT_FOUND) };
+      return {
+        board: boardId,
+        result: "error" in proposed ? toolError(proposed.error) : toolJsonResult(proposed),
+      };
+    },
     ...services.extra?.handlers,
     ...commentToolHandlers({ board, boardNotFound: BOARD_NOT_FOUND, grant, quoting, roomOf }),
     [APPLY_OPS_TOOL_NAME]: async (input) => {
@@ -383,6 +396,7 @@ function serverFor(
       OUR_TOOLS[0]!,
       ...getToolDefinitions(),
       OUR_TOOLS[1]!,
+      ...gizmoTools,
       addImageTool,
       ...PRESENCE_TOOLS,
       ...COMMENT_TOOLS,
@@ -393,7 +407,7 @@ function serverFor(
   server.setRequestHandler("tools/call", async (request) => {
     const { arguments: input, name } = request.params;
     const tool = tools[name];
-    if (tool === undefined) throw new Error(`Unknown tool: ${name}`);
+    if (!Object.hasOwn(tools, name)) throw new Error(`Unknown tool: ${name}`);
     try {
       const { board: boardId, result } = await tool(input);
       audit({ board: boardId, outcome: result.isError === true ? "refused" : "ok", tool: name });

@@ -17,6 +17,7 @@ import {
 } from "./front-layout";
 import { BOARDS_SIGN_IN, type Loaded, loadBoards } from "./front-page";
 import { Icon } from "./icons";
+import { useHydrated } from "./use-hydrated";
 
 export type BoardPage = Lists & { account: Account; csrf: string };
 
@@ -56,6 +57,7 @@ function SignedIn({
   const [editing, setEditing] = useState<Editing>(null);
   const [error, setError] = useState<string | null>(null);
   const post = useApi(me.csrf);
+  const hydrated = useHydrated();
   const feedback = useFeedback();
 
   const create = async () => {
@@ -113,6 +115,7 @@ function SignedIn({
             )}
             <button
               className="btn btn-primary min-h-11 font-semibold"
+              disabled={!hydrated}
               onClick={() => void create()}
               type="button"
             >

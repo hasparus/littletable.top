@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { FrontCopy } from "./front-copy";
 
@@ -15,6 +15,7 @@ import {
 import { BoardCollection, BoardRow, EmptyList, LIST } from "./front-list";
 import { ASSISTANTS_SIGN_IN, type AssistantAccess, type AssistantBoard } from "./front-page";
 import { latestWins } from "./latest-wins";
+import { useHydrated } from "./use-hydrated";
 
 export type AssistantsPage = {
   account: Account;
@@ -28,14 +29,6 @@ const KEYBOARD_PAUSE_MS = 500;
 const SAVED_SHOWN_MS = 3000;
 
 type Saving = "idle" | "saving" | "saved" | "failed";
-
-const subscribeToNothing = () => () => null;
-const useHydrated = () =>
-  useSyncExternalStore(
-    subscribeToNothing,
-    () => true,
-    () => false,
-  );
 
 type Queue = ReturnType<typeof latestWins<AssistantAccess>>;
 

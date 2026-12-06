@@ -169,6 +169,8 @@ describe("the MCP endpoint", () => {
       "get_cluster_info",
       "apply_ops",
       "search_shapes",
+      "validate_gizmo",
+      "propose_gizmo",
       "add_image",
       "get_board_users",
       "get_user_state",
@@ -196,6 +198,49 @@ describe("the MCP endpoint", () => {
     }
   });
 
+  it("validates authored manifests and deduplicates owner review requests from editors", async () => {
+    const id = "mcp-gizmo";
+    const owner = await token([{ access: "write", board: id }]);
+    const viewer = await token([{ access: "read", board: id }]);
+    const url = "https://github.com/example/pieces/blob/" + "a".repeat(40) + "/camp/gizmo.json";
+    const call = async (pass: string, name: string, args: object) =>
+      (
+        await result(
+          await post(pass, rpc("tools/call", { name, arguments: args }), {
+            "MCP-Protocol-Version": "2025-11-25",
+          }),
+        )
+      ).result;
+    const manifest = {
+      kind: "button",
+      version: 1,
+      width: 100,
+      height: 100,
+      name: { en: "Go", pl: "Start" },
+      preview: "art.png",
+    };
+    const validated = await call(viewer, "validate_gizmo", { manifest: JSON.stringify(manifest) });
+    expect(JSON.parse(validated.content[0].text)).toEqual({
+      valid: true,
+      kind: "button",
+      assetCount: 1,
+    });
+    expect((await call(viewer, "validate_gizmo", { manifest: "{}" })).isError).toBe(true);
+    expect((await call(viewer, "propose_gizmo", { boardId: id, url })).isError).toBe(true);
+    expect((await call(owner, "propose_gizmo", { boardId: "other", url })).isError).toBe(true);
+    expect(
+      (
+        await call(owner, "propose_gizmo", {
+          boardId: id,
+          url: url.replace("a".repeat(40), "main"),
+        })
+      ).isError,
+    ).toBe(true);
+    const submitted = await call(owner, "propose_gizmo", { boardId: id, url });
+    expect(JSON.parse(submitted.content[0].text)).toMatchObject({ status: "pending" });
+    expect(await call(owner, "propose_gizmo", { boardId: id, url })).toEqual(submitted);
+  });
+
   it("serves the 2026-07-28 revision without a handshake, and applies ops to a board nobody has open", async () => {
     const bearer = await token([{ access: "write", board: "mcp-b", title: "Heist" }]);
     const headers = { "MCP-Protocol-Version": MODERN };
@@ -203,7 +248,7 @@ describe("the MCP endpoint", () => {
       await post(bearer, rpc("tools/list", { _meta: modernMeta }), headers),
     );
 
-    expect(list.result.tools).toHaveLength(14);
+    expect(list.result.tools).toHaveLength(16);
     const applied = await result(
       await post(
         bearer,

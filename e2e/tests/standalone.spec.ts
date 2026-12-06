@@ -665,7 +665,10 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
   await expect(page).toHaveURL(ON_BOARD);
   const boardUrl = page.url();
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
-  await expectOwnPolicy(page, `'self' ${socketOf(STANDALONE)};`);
+  await expectOwnPolicy(
+    page,
+    `'self' ${socketOf(STANDALONE)} https://initiative-tracker.owlbear.rodeo;`,
+  );
 
   const guest = await phone(browser, boardUrl);
   await joinAs(guest, "Bea");
