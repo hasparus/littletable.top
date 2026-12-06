@@ -261,7 +261,7 @@ jobs:
           : "${WORKOS_API_KEY:?Set preview secret WORKOS_API_KEY}"
           : "${WORKOS_CLIENT_ID:?Set preview variable WORKOS_CLIENT_ID}"
           if [[ ! "$PREVIEW_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
-            echo '::error::Missing verified preview commit.'
+            echo '::error::The authorized PR head is not a commit SHA.'
             exit 1
           fi
           PREVIEW_LEGACY_DATABASE_NAME=$(node .github/scripts/preview-legacy-database.mjs)
