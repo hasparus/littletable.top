@@ -113,6 +113,17 @@ all use that one schema. Its text may take up to 200,000 bytes of JSON.
 Two people writing in the same paragraph at once keep only the later
 edit, as with any tldraw text.
 
+## Pins
+
+A person can pin a document or an embed to their screen from the
+board's context menu. The pin lives in that browser (`localStorage`,
+per board layer); a pinned window can be moved and resized and on a
+phone shows above the toolbar. Writing in a pinned document updates the
+board's record. **Show to everyone** (owners and managers, shared layer
+only) posts `/rooms/<board>/pin`; the room checks the drawing is a
+document or an embed and asks every other connected screen to pin it.
+Nothing about a pin is kept in the board.
+
 ## Search
 
 Search runs in the person's own browser (`client/src/search-*.ts`, on

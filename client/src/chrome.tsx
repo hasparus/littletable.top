@@ -54,6 +54,7 @@ import { leaveTo } from "./framed";
 import { FoundHighlight } from "./highlight";
 import { Icon, type IconName } from "./icons";
 import { usePresent } from "./people";
+import { PinMenuItems } from "./pins";
 import { placeName, removePlace } from "./places";
 import { PHONE_TOOLBAR_FIT, TOOLBAR_FIT } from "./toolbar-fit";
 import { type Panel, PANEL_ID, useBoardUi } from "./ui";
@@ -278,6 +279,7 @@ export function BoardMainMenu({ hideExit = false }: { hideExit?: boolean }) {
 function BoardContextMenu(props: TLUiContextMenuProps) {
   return (
     <DefaultContextMenu {...props}>
+      <PinMenuItems />
       <PlaceMenuItems />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
