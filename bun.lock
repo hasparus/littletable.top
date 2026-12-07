@@ -47,7 +47,7 @@
         "@cloudflare/vitest-pool-workers": "0.20.1",
         "@cloudflare/workers-types": "5.20261119.1",
         "@effect/platform-node": "4.1.2",
-        "@hasparus/oxlint-config": "file:vendor/oxlint/hasparus-oxlint-config-0.5.0.tgz",
+        "@hasparus/oxlint-config": "0.5.0",
         "@playwright/test": "1.65.0",
         "@shadcn/lint": "0.2.5",
         "@types/babel__core": "7.20.5",
@@ -267,7 +267,7 @@
 
     "@formatjs/intl": ["@formatjs/intl@6.2.0", "", { "dependencies": { "@formatjs/fast-memoize": "3.1.7", "@formatjs/icu-messageformat-parser": "3.5.23", "intl-messageformat": "12.2.0" } }, "sha512-HVu+quR1XS8L/yK+5bdPsiTwdDx0NJ7+9RfyqzEgOOlIdDW4fCu74eXLkVyYYVHdRsrdPdCaVBAJmG5rxWEDXA=="],
 
-    "@hasparus/oxlint-config": ["@hasparus/oxlint-config@vendor/oxlint/hasparus-oxlint-config-0.5.0.tgz", { "dependencies": { "@interfere/landmines": "0.1.0", "@oxlint/plugins": "1.94.0", "eslint-plugin-better-tailwindcss": "4.0.2", "eslint-plugin-no-only-tests": "3.4.0", "eslint-plugin-perfectionist": "5.14.0", "eslint-plugin-sonarjs": "4.2.0" }, "peerDependencies": { "oxlint": "^1.94.0", "tsrs": ">=0.25.0-ts7.1.0-beta" } }, "sha512-PFAW3MgTkhcvJyo5u/nZxtJOb6PX5lh6KBO1lUlYJ+gamzOpKLUtm/m6dSqrln4nD/MRxbbg+DhvxEmyMDFrLg=="],
+    "@hasparus/oxlint-config": ["@hasparus/oxlint-config@0.5.0", "", { "dependencies": { "@interfere/landmines": "0.1.0", "@oxlint/plugins": "1.94.0", "eslint-plugin-better-tailwindcss": "4.0.2", "eslint-plugin-no-only-tests": "3.4.0", "eslint-plugin-perfectionist": "5.14.0", "eslint-plugin-sonarjs": "4.2.0" }, "peerDependencies": { "oxlint": "^1.94.0", "tsrs": ">=0.25.0-ts7.1.0-beta" } }, "sha512-S0LZJ+tcWqLvAw+OWoZMnSm61I1GMVZ+x/pOlMELJIo5v/Xb9xTk2e7ZvhF7rEMAE3CRxBJmeHnji43MpPEjow=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 

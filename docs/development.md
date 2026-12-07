@@ -59,6 +59,17 @@ servers already listening there. To test another checkout at the same time,
 set `E2E_PORT_OFFSET` to a multiple of 10. Set `SHOTS_DIR` to save screenshots
 from specs that capture their UI states.
 
+## Lint warning baseline
+
+`bun run lint` fails on every error and on warning counts that exceed
+[`oxlint-warning-baseline.json`](../oxlint-warning-baseline.json) for a file and
+rule. Lower or remove the matching counts when you fix warnings. To see all
+findings, run:
+
+```sh
+bun run oxlint -c oxlint.config.ts client src alchemy e2e
+```
+
 ## Source
 
 - [client/](../client/) contains the React board and its theme.
