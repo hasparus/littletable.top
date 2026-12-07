@@ -28,6 +28,9 @@ test("a document from the toolbar's More menu holds long notes that the table ca
   await expect(writing.getByText("Session note 40", { exact: true })).toBeInViewport();
   await expect(writing.getByText("Session note 1", { exact: true })).not.toBeInViewport();
   await ada.getByTestId("tools.select").click();
+  await ada.getByRole("button", { exact: true, name: "Styles" }).click();
+  await ada.getByRole("radio", { name: /^Font — Serif/u }).click();
+  await expect(onBoard(ada, "Session note 1")).toHaveCSS("font-family", /tldraw_serif/u);
   await reviewShot(ada, "docs-written");
 
   const context = await browser.newContext(DESKTOP);
@@ -35,6 +38,7 @@ test("a document from the toolbar's More menu holds long notes that the table ca
   await bea.goto(ada.url());
   await joinAs(bea, "Bea");
   await expect(onBoard(bea, "Session note 1")).toBeVisible();
+  await expect(onBoard(bea, "Session note 1")).toHaveCSS("font-family", /tldraw_serif/u);
   await expect(onBoard(bea, "Session note 40")).not.toBeInViewport();
 
   await openSheet(bea, "Search");

@@ -63,6 +63,7 @@ import {
   ROLL_LOG_LENGTH,
 } from "./limits";
 import { type TrackerCommand, updateTracker } from "./owlbear-installation";
+import { PINNABLE } from "./pin";
 import { activeBoardUsers, stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
 import {
@@ -624,6 +625,19 @@ export class BoardRoom extends DurableObject<Env> {
     );
     this.announceChat(message);
     return message;
+  }
+
+  pin(pass: Pass, id: string) {
+    const refusal = this.admit(pass);
+    if (refusal !== null) return refusal;
+    const { room } = this;
+    const drawn = room.getRecord(id);
+    if (drawn?.typeName !== "shape" || !PINNABLE.includes(drawn.type)) return "missing" as const;
+    for (const session of room.getSessions()) {
+      if (!session.isConnected || session.meta.sub === pass.sub) continue;
+      room.sendCustomMessage(session.sessionId, { id, type: "pin" });
+    }
+    return null;
   }
 
   rolls(pass: Pass): Refusal | Roll[] {

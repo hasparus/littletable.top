@@ -45,6 +45,8 @@ export type BoardUi = {
   rolls: Rolls;
   setNaming: (id: TLShapeId | null) => void;
   setRollDraft: Dispatch<SetStateAction<RollDraft>>;
+  /** Pins a drawing on everyone else's screen; owners and managers only. */
+  showToEveryone?: (id: string) => Promise<boolean>;
   summon?: (target: string) => Promise<boolean>;
   typing: boolean;
 };
