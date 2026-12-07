@@ -77,6 +77,36 @@ async function roll(page: Page, pool: number[]): Promise<void> {
   await expect(dice).toBeHidden();
 }
 
+test("dice use light palette bodies and white numerals in both board themes", async ({ page }) => {
+  await startBoard(page);
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [pen, expected] of [
+      ["Black", "rgb(248, 90, 60)"],
+      ["White", "rgb(248, 90, 60)"],
+      ["Blue", "rgb(68, 101, 233)"],
+      ["Red", "rgb(224, 49, 49)"],
+      ["Green", "rgb(9, 146, 104)"],
+    ] as const) {
+      if (pen === "White") {
+        await page.getByTestId("canvas").click({ position: { x: 400, y: 300 } });
+        await page.keyboard.press("Alt+t");
+      } else {
+        const styles = page.getByRole("button", { exact: true, name: "Styles" });
+        await styles.click();
+        await page.getByRole("radio", { name: new RegExp(`Color — ${pen}\\b`, "u") }).click();
+        await styles.click();
+      }
+      await roll(page, [6]);
+      await expect(page.getByRole("button", { exact: true, name: "Roll d6 again" })).toBeVisible();
+      const die = toast(page).getByRole("img");
+      await expect(die.locator("rect")).toHaveCSS("fill", expected);
+      await expect(die.locator("text")).toHaveCSS("fill", "rgb(255, 255, 255)");
+      await toast(page).click();
+    }
+  }
+});
+
 test("a roll lands the same on two screens and leaves with its toast", async ({
   browser,
   page,

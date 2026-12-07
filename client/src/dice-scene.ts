@@ -2,7 +2,7 @@ import type { DiceLaunch } from "../../src/dice-notation";
 import type { DieKind } from "./dice-solids";
 
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
-import { brandDiceColor, diceLook } from "./dice-color";
+import { brandDiceColor, diceRgb } from "./dice-color";
 import { addDiceControls, type DiceControls } from "./dice-controls";
 import { blend, lerp, multiply, type Quat, type Vec } from "./dice-math";
 import { meshOf } from "./dice-mesh";
@@ -120,11 +120,11 @@ export async function createDiceThrow(
   canvas.className = "pointer-events-none absolute inset-0 size-full";
   let shown: Pose[] = [];
   const brand = brandDiceColor();
-  let look = diceLook(brand);
+  let bodyColor = diceRgb(brand);
   let tray = BASE_TRAY;
   let controls: ReturnType<typeof addDiceControls> | null = null;
   function redraw() {
-    renderer.draw(shown, tray, look, document.querySelector(".tl-theme__dark") !== null);
+    renderer.draw(shown, tray, bodyColor, document.querySelector(".tl-theme__dark") !== null);
     controls?.measure();
   }
   const redrawSafely = () => {
@@ -168,7 +168,7 @@ export async function createDiceThrow(
         stop();
         finish = resolve;
         const thrownTray = trayOf(aspect);
-        const thrownLook = diceLook(color ?? brand);
+        const thrownColor = diceRgb(color ?? brand);
         const unprepared = [...new Set(bodiesOf(dice).map(({ kind }) => kind))];
         let run: ReturnType<typeof throwDice> | null = null;
         let planned: Planned | null = null;
@@ -182,7 +182,7 @@ export async function createDiceThrow(
               // WARNING: Prepare dice kinds before the throw. Doing it in the first drawn frame drops frames.
               let prepared = false;
               while (!prepared && unprepared.length > 0) {
-                prepared = renderer.prepare(modelOf(unprepared.shift()!), thrownLook);
+                prepared = renderer.prepare(modelOf(unprepared.shift()!), thrownColor);
               }
               if (prepared) redraw();
               else {
@@ -207,7 +207,7 @@ export async function createDiceThrow(
             const pop = popIn(elapsed);
             shown = posesAt(planned, dimming, facing, frame, pop.scale);
             tray = thrownTray;
-            look = thrownLook;
+            bodyColor = thrownColor;
             // WARNING: Keep the blur off the low tier. A filter over the whole screen slows a weak GPU.
             canvas.style.filter =
               renderer.tier === "full" && pop.blur > 0.01 ? `blur(${pop.blur}px)` : "";

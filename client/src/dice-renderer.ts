@@ -6,7 +6,6 @@ import { BASE_TRAY, type Tray, TRAY_MARGIN } from "./dice-physics";
 /** Low quality uses one device pixel per CSS pixel and disables the clearcoat. */
 export type Tier = "full" | "low";
 export type Rgb = [number, number, number];
-export type Look = { body: Rgb; ink: Rgb };
 /** The core and rounding define the solid. Smooth controls lighting toward the enclosing sphere. */
 export type Model = {
   atlas: HTMLCanvasElement;
@@ -27,12 +26,12 @@ export type Pose = {
 
 export type Renderer = {
   dispose: () => void;
-  draw: (poses: Pose[], tray: Tray, look: Look, dark: boolean) => void;
+  draw: (poses: Pose[], tray: Tray, bodyColor: Rgb, dark: boolean) => void;
   /**
    * Sends a model to the GPU and draws it once, leaving the canvas empty. Returns false when the
    * model was already there.
    */
-  prepare: (model: Model, look: Look) => boolean;
+  prepare: (model: Model, bodyColor: Rgb) => boolean;
   tier: Tier;
 };
 
@@ -78,7 +77,7 @@ const DIE_FS = `
 precision highp float;
 in vec3 vPos; in vec3 vNor; in vec2 vUv;
 uniform sampler2D uAtlas;
-uniform vec3 uCam, uLight, uBody, uInk;
+uniform vec3 uCam, uLight, uBody;
 uniform float uRough, uCoat, uCoatRough, uBump, uSmooth;
 uniform float uDimmed;
 uniform vec3 uP;
@@ -97,7 +96,7 @@ float ggx(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1.0) 
 float schlick(float c) { return 0.04 + 0.96 * pow(1.0 - c, 5.0); }
 void main() {
   float paper = texture(uAtlas, vUv).r;
-  vec3 base = pow(mix(uInk, uBody, paper), vec3(2.2));
+  vec3 base = pow(mix(vec3(1.0), uBody, paper), vec3(2.2));
   vec3 n = normalize(mix(normalize(vNor), normalize(vPos - uP), uSmooth));
   // Engraved numerals: the normal leans along the ink's edge on screen.
   vec3 dpx = dFdx(vPos), dpy = dFdy(vPos);
@@ -465,7 +464,7 @@ export function createRenderer(
     );
   };
 
-  const draw = (poses: Pose[], tray: Tray, look: Look, dark: boolean) => {
+  const draw = (poses: Pose[], tray: Tray, bodyColor: Rgb, dark: boolean) => {
     if (lost) return;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -488,8 +487,7 @@ export function createRenderer(
     gl.uniformMatrix4fv(uniform("uViewProj"), false, viewProj);
     gl.uniform3fv(uniform("uCam"), eye);
     gl.uniform3fv(uniform("uLight"), LIGHT);
-    gl.uniform3fv(uniform("uBody"), look.body);
-    gl.uniform3fv(uniform("uInk"), look.ink);
+    gl.uniform3fv(uniform("uBody"), bodyColor);
     gl.uniform1f(uniform("uRough"), MATERIAL.roughness);
     gl.uniform1f(uniform("uCoatRough"), MATERIAL.coatRoughness);
     gl.uniform1f(uniform("uBump"), MATERIAL.bump);
@@ -544,12 +542,12 @@ export function createRenderer(
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
     draw,
-    prepare: (model, look) => {
+    prepare: (model, bodyColor) => {
       if (lost || uploaded.has(model)) return false;
       draw(
         [{ dimmed: 0, model, position: [0, 0, 0], rotation: [0, 0, 0, 1], size: 1 }],
         BASE_TRAY,
-        look,
+        bodyColor,
         false,
       );
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

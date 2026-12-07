@@ -7,7 +7,7 @@ import type { PassKeeper, Roll } from "./bootstrap";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { diceAreaAspect } from "./dice-area";
-import { diceColor } from "./dice-color";
+import { diceColor, savedDiceColor } from "./dice-color";
 
 const LOG_LENGTH = 50;
 
@@ -34,9 +34,13 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
 
   // WARNING: A roll can arrive through the response, a room message, and the log. Keep each ID only once.
   const add = useCallback((rolls: Roll[], announce: boolean) => {
-    const fresh = rolls.filter(({ id }) => !seen.current.has(id));
+    const fresh: Roll[] = [];
+    for (const roll of rolls) {
+      if (seen.current.has(roll.id)) continue;
+      seen.current.add(roll.id);
+      fresh.push({ ...roll, color: savedDiceColor(roll.color) });
+    }
     if (fresh.length === 0) return;
-    for (const { id } of fresh) seen.current.add(id);
     setLog((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
     if (announce) setArrived(fresh.at(-1)!);
   }, []);
