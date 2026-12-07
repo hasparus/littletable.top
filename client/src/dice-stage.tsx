@@ -268,6 +268,7 @@ function ResultToast({
         >
           {roll.dice.map((die, index) => (
             <DieShape
+              color={roll.color}
               copy={copy}
               dropped={!result.kept[index]}
               fate={die.fate}
@@ -343,6 +344,7 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
         await dice.roll(roll.dice, {
           aspect: roll.aspect,
           kept: result.kept,
+          color: roll.color,
           launch: roll.launch,
           nameDie: (index) =>
             fill(copy.rollDieAgain, { die: dieLabel(copy, roll.dice[index]!.sides) }),

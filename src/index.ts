@@ -16,7 +16,7 @@ import {
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES_PER_MINUTE } from "./chat";
 import { type Config, type ConfigEnv, ConfigError, readConfig } from "./config";
 import { deckCommand } from "./deck";
-import { parseAspect, parseLaunch, parsePool } from "./dice";
+import { parseAspect, parseDiceColor, parseLaunch, parsePool } from "./dice";
 import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
@@ -206,10 +206,12 @@ async function chat(
   if (body === "too-large") return new Response(null, { status: 413 });
   const text = new TextDecoder().decode(body).trim();
   if (text === "" || text.length > MAX_CHAT_LENGTH) return new Response(null, { status: 400 });
-  const requestedAspect = new URL(request.url).searchParams.get("aspect");
+  const { searchParams } = new URL(request.url);
+  const requestedAspect = searchParams.get("aspect");
+  const color = parseDiceColor(searchParams.get("color") ?? undefined);
   const aspect = parseAspect(requestedAspect === null ? undefined : Number(requestedAspect));
-  if (aspect === null) return new Response(null, { status: 400 });
-  return answerRoll(await room.sendChat(pass, text, aspect));
+  if (aspect === null || color === null) return new Response(null, { status: 400 });
+  return answerRoll(await room.sendChat(pass, text, { aspect, color }));
 }
 
 async function rooms(
@@ -417,10 +419,11 @@ async function rooms(
   if (action === "roll" && request.method === "POST") {
     const body = await request.json<Json>().catch(() => null);
     const aspect = parseAspect(fieldOf(body, "aspect"));
-    if (aspect === null) return new Response("Bad request", { status: 400 });
+    const color = parseDiceColor(fieldOf(body, "color"));
+    if (color === null || aspect === null) return new Response("Bad request", { status: 400 });
     if (typeof body === "object" && body !== null && "expression" in body) {
       if (typeof body.expression !== "string") return new Response("Bad request", { status: 400 });
-      return answerRoll(await room.roll(pass, { aspect, expression: body.expression }));
+      return answerRoll(await room.roll(pass, { aspect, color, expression: body.expression }));
     }
     const pool = parsePool(body);
     if (pool === null) return new Response("Bad request", { status: 400 });
@@ -429,7 +432,7 @@ async function rooms(
     if (launch === null || (launch !== undefined && pool.length !== 1)) {
       return new Response("Bad request", { status: 400 });
     }
-    return answerRoll(await room.roll(pass, { aspect, dice: pool, launch }));
+    return answerRoll(await room.roll(pass, { aspect, color, dice: pool, launch }));
   }
   return new Response("Not found", { status: 404 });
 }

@@ -135,7 +135,9 @@ describe("rolling", () => {
     }
     expect((await post({ aspect: 3, expression: "d6" })).status).toBe(400);
 
-    const rolled: Roll = await (await post({ aspect: 1.6, dice: [6, 8] })).json();
+    expect((await post({ dice: [6], color: "red" })).status).toBe(400);
+    const rolled: Roll = await (await post({ aspect: 1.6, color: "#4465e9", dice: [6, 8] })).json();
+    expect(rolled.color).toBe("#4465e9");
     expect(rolled.aspect).toBe(1.6);
     await until(() => watcher.received.some((message) => message.type === "custom"));
     expect(watcher.received.find((message) => message.type === "custom")?.data).toEqual({
@@ -154,13 +156,18 @@ describe("rolling", () => {
     const send = (query: string) =>
       call(`/rooms/${board}/chat${query}`, token, { body: "/r d20", method: "POST" });
     expect((await send("?aspect=wide")).status).toBe(400);
-    expect((await send("?aspect=0.5")).status).toBe(200);
+    expect((await send("?aspect=0.5&color=%23ff8787")).status).toBe(200);
     const rollOf = () =>
       watcher.received
         .map((message) => message.data as { roll?: Roll } | undefined)
         .find((data) => data?.roll !== undefined)?.roll;
     await until(() => rollOf() !== undefined);
-    expect(rollOf()).toMatchObject({ aspect: 0.5, chat: true, expression: "d20" });
+    expect(rollOf()).toMatchObject({
+      aspect: 0.5,
+      color: "#ff8787",
+      chat: true,
+      expression: "d20",
+    });
   });
 
   it("rejects invalid notation without falling back to dice or creating a log entry", async () => {
@@ -214,6 +221,7 @@ describe("rolling", () => {
     await runInDurableObject(room, (_instance, state) => {
       const { sql } = state.storage;
       sql.exec("DELETE FROM rolls");
+      sql.exec("ALTER TABLE rolls DROP COLUMN color");
       sql.exec("ALTER TABLE rolls DROP COLUMN seed");
       sql.exec("ALTER TABLE rolls DROP COLUMN expression");
       sql.exec(

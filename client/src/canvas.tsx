@@ -118,12 +118,12 @@ export function BoardCanvas({
   const { person } = keeper.bootstrap;
   const board = keeper.secret ? secretLayerOf(keeper.bootstrap.board) : keeper.bootstrap.board;
   const color = colorFor(person.id);
-  const rolls = useRolls(keeper);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const rolls = useRolls(keeper, editor);
   const canUseGizmos = !keeper.secret && landing === undefined;
   const deck = useBoardDeck(keeper, canUseGizmos);
   const pings = usePings(keeper);
-  const chat = useChat(keeper);
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const chat = useChat(keeper, editor);
   const { receiveSummon, summon } = useSummon(editor, active, keeper);
   const files = useMemo(() => new BoardFiles(keeper, landing !== undefined), [keeper, landing]);
   const installations = useMemo(() => boardLookup(keeper), [keeper]);
