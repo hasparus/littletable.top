@@ -1,5 +1,4 @@
-import { animals, colors, uniqueNamesGenerator } from "unique-names-generator";
-
+import type { ProfilePage } from "../../client/src/front-profile";
 import type { StandaloneConfig } from "../config";
 import type { Limiter } from "../limiter";
 import type { Role } from "../pass";
@@ -12,15 +11,11 @@ import { publicationKey, readCapped, sniff } from "../file-store";
 import { serveStored } from "../files";
 import { imageDimensions } from "../image-size";
 import { addressKey } from "../limiter";
-import {
-  MAX_FILE_BYTES,
-  MAX_NAME_LENGTH,
-  MAX_PASSES_PER_MINUTE,
-  MAX_SIGN_INS_PER_MINUTE,
-} from "../limits";
+import { MAX_FILE_BYTES, MAX_PASSES_PER_MINUTE, MAX_SIGN_INS_PER_MINUTE } from "../limits";
 import { cleanName, cleanTitle } from "../names";
 import { secretLayerOf } from "../secret-layer";
 import { isThumbnail, thumbnailKey } from "../thumbnail-store";
+import { accountName, accountSubject, nickname } from "./account-name";
 import { AssistantGrants } from "./assistant-grants";
 import { type Keys, randomCode, seal, signPass, unseal } from "./keys";
 import { ProviderError } from "./provider";
@@ -46,19 +41,6 @@ const SIGN_IN_LIFETIME_S = 10 * 60;
 const GUEST_LIFETIME_S = 365 * 24 * 60 * 60;
 const SIGN_IN_AUDIENCE = "tabletop-sign-in";
 const GUEST_AUDIENCE = "tabletop-guest";
-
-const NICKNAME_COLORS = colors.filter((word) => word.length <= 12);
-const NICKNAME_ANIMALS = animals.filter((word) => word.length < MAX_NAME_LENGTH - 12);
-
-function nickname(seed: string) {
-  return uniqueNamesGenerator({
-    dictionaries: [NICKNAME_COLORS, NICKNAME_ANIMALS],
-    length: 2,
-    seed,
-    separator: " ",
-    style: "capital",
-  });
-}
 
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -105,10 +87,6 @@ const now = () => Math.floor(Date.now() / 1000);
 
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ event, ...fields }));
-}
-
-function accountName({ id, username }: { id: string; username: string | null }) {
-  return username ?? nickname(id);
 }
 
 function accountSummary({ account, csrf }: Session) {
@@ -421,11 +399,13 @@ export class Standalone {
     const found = await this.session(request);
     if (found === null) return "signed-out" as const;
     const back = new URL(request.url).searchParams.get("return");
-    return {
-      ...accountSummary(found.session),
-      returnTo: back === null ? null : returnPath(back),
-      username: found.session.account.username,
-    };
+    const summary = accountSummary(found.session);
+    const { username } = found.session.account;
+    return (
+      username === null && back !== null
+        ? { ...summary, mode: "setup", returnTo: returnPath(back) }
+        : { ...summary, mode: "edit", username }
+    ) satisfies ProfilePage;
   }
 
   private async profile(request: Request): Promise<Response> {
@@ -688,7 +668,7 @@ export class Standalone {
       }
       person = {
         avatar: account.avatar,
-        id: `a:${account.id}`,
+        id: accountSubject(account.id),
         name: accountName(account),
         role,
       };

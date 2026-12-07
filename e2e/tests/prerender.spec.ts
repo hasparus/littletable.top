@@ -9,7 +9,8 @@ type Box = { height: number; width: number; x: number; y: number };
 
 async function holdEditor(page: Page) {
   const editor = Promise.withResolvers<null>();
-  await page.route(/\/assets\/board-[\w-]+\.js$/u, async (route) => {
+  // WARNING: Match the editor entry's Vite hash without intercepting board-thumbnail in account pages.
+  await page.route(/\/assets\/board-[\w-]{8}\.js$/u, async (route) => {
     await editor.promise;
     await route.continue();
   });

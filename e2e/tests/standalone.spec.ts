@@ -55,6 +55,7 @@ test("chooses a username at signup and changes it from the profile", async ({ pa
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.getByRole("heading", { name: "Choose your username" })).toBeVisible();
+  const setupUrl = page.url();
   const username = page.getByRole("textbox", { name: "Username" });
   await expect(page.getByRole("textbox")).toHaveCount(1);
   await expect(username).toHaveValue("");
@@ -73,6 +74,13 @@ test("chooses a username at signup and changes it from the profile", async ({ pa
   await expect(username).toHaveValue("Rune keeper");
   await page.getByRole("banner").getByRole("link", { name: "Your boards" }).click();
   await expect(page.getByLabel("Signed in as Rune keeper", { exact: true })).toBeVisible();
+
+  await page.goto(setupUrl);
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+  await expect(username).toHaveValue("Rune keeper");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page).toHaveURL(setupUrl);
 });
 
 test("board sections collapse on phones only when both lists have three boards", async ({

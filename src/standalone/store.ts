@@ -116,6 +116,14 @@ export class Store {
     await this.db.prepare("UPDATE accounts SET username = ? WHERE id = ?").bind(username, id).run();
   }
 
+  async usernames(ids: string[]) {
+    const { results } = await this.db
+      .prepare("SELECT id, username FROM accounts WHERE id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(ids))
+      .all<{ id: string; username: string | null }>();
+    return new Map(results.map(({ id, username }) => [id, username]));
+  }
+
   async openSession(input: {
     accountId: string;
     csrf: string;

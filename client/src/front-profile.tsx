@@ -16,14 +16,15 @@ import { useHydrated } from "./use-hydrated";
 export type ProfilePage = {
   account: Account;
   csrf: string;
-  returnTo: string | null;
-  username: string | null;
-};
+} & ({ mode: "setup"; returnTo: string } | { mode: "edit"; username: string | null });
 
 function UsernameForm({ copy, name, page }: { copy: FrontCopy; name: string; page: ProfilePage }) {
-  const [account, setAccount] = useState(page.account);
-  const [username, setUsername] = useState(page.username ?? "");
+  const [savedUsername, setSavedUsername] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "invalid" | "failed">("idle");
+  const setup = page.mode === "setup";
+  const username = draft ?? savedUsername ?? (setup ? "" : (page.username ?? ""));
+  const account = savedUsername === null ? page.account : { ...page.account, name: savedUsername };
   const post = useApi(page.csrf);
   const hydrated = useHydrated();
 
@@ -36,14 +37,14 @@ function UsernameForm({ copy, name, page }: { copy: FrontCopy; name: string; pag
         setStatus(response.status === 422 ? "invalid" : "failed");
         return;
       }
-      if (page.returnTo !== null) {
+      if (setup) {
         location.assign(page.returnTo);
         return;
       }
       // WARNING: SAFETY: The profile endpoint returns the normalized username on a successful save.
       const saved = (await response.json()) as { username: string };
-      setUsername(saved.username);
-      setAccount({ ...account, name: saved.username });
+      setSavedUsername(saved.username);
+      setDraft(null);
       setStatus("saved");
     } catch {
       setStatus("failed");
@@ -63,11 +64,7 @@ function UsernameForm({ copy, name, page }: { copy: FrontCopy; name: string; pag
         }
         post={post}
       />
-      <FrontMain
-        title={
-          page.returnTo !== null && page.username === null ? copy.chooseUsername : copy.profile
-        }
-      >
+      <FrontMain title={setup ? copy.chooseUsername : copy.profile}>
         <form className="mt-6 max-w-sm" onSubmit={(event) => void save(event)}>
           <label className="block text-sm font-medium" htmlFor="profile-username">
             {copy.username}
@@ -84,7 +81,7 @@ function UsernameForm({ copy, name, page }: { copy: FrontCopy; name: string; pag
             id="profile-username"
             maxLength={MAX_NAME_LENGTH}
             onChange={(event) => {
-              setUsername(event.target.value);
+              setDraft(event.target.value);
               setStatus("idle");
             }}
             required
@@ -101,11 +98,7 @@ function UsernameForm({ copy, name, page }: { copy: FrontCopy; name: string; pag
               disabled={!hydrated || status === "saving"}
               type="submit"
             >
-              {status === "saving"
-                ? copy.saving
-                : page.returnTo === null
-                  ? copy.save
-                  : copy.continue}
+              {status === "saving" ? copy.saving : setup ? copy.continue : copy.save}
             </button>
             <p className="text-sm text-foreground-secondary" role="status">
               {status === "saved" ? copy.saved : ""}
