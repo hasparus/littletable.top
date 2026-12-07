@@ -2,7 +2,6 @@ import type { DiceMark } from "../../src/dice-evaluation";
 import type { Copy } from "./copy";
 
 import { dieLabel, fill } from "./copy";
-import { numeralColor } from "./dice-color";
 
 type Tone = "quiet" | "soft" | "solid";
 type Size = "lg" | "md" | "sm" | "xs";
@@ -119,7 +118,7 @@ export function DieShape({ dropped = false, size = "md", ...die }: DieShapeProps
     dropped,
   });
   const { y } = outline.text;
-  const ink = die.color && numeralColor(die.color);
+  const ink = die.color === undefined ? undefined : "white";
   return (
     <svg
       aria-label={label}
