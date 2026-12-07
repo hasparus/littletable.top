@@ -42,6 +42,11 @@ TABLETOP_MODE=standalone bun run build
 `e2e/standalone.env` configures the local Worker for the test identity provider.
 The public board is at `/` and the account board list is at `/boards`.
 
+For deployments with hosted AuthKit, open the sign-up page in the WorkOS
+brand editor and disable the first and last name fields under **Page Settings**.
+Little Table asks for a username after AuthKit returns and lets users change it
+later under **Profile**. [AuthKit sign-up fields](https://workos.com/docs/authkit/branding#sign-up-fields)
+
 ## Tests
 
 - `bun run test` runs Vitest against the Worker runtime.

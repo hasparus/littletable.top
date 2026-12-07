@@ -1,5 +1,4 @@
-import { animals, colors, uniqueNamesGenerator } from "unique-names-generator";
-
+import type { ProfilePage } from "../../client/src/front-profile";
 import type { StandaloneConfig } from "../config";
 import type { Limiter } from "../limiter";
 import type { Role } from "../pass";
@@ -12,15 +11,11 @@ import { publicationKey, readCapped, sniff } from "../file-store";
 import { serveStored } from "../files";
 import { imageDimensions } from "../image-size";
 import { addressKey } from "../limiter";
-import {
-  MAX_FILE_BYTES,
-  MAX_NAME_LENGTH,
-  MAX_PASSES_PER_MINUTE,
-  MAX_SIGN_INS_PER_MINUTE,
-} from "../limits";
+import { MAX_FILE_BYTES, MAX_PASSES_PER_MINUTE, MAX_SIGN_INS_PER_MINUTE } from "../limits";
 import { cleanName, cleanTitle } from "../names";
 import { secretLayerOf } from "../secret-layer";
 import { isThumbnail, thumbnailKey } from "../thumbnail-store";
+import { accountName, accountSubject, nickname } from "./account-name";
 import { AssistantGrants } from "./assistant-grants";
 import { type Keys, randomCode, seal, signPass, unseal } from "./keys";
 import { ProviderError } from "./provider";
@@ -46,9 +41,6 @@ const SIGN_IN_LIFETIME_S = 10 * 60;
 const GUEST_LIFETIME_S = 365 * 24 * 60 * 60;
 const SIGN_IN_AUDIENCE = "tabletop-sign-in";
 const GUEST_AUDIENCE = "tabletop-guest";
-
-const PUBLIC_GUEST_COLORS = colors.filter((word) => word.length <= 12);
-const PUBLIC_GUEST_ANIMALS = animals.filter((word) => word.length < MAX_NAME_LENGTH - 12);
 
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -99,7 +91,7 @@ function log(event: string, fields: Record<string, unknown> = {}) {
 
 function accountSummary({ account, csrf }: Session) {
   const avatar = account.avatar === null ? null : `/api/avatars/${account.avatar}`;
-  return { account: { avatar, id: account.id, name: account.name }, csrf };
+  return { account: { avatar, id: account.id, name: accountName(account) }, csrf };
 }
 
 const json = (status: number, body: object, headers: HeadersInit = {}) =>
@@ -117,7 +109,10 @@ function sameOrigin(request: Request, contentType = "application/json"): boolean
 
 // WARNING: Accept only a local path so sign-in cannot redirect to another origin.
 function returnPath(value: string | null): string {
-  return value !== null && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")
+  return value !== null &&
+    value.startsWith("/") &&
+    !value.startsWith("//") &&
+    !/[\\\p{Cc}]/u.test(value)
     ? value
     : "/";
 }
@@ -146,6 +141,10 @@ export class Standalone {
       if (method === "POST") return this.grantAssistant(request);
     }
     if (pathname === "/api/me" && method === "GET") return this.me(request);
+    if (pathname === "/api/profile") {
+      if (method === "GET") return this.profile(request);
+      if (method === "POST") return this.updateProfile(request);
+    }
     const picture = /^\/api\/avatars\/([0-9a-f]{64})$/u.exec(pathname);
     if (picture !== null && (method === "GET" || method === "HEAD")) {
       return this.avatar(request, picture[1]!);
@@ -310,22 +309,21 @@ export class Standalone {
       return failed(error.message);
     }
     const signedIn = now();
-    const account = await this.store.signIn(
-      { ...identity, name: cleanName(identity.name) ?? "Player" },
-      await this.accountAvatar(identity),
-      signedIn,
-    );
+    const account = await this.store.signIn(identity, await this.accountAvatar(identity), signedIn);
     const token = randomToken();
     await this.store.openSession({
-      accountId: account.id,
+      accountId: identity.subject,
       csrf: randomToken(),
       expiresAt: signedIn + SESSION_LIFETIME_S,
       now: signedIn,
       providerSession: identity.providerSession,
       tokenHash: await sha256(token),
     });
-    log("auth.signed_in", { account: account.id });
-    const headers = new Headers({ Location: returnPath(String(started.back)) });
+    log("auth.signed_in", { account: identity.subject });
+    const back = returnPath(String(started.back));
+    const location =
+      account.username === null ? `/profile?${new URLSearchParams({ return: back })}` : back;
+    const headers = new Headers({ Location: location });
     headers.append("Set-Cookie", setCookie(SESSION_COOKIE, token, SESSION_LIFETIME_S));
     headers.append("Set-Cookie", setCookie(SIGN_IN_COOKIE, "", 0));
     return new Response(null, { headers, status: 302 });
@@ -395,6 +393,34 @@ export class Standalone {
     const found = await this.session(request);
     if (found === null) return json(200, { account: null, csrf: null });
     return json(200, accountSummary(found.session));
+  }
+
+  async profilePage(request: Request) {
+    const found = await this.session(request);
+    if (found === null) return "signed-out" as const;
+    const back = new URL(request.url).searchParams.get("return");
+    const summary = accountSummary(found.session);
+    const { username } = found.session.account;
+    return (
+      username === null && back !== null
+        ? { ...summary, mode: "setup", returnTo: returnPath(back) }
+        : { ...summary, mode: "edit", username }
+    ) satisfies ProfilePage;
+  }
+
+  private async profile(request: Request): Promise<Response> {
+    const page = await this.profilePage(request);
+    return page === "signed-out" ? refuse(401, "signed-out") : json(200, page);
+  }
+
+  private async updateProfile(request: Request): Promise<Response> {
+    const found = await this.member(request);
+    if ("refusal" in found) return found.refusal;
+    const body = await request.json<{ username?: unknown }>().catch(() => null);
+    const username = cleanName(body?.username);
+    if (username === null) return refuse(422, "username-invalid");
+    await this.store.setUsername(found.session.account.id, username);
+    return json(200, { username });
   }
 
   async boardPage(request: Request) {
@@ -569,11 +595,11 @@ export class Standalone {
     }
     const people = await this.store.people(id);
     return json(200, {
-      people: people.map(({ avatar, id: person, name, role }) => ({
-        avatar: avatar === null ? null : `/api/avatars/${avatar}`,
-        id: person,
-        name,
-        role,
+      people: people.map((person) => ({
+        avatar: person.avatar === null ? null : `/api/avatars/${person.avatar}`,
+        id: person.id,
+        name: accountName(person),
+        role: person.role,
       })),
     });
   }
@@ -627,13 +653,7 @@ export class Standalone {
       const id = typeof guest?.sub === "string" ? guest.sub : `g:${randomCode(16)}`;
       const oldDefault = `Guest ${id.slice(2, 6)}`;
       if (name === null || (code === null && body.name === undefined && name === oldDefault)) {
-        name = uniqueNamesGenerator({
-          dictionaries: [PUBLIC_GUEST_COLORS, PUBLIC_GUEST_ANIMALS],
-          length: 2,
-          seed: id,
-          separator: " ",
-          style: "capital",
-        });
+        name = nickname(id);
       }
       person = { avatar: null, id, name, role: "write" };
       const sealed = await seal(this.keys, GUEST_AUDIENCE, { name, sub: id }, GUEST_LIFETIME_S);
@@ -646,7 +666,12 @@ export class Standalone {
         await this.store.visit(account.id, saved, now());
         role = (await this.store.roleOf(account.id, saved.id)) ?? "write";
       }
-      person = { avatar: account.avatar, id: `a:${account.id}`, name: account.name, role };
+      person = {
+        avatar: account.avatar,
+        id: accountSubject(account.id),
+        name: accountName(account),
+        role,
+      };
     }
     const claims = {
       avatar: person.avatar,

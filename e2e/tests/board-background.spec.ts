@@ -3,14 +3,13 @@ import type { Editor } from "tldraw";
 import { expect, test } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { joinAs, phone, putNote, reachEditor, reviewShot } from "./helpers";
+import { joinAs, phone, putNote, reachEditor, reviewShot, signInAs } from "./helpers";
 import { downloadTldr } from "./tldr";
 
 test("board background follows collaborators and survives a reload", async ({ browser, page }) => {
   await page.goto(`${STANDALONE}/boards?lang=en`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Ada");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Ada");
   await page.getByRole("button", { name: "New board" }).click();
   const menu = page.getByTestId("main-menu.button");
   await expect(menu).toBeVisible();
@@ -55,8 +54,7 @@ test("board background follows collaborators and survives a reload", async ({ br
 test("board color survives a file copy and appears in opaque SVG exports", async ({ page }) => {
   await page.goto(`${STANDALONE}/boards?lang=en`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Ada");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Ada");
   const newBoard = page.getByRole("button", { name: "New board" });
   await newBoard.click();
   const menu = page.getByTestId("main-menu.button");

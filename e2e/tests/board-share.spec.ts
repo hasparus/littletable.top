@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 import { STANDALONE } from "../ports";
-import { putNote } from "./helpers";
+import { putNote, signInAs } from "./helpers";
 
 test("Share exports and publishes the shared page while the secret layer is active", async ({
   context,
@@ -12,8 +12,7 @@ test("Share exports and publishes the shared page while the secret layer is acti
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Board owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Board owner");
   await page.getByRole("button", { name: "New board" }).click();
 
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();

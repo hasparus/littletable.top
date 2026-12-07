@@ -41,6 +41,7 @@ import {
 import { MAX_PING_BYTES, pingSpot } from "./ping";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
 import { aliasRedirect, serveFront, serveSite } from "./site";
+import { accountHistory } from "./standalone/history";
 import { type Keys, keysFrom, passVerifier } from "./standalone/keys";
 import { Standalone, type StandaloneEnv } from "./standalone/routes";
 import { hasActiveSession } from "./standalone/store";
@@ -193,7 +194,6 @@ async function chat(
   pass: Pass,
   limiter: Env["Limiter"],
 ) {
-  if (request.method === "GET") return answer(await room.chatHistory(pass));
   if (request.method !== "POST") return new Response(null, { status: 404 });
   const address = limiter?.get(limiter.idFromName(await addressKey(request)));
   if (address && !(await address.take("chat", MAX_CHAT_MESSAGES_PER_MINUTE, 60_000))) {
@@ -366,6 +366,14 @@ async function rooms(
   // WARNING: Only the public board's guests are free to make, so only it limits each address; elsewhere a table on one network would share one limit.
   const addressLimiter = board === PUBLIC_BOARD ? env.Limiter : undefined;
   if (action === "ping") return ping(request, room, pass, addressLimiter);
+  if (request.method === "GET" && (action === "chat" || action === "rolls")) {
+    const history = await (action === "chat" ? room.chatHistory(pass) : room.rolls(pass));
+    return answer(
+      config.mode === "standalone" && Array.isArray(history)
+        ? await accountHistory<ChatMessage | Roll>(env.DB, history)
+        : history,
+    );
+  }
   if (action === "chat") return chat(request, room, pass, addressLimiter);
 
   if (action === "connect" && request.headers.get("Upgrade") === "websocket") {
@@ -410,7 +418,6 @@ async function rooms(
     const result = await room.deck(pass, value);
     return result === null ? new Response(null, { status: 409 }) : answer(result);
   }
-  if (action === "rolls" && request.method === "GET") return answer(await room.rolls(pass));
   if (action === "search" && secret && request.method === "GET") {
     return answer(await room.searchList(pass));
   }

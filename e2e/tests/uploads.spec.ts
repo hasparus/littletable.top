@@ -3,7 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { png } from "../fixtures/png";
 import { boardAt, HOST, HOSTED, STANDALONE } from "../ports";
-import { collectCspViolations, expectNoCspViolations, joinAs, phone, reviewShot } from "./helpers";
+import {
+  collectCspViolations,
+  expectNoCspViolations,
+  joinAs,
+  phone,
+  reviewShot,
+  signInAs,
+} from "./helpers";
 import {
   documentOf,
   documentOfFile,
@@ -99,8 +106,7 @@ test("a .tldr file opened on one screen reaches the other whole, and comes back 
   await collectCspViolations(page);
   await page.goto(`${STANDALONE}/`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Grace Hopper");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Grace Hopper");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);
   const guest = await phone(browser, page.url());

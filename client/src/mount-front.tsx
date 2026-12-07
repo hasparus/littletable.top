@@ -4,7 +4,7 @@ import type { Language } from "../settings";
 import type { FrontCopy } from "./front-copy";
 
 import { FrontApp, type FrontState } from "./front-app";
-import { ASSISTANTS_SIGN_IN, type FrontView, loadFront } from "./front-page";
+import { ASSISTANTS_SIGN_IN, type FrontView, loadFront, PROFILE_SIGN_IN } from "./front-page";
 
 export async function mountFront(
   element: HTMLElement,
@@ -17,7 +17,7 @@ export async function mountFront(
   const initial = parsed?.page.view === view ? parsed : undefined;
   const page = initial?.page ?? (await loadFront(view));
   if (page === "signed-out") {
-    location.assign(ASSISTANTS_SIGN_IN);
+    location.assign(view === "profile" ? PROFILE_SIGN_IN : ASSISTANTS_SIGN_IN);
     return;
   }
   const app = <FrontApp {...props} page={page} />;

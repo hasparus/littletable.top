@@ -78,6 +78,9 @@ export function FrontHeader({
             }
           >
             <p className="px-3 py-2 text-sm wrap-anywhere text-foreground-muted">{accountLabel}</p>
+            <a className={MENU_BUTTON} href="/profile">
+              {copy.profile}
+            </a>
             <button className={MENU_BUTTON} onClick={() => void signOut()} type="button">
               {copy.signOut}
             </button>

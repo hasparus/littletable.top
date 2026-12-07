@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { deckPrepared } from "../../src/deck-records";
 import { STANDALONE } from "../ports";
-import { browseGizmos, joinAs, openGallery } from "./helpers";
+import { browseGizmos, joinAs, openGallery, signInAs } from "./helpers";
 
 async function tapCard(page: Page, x: number, y: number, times = 1) {
   const finger = await page.context().newCDPSession(page);
@@ -238,8 +238,7 @@ test("the owner warms each top card and a loose back reveals the same face after
   await page.setViewportSize({ height: 760, width: 360 });
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Deck owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Deck owner");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
 

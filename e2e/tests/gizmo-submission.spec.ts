@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { openGallery } from "./helpers";
+import { openGallery, signInAs } from "./helpers";
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const folder = "https://github.com/table-wizard/scenery/tree/" + sha + "/storm";
@@ -12,8 +12,7 @@ test("an owner can submit the same link for public review without installing it 
 }) => {
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Sol");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Sol");
   await page.getByRole("button", { name: "New board" }).click();
   const marketplace = await openGallery(page, "Gizmo marketplace");
   const destination = marketplace.getByRole("combobox", { name: "Send link to" });

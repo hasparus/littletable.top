@@ -3,7 +3,12 @@ import type { Identity } from "./provider";
 import { MAX_BOARDS_PER_ACCOUNT, MAX_BOARDS_PER_HOUR, MAX_GRANTED_BOARDS } from "../limits";
 
 /** Stores the copied avatar’s SHA-256 alongside its original provider URL. */
-export type Account = { avatar: string | null; avatarUrl: string | null; id: string; name: string };
+export type Account = {
+  avatar: string | null;
+  avatarUrl: string | null;
+  id: string;
+  username: string | null;
+};
 
 export type Board = {
   createdAt: number;
@@ -63,8 +68,8 @@ const board = (row: BoardRow): Board => ({
 export type BoardPerson = {
   avatar: string | null;
   id: string;
-  name: string;
   role: "manager" | "write";
+  username: string | null;
 };
 
 export async function activeSessionExpiry(db: D1Database | undefined, hash: string | undefined) {
@@ -94,15 +99,29 @@ export class Store {
     return { avatar: row?.avatar_hash ?? null, avatarUrl: row?.avatar_url ?? null };
   }
 
-  async signIn(identity: Identity, avatar: string | null, now: number): Promise<Account> {
-    await this.db
+  async signIn(identity: Identity, avatar: string | null, now: number) {
+    const account = await this.db
       .prepare(
-        `INSERT INTO accounts (id, name, avatar_url, avatar_hash, created_at, signed_in_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-         ON CONFLICT (id) DO UPDATE SET name = ?2, avatar_url = ?3, avatar_hash = ?4, signed_in_at = ?5`,
+        `INSERT INTO accounts (id, name, avatar_url, avatar_hash, created_at, signed_in_at)
+         VALUES (?1, '', ?2, ?3, ?4, ?4)
+         ON CONFLICT (id) DO UPDATE SET avatar_url = ?2, avatar_hash = ?3, signed_in_at = ?4
+         RETURNING username`,
       )
-      .bind(identity.subject, identity.name, identity.avatarUrl, avatar, now)
-      .run();
-    return { avatar, avatarUrl: identity.avatarUrl, id: identity.subject, name: identity.name };
+      .bind(identity.subject, identity.avatarUrl, avatar, now)
+      .first<{ username: string | null }>();
+    return account!;
+  }
+
+  async setUsername(id: string, username: string) {
+    await this.db.prepare("UPDATE accounts SET username = ? WHERE id = ?").bind(username, id).run();
+  }
+
+  async usernames(ids: string[]) {
+    const { results } = await this.db
+      .prepare("SELECT id, username FROM accounts WHERE id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(ids))
+      .all<{ id: string; username: string | null }>();
+    return new Map(results.map(({ id, username }) => [id, username]));
   }
 
   async openSession(input: {
@@ -131,7 +150,7 @@ export class Store {
   async session(tokenHash: string, now: number): Promise<Session | null> {
     const row = await this.db
       .prepare(
-        `SELECT a.id, a.name, a.avatar_url, a.avatar_hash, s.csrf, s.provider_session FROM sessions s
+        `SELECT a.id, a.username, a.avatar_url, a.avatar_hash, s.csrf, s.provider_session FROM sessions s
          JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?`,
       )
       .bind(tokenHash, now)
@@ -140,12 +159,17 @@ export class Store {
         avatar_url: string | null;
         csrf: string;
         id: string;
-        name: string;
         provider_session: string | null;
+        username: string | null;
       }>();
     if (row === null) return null;
     return {
-      account: { avatar: row.avatar_hash, avatarUrl: row.avatar_url, id: row.id, name: row.name },
+      account: {
+        avatar: row.avatar_hash,
+        avatarUrl: row.avatar_url,
+        id: row.id,
+        username: row.username,
+      },
       csrf: row.csrf,
       providerSession: row.provider_session,
     };
@@ -347,19 +371,24 @@ export class Store {
   async people(boardId: string) {
     const { results } = await this.db
       .prepare(
-        `SELECT a.id, a.name, a.avatar_hash, v.role FROM visits v
+        `SELECT a.id, a.username, a.avatar_hash, v.role FROM visits v
          JOIN accounts a ON a.id = v.account_id JOIN boards b ON b.id = v.board_id
          WHERE v.board_id = ? AND b.deployment = ? ORDER BY v.visited_at DESC LIMIT 200`,
       )
       .bind(boardId, this.deployment)
-      .all<{ avatar_hash: string | null; id: string; name: string; role: "manager" | "write" }>();
+      .all<{
+        avatar_hash: string | null;
+        id: string;
+        role: "manager" | "write";
+        username: string | null;
+      }>();
     return results.map(
       (row) =>
         ({
           avatar: row.avatar_hash,
           id: row.id,
-          name: row.name,
           role: row.role,
+          username: row.username,
         }) satisfies BoardPerson,
     );
   }

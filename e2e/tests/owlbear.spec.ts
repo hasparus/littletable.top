@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { trackerOrigin } from "../../src/owlbear-practice-source";
 import { STANDALONE } from "../ports";
-import { joinAs, openGallery, reachEditor, reviewShot } from "./helpers";
+import { joinAs, openGallery, reachEditor, reviewShot, signInAs } from "./helpers";
 
 async function serveTracker(context: BrowserContext, folder: string) {
   await context.route(trackerOrigin + "/**", async (route) => {
@@ -29,8 +29,7 @@ test("the owner installs Owlbear Initiative Tracker and a second player advances
   await serveTracker(page.context(), folder);
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Initiative GM");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Initiative GM");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
   await reachEditor(page);

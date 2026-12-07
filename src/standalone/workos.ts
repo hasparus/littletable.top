@@ -9,17 +9,9 @@ export type WorkOsSettings = {
 };
 
 type WorkOsUser = {
-  email: string;
-  first_name: string | null;
   id: string;
-  last_name: string | null;
   profile_picture_url: string | null;
 };
-
-function displayName(user: WorkOsUser): string {
-  const full = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
-  return full === "" ? user.email.split("@")[0]! : full;
-}
 
 // WARNING: Only decode AuthKit tokens received directly from the authenticated WorkOS API call.
 function sessionOf(accessToken: unknown): string | null {
@@ -74,7 +66,6 @@ export function workOs(settings: WorkOsSettings): SignInProvider {
       if (typeof body.user?.id !== "string") throw new ProviderError("WorkOS named no user");
       return {
         avatarUrl: body.user.profile_picture_url,
-        name: displayName(body.user),
         providerSession: sessionOf(body.access_token),
         subject: body.user.id,
       };

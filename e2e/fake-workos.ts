@@ -73,7 +73,7 @@ export async function fakeWorkOs(request: Request): Promise<Response> {
       )
       .join("");
     return page(
-      `<form method="get" action="/user_management/authorize">${hidden}<label>Name <input name="fake_user" required></label><button>Continue</button></form>`,
+      `<form method="get" action="/user_management/authorize">${hidden}<label>Account <input name="fake_user" required></label><button>Continue</button></form>`,
     );
   }
   if (url.pathname === "/user_management/authenticate" && request.method === "POST") {

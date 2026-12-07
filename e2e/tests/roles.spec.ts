@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, type Response, test } from "@playwright/test";
 
 import { boardAt, STANDALONE } from "../ports";
-import { PHONE, reviewShot } from "./helpers";
+import { PHONE, reviewShot, signInAs } from "./helpers";
 
 const ON_BOARD = boardAt(STANDALONE);
 
@@ -10,8 +10,7 @@ async function signedIn(browser: Browser, name: string, language = "en") {
   const page = await context.newPage();
   await page.goto(`${STANDALONE}/boards?lang=${language}`);
   await page.getByRole("link", { name: language === "pl" ? "Zaloguj się" : "Sign in" }).click();
-  await page.getByLabel("Name").fill(name);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, name);
   await expect(page).toHaveURL(`${STANDALONE}/boards`);
   return page;
 }

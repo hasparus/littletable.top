@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { SHARE_ART_WINDOW } from "../../src/share-art";
 import { boardAt, STANDALONE } from "../ports";
-import { putNote } from "./helpers";
+import { putNote, signInAs } from "./helpers";
 
 test("a link preview includes the drawing as soon as the board has a thumbnail", async ({
   page,
@@ -11,8 +11,7 @@ test("a link preview includes the drawing as soon as the board has a thumbnail",
 }) => {
   await page.goto(`${STANDALONE}/boards?lang=en`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Sample account");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Sample account");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(boardAt(STANDALONE));
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
