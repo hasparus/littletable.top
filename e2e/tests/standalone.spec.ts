@@ -187,10 +187,13 @@ test("landing header controls fit narrow phones before and after sign-in", async
   const landing = await phone(browser, `${STANDALONE}/`);
   const controls = landing.locator("[data-public-board-controls]");
   const github = controls.getByRole("link", { name: "Source code on GitHub" });
-  const menu = landing.locator(".tlui-menu-zone");
+  const menu = landing.getByRole("navigation").filter({
+    has: landing.getByRole("button", { exact: true, name: "Menu" }),
+  });
   const chat = landing.getByRole("button", { name: "Chat" });
 
   const expectHeader = async (account: "Sign in" | "My boards", state: string) => {
+    await expect(menu).toBeVisible();
     await expect(github).toHaveAttribute("href", "https://github.com/hasparus/littletable.top");
     await expect(landing.getByRole("button", { exact: true, name: "Landing Page" })).toHaveCount(0);
     for (const width of [320, 360]) {
@@ -635,11 +638,13 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
 }) => {
   await collectCspViolations(page);
 
+  const ownerName = `Ada Lovelace ${crypto.randomUUID().slice(0, 8)}`;
+  const signedInAsOwner = `Signed in as ${ownerName}`;
   await page.goto(`${STANDALONE}/`);
   await page.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Ada Lovelace");
+  await page.getByLabel("Name").fill(ownerName);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByLabel("Signed in as Ada Lovelace", { exact: true })).toBeVisible();
+  await expect(page.getByLabel(signedInAsOwner, { exact: true })).toBeVisible();
   await expect(page.getByText("No boards yet.", { exact: false })).toBeVisible();
 
   await page.getByRole("button", { name: "New board" }).click();
@@ -701,10 +706,12 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
   await expect(onBoard(page, "Hello table")).toBeVisible();
   await expect(page).toHaveTitle("Mörk Borg night");
 
-  await front.getByLabel("Signed in as Ada Lovelace", { exact: true }).click();
+  await front.getByLabel(signedInAsOwner, { exact: true }).click();
   await front.getByRole("button", { name: "Sign out" }).click();
   await expect(front).toHaveURL(`${STANDALONE}/`);
-  await expect(front.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(
+    front.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }),
+  ).toBeVisible();
   await front.goto(`${STANDALONE}/boards`);
   await expect(front.getByRole("link", { name: "Sign in" })).toBeVisible();
 
