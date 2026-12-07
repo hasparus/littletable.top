@@ -50,8 +50,7 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
     })
     .toEqual({ x: anchored!.x, y: anchored!.y });
 
-  await window.getByText("Loot: 40 gold").click();
-  await ada.keyboard.press("Control+End");
+  await window.getByRole("textbox").press("ControlOrMeta+End");
   await ada.keyboard.type(" and a ring");
   await expect(onBoard(ada, "Loot: 40 gold and a ring")).toBeVisible();
 

@@ -28,7 +28,8 @@ test("a document from the toolbar's More menu holds long notes that the table ca
   await expect(writing.getByText("Session note 40", { exact: true })).toBeInViewport();
   await expect(writing.getByText("Session note 1", { exact: true })).not.toBeInViewport();
   await ada.getByTestId("tools.select").click();
-  await ada.getByRole("button", { name: /^Font — Serif/u }).click();
+  await ada.getByRole("button", { exact: true, name: "Styles" }).click();
+  await ada.getByRole("radio", { name: /^Font — Serif/u }).click();
   await expect(onBoard(ada, "Session note 1")).toHaveCSS("font-family", /tldraw_serif/u);
   await reviewShot(ada, "docs-written");
 
