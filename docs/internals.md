@@ -111,8 +111,8 @@ that scrolls while someone writes in it. `src/board-schema.ts` adds it to
 tldraw's schema, and the room, the MCP ops, .tldr import and the browser
 all use that one schema. Its text may take up to 200,000 bytes of JSON.
 Documents use tldraw's font style: Draw, Sans, Serif or Mono. Select a
-card to use the board's font picker, or use **Font** in its pinned window.
-The choice applies to the whole document, syncs with the board and is
+card to use the board's font picker. The choice applies to the whole
+document, including its pinned window, syncs with the board and is
 included in exports. A schema migration keeps older documents in Sans.
 Two people writing in the same paragraph at once keep only the later
 edit, as with any tldraw text.

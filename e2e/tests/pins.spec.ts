@@ -30,11 +30,13 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await ada.getByRole("button", { name: "New board" }).click();
   await expect(ada.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
   await writeDoc(ada, "Session notes\nLoot: 40 gold");
+  await ada.getByRole("button", { exact: true, name: "Styles" }).click();
+  await ada.getByRole("radio", { name: /^Font — Mono/u }).click();
+  await ada.getByRole("button", { exact: true, name: "Styles" }).click();
 
   await menuOn(ada, "Session notes", "Pin to screen");
   const window = pinned(ada, "Session notes");
   await expect(window.getByText("Loot: 40 gold")).toBeVisible();
-  await window.getByRole("combobox", { name: "Font", exact: true }).selectOption("mono");
   await expect(window.getByText("Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
   await expect(onBoard(ada, "Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
 
@@ -84,19 +86,22 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await expect(pinned(ada, "Session notes")).toBeVisible();
   const shown = pinned(bea, "Session notes");
   await expect(shown.getByText("Loot: 40 gold and a ring")).toBeInViewport();
-  await expect(shown.getByRole("combobox", { name: "Font", exact: true })).toHaveValue("mono");
-  await shown.getByRole("combobox", { name: "Font", exact: true }).selectOption("serif");
-  await expect(window.getByText("Loot: 40 gold and a ring")).toHaveCSS(
+  await expect(shown.getByText("Loot: 40 gold and a ring")).toHaveCSS(
+    "font-family",
+    /tldraw_mono/u,
+  );
+  await window.getByRole("button", { name: "Unpin Session notes" }).click();
+  await ada.getByRole("button", { exact: true, name: "Styles" }).click();
+  await ada.getByRole("radio", { name: /^Font — Serif/u }).click();
+  await expect(shown.getByText("Loot: 40 gold and a ring")).toHaveCSS(
     "font-family",
     /tldraw_serif/u,
   );
+  await expect(onBoard(ada, "Loot: 40 gold and a ring")).toHaveCSS("font-family", /tldraw_serif/u);
   await reviewShot(bea, "pins-shown-phone");
 
   await bea.reload();
   await expect(pinned(bea, "Session notes")).toBeVisible();
-  await expect(
-    pinned(bea, "Session notes").getByRole("combobox", { name: "Font", exact: true }),
-  ).toHaveValue("serif");
   await expect(pinned(bea, "Session notes").getByText("Loot: 40 gold and a ring")).toHaveCSS(
     "font-family",
     /tldraw_serif/u,

@@ -2,7 +2,6 @@ import { EditorContent, useEditor as useRichTextEditor } from "@tiptap/react";
 import { richTextValidator } from "@tldraw/tlschema";
 import { type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import {
-  DefaultFontStyle,
   type Editor,
   embedShapePermissionDefaults,
   getEmbedInfo,
@@ -81,7 +80,6 @@ function titleOf(editor: Editor, id: string, fallback: string) {
 }
 
 function DocPin({ editor, id }: { editor: Editor; id: string }) {
-  const { copy } = useBoardUi();
   const doc = useValue(
     "pinned document",
     () => {
@@ -118,31 +116,11 @@ function DocPin({ editor, id }: { editor: Editor; id: string }) {
     writing.commands.setContent(writing.schema.nodeFromJSON(text), { emitUpdate: false });
   }, [text, writing]);
   return (
-    <>
-      <label className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2 text-sm">
-        <span>{copy.font}</span>
-        <select
-          className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-bg-secondary px-3 text-foreground focus-visible:outline-2 focus-visible:outline-border-focus"
-          onChange={(event) => {
-            if (!isShapeId(id)) return;
-            const font = DefaultFontStyle.validate(event.currentTarget.value);
-            editor.markHistoryStoppingPoint("change document font");
-            editor.updateShape({ id, props: { font }, type: DOC_TYPE });
-          }}
-          value={doc?.font ?? "sans"}
-        >
-          <option value="draw">{copy.fontDraw}</option>
-          <option value="sans">{copy.fontSans}</option>
-          <option value="serif">{copy.fontSerif}</option>
-          <option value="mono">{copy.fontMono}</option>
-        </select>
-      </label>
-      <EditorContent
-        className="min-h-0 flex-1 overflow-y-auto"
-        editor={writing}
-        style={{ fontFamily, fontSize: 16, lineHeight: 1.4 }}
-      />
-    </>
+    <EditorContent
+      className="min-h-0 flex-1 overflow-y-auto"
+      editor={writing}
+      style={{ fontFamily, fontSize: 16, lineHeight: 1.4 }}
+    />
   );
 }
 
