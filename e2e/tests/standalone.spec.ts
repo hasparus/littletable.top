@@ -362,6 +362,9 @@ test("the landing introduction keeps its typography and position when the board 
     }
     await expectHandwriting("[data-landing-preview] p");
     await expect(preview).toBeInViewport();
+    expect(await preview.locator("footer").innerText()).toMatch(
+      /\nSign in to create your own boards\.$/u,
+    );
     const box = await preview.boundingBox();
     release.resolve(null);
     const live = page.locator("[data-public-board-note]");
@@ -370,6 +373,9 @@ test("the landing introduction keeps its typography and position when the board 
     await expectHandwriting("[data-public-board-note] p");
     expect(await live.boundingBox()).toEqual(box);
     await expect(preview).toHaveCount(0);
+    expect(await live.locator("footer").innerText()).toMatch(
+      /\nSign in to create your own boards\.$/u,
+    );
     const lastParagraph = await live.locator("p").last().textContent();
     expect(lastParagraph?.split("\n").at(-1)).toBe("A virtual tabletop without bloat.");
 

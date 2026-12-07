@@ -75,7 +75,7 @@ const LANDING_PREVIEW = `<section data-landing-preview data-prerendered lang="en
   .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
   .join(
     "",
-  )}<footer>${escapeHtml(LANDING_COPY.publicExpiry)} <a href="${escapeHtml(BOARDS_SIGN_IN)}">${escapeHtml(LANDING_COPY.signIn)}</a>${escapeHtml(LANDING_COPY.publicSignInSuffix)}</footer></section>`;
+  )}<footer>${escapeHtml(LANDING_COPY.publicExpiry)}<br><a href="${escapeHtml(BOARDS_SIGN_IN)}">${escapeHtml(LANDING_COPY.signIn)}</a>${escapeHtml(LANDING_COPY.publicSignInSuffix)}</footer></section>`;
 
 const BRAND_MODULE = "virtual:tabletop-brand.css";
 
