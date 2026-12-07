@@ -20,6 +20,7 @@ import {
   reviewShot,
   rollTwoD6,
   sheet,
+  signInAs,
 } from "./helpers";
 
 const ON_BOARD = boardAt(STANDALONE);
@@ -46,6 +47,34 @@ declare global {
   var __editor: Editor;
 }
 
+test("chooses a username at signup and changes it from the profile", async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto(`${STANDALONE}/boards?lang=en`);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Account", { exact: true }).fill(`Ada Lovelace ${crypto.randomUUID()}`);
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(page.getByRole("heading", { name: "Choose your username" })).toBeVisible();
+  const username = page.getByRole("textbox", { name: "Username" });
+  await expect(page.getByRole("textbox")).toHaveCount(1);
+  await expect(username).toHaveValue("");
+  await username.fill("Dice mage");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(`${STANDALONE}/boards`);
+
+  await page.getByLabel("Signed in as Dice mage", { exact: true }).click();
+  await page.getByRole("link", { name: "Profile" }).click();
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+  await expect(username).toHaveValue("Dice mage");
+  await username.fill("Rune keeper");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await page.reload();
+  await expect(username).toHaveValue("Rune keeper");
+  await page.getByRole("banner").getByRole("link", { name: "Your boards" }).click();
+  await expect(page.getByLabel("Signed in as Rune keeper", { exact: true })).toBeVisible();
+});
+
 test("board sections collapse on phones only when both lists have three boards", async ({
   page,
   request,
@@ -54,15 +83,14 @@ test("board sections collapse on phones only when both lists have three boards",
   await page.goto(`${STANDALONE}/boards?lang=en`);
   await page.getByRole("link", { name: "Sign in" }).click();
   const account = crypto.randomUUID().slice(0, 12);
-  await page.getByLabel("Name").fill(`Board lists ${account}`);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, `Board lists ${account}`);
   await page.waitForURL(`${STANDALONE}/boards`);
 
   const start = await request.get(`${STANDALONE}/auth/sign-in?return=/boards`, { maxRedirects: 0 });
   const authorize = new URL(start.headers().location!);
   authorize.searchParams.set("fake_user", `Board host ${account}`);
   const signedIn = await request.get(authorize.href);
-  expect(signedIn.url()).toBe(`${STANDALONE}/boards`);
+  expect(new URL(signedIn.url()).pathname).toBe("/profile");
   const member = page.request;
   const headersFor = async (client: typeof member) => {
     const response = await client.get(`${STANDALONE}/api/me`);
@@ -207,8 +235,7 @@ test("landing header controls fit narrow phones before and after sign-in", async
   try {
     await expectHeader("Sign in", "guest");
     await landing.getByRole("link", { name: "Sign in" }).click();
-    await landing.getByLabel("Name").fill("Landing header member");
-    await landing.getByRole("button", { name: "Continue" }).click();
+    await signInAs(landing, "Landing header member");
     await landing.waitForURL(`${STANDALONE}/boards`);
     await landing.goto(`${STANDALONE}/`);
     await expectHeader("My boards", "member");
@@ -233,8 +260,7 @@ test("the board menu and right-hand controls share guides on public and private 
   await page.setViewportSize({ height: 844, width: 390 });
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Layout owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Layout owner");
   await page.getByRole("button", { name: "New board" }).click();
   const toggle = page.getByRole("button", { name: "Secret layer" });
   await expect(toggle).toBeEnabled();
@@ -614,8 +640,7 @@ test("a board created in Polish opens with Strona 1 for its first guest in Engli
 }) => {
   await page.goto(`${STANDALONE}/boards?lang=pl`);
   await page.getByRole("link", { name: "Zaloguj się" }).click();
-  await page.getByLabel("Name").fill("Ada");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Ada");
 
   // WARNING: Intercept the creator’s first navigation so the guest initializes the room.
   await page.route(`${STANDALONE}/b/*`, (route) => route.fulfill({ body: "" }), { times: 1 });
@@ -656,8 +681,7 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
 
   await page.goto(`${STANDALONE}/`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Ada Lovelace");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Ada Lovelace");
   await expect(page.getByLabel("Signed in as Ada Lovelace", { exact: true })).toBeVisible();
   await expect(page.getByText("No boards yet.", { exact: false })).toBeVisible();
 
@@ -736,8 +760,7 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
 test("an owner can rename a board from its secret layer", async ({ browser, page }) => {
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Keeper");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Keeper");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);
 
@@ -773,8 +796,7 @@ test("a signed-in owner grants and revokes an assistant's access by choosing a l
   await page.goto(`${STANDALONE}/boards?lang=en`);
   await page.getByRole("link", { name: "Sign in" }).click();
   const owner = `Assistant owner ${crypto.randomUUID().slice(0, 8)}`;
-  await page.getByLabel("Name").fill(owner);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, owner);
   await expect(page.getByLabel(`Signed in as ${owner}`, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);

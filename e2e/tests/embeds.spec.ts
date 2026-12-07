@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { boardAt, PORTS, STANDALONE } from "../ports";
-import { collectCspViolations, expectNoCspViolations } from "./helpers";
+import { collectCspViolations, expectNoCspViolations, signInAs } from "./helpers";
 import { loadedImages, uploadImage } from "./tldr";
 
 const ON_BOARD = boardAt(STANDALONE);
@@ -13,8 +13,7 @@ async function newBoard(page: Page, owner: string) {
   await collectCspViolations(page);
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill(owner);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, owner);
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();

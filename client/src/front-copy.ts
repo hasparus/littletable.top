@@ -12,7 +12,9 @@ const EN = {
     "Choose the boards each client can read or edit. Access is off until you grant it.",
   boardName: "Board name",
   cancel: "Cancel",
+  chooseUsername: "Choose your username",
   client: "Client %(number)s",
+  continue: "Continue",
   copyLink: "Copy link",
   created: "Boards created",
   createdOn: "Created %(date)s",
@@ -41,6 +43,7 @@ const EN = {
   nobodyJoined: "Nobody has joined this board with an account yet.",
   ownBoard: "Your board",
   people: "People",
+  profile: "Profile",
   publicBoard: "Public whiteboard",
   publicBoardLink: "Public board",
   rename: "Rename",
@@ -57,6 +60,9 @@ const EN = {
   signOut: "Sign out",
   tooManyBoards: "You have as many boards as you can keep. Delete one first.",
   tooManyNewBoards: "You made many boards just now. Wait a while before the next.",
+  username: "Username",
+  usernameHelp: "This is the name other players see on boards.",
+  usernameInvalid: "Enter a username of up to 40 characters.",
   visited: "Boards joined",
   yourBoards: "Your boards",
 };
@@ -74,7 +80,9 @@ const PL: FrontCopy = {
     "Wybierz tablice, które każdy klient może odczytywać lub edytować. Dostęp jest wyłączony, dopóki go nie przyznasz.",
   boardName: "Nazwa tablicy",
   cancel: "Anuluj",
+  chooseUsername: "Wybierz nazwę użytkownika",
   client: "Klient %(number)s",
+  continue: "Dalej",
   copyLink: "Kopiuj link",
   created: "Utworzone tablice",
   createdOn: "Utworzono %(date)s",
@@ -104,6 +112,7 @@ const PL: FrontCopy = {
   nobodyJoined: "Nikt jeszcze nie dołączył do tej tablicy, korzystając z konta.",
   ownBoard: "Twoja tablica",
   people: "Osoby",
+  profile: "Profil",
   publicBoard: "Tablica publiczna",
   publicBoardLink: "Tablica publiczna",
   rename: "Zmień nazwę",
@@ -120,6 +129,9 @@ const PL: FrontCopy = {
   signOut: "Wyloguj się",
   tooManyBoards: "Masz już maksymalną liczbę tablic. Najpierw usuń którąś.",
   tooManyNewBoards: "Założono właśnie wiele tablic. Zaczekaj chwilę przed kolejną.",
+  username: "Nazwa użytkownika",
+  usernameHelp: "Tę nazwę zobaczą inni gracze na tablicach.",
+  usernameInvalid: "Wpisz nazwę użytkownika o długości do 40 znaków.",
   visited: "Tablice, do których dołączono",
   yourBoards: "Twoje tablice",
 };
@@ -130,6 +142,7 @@ export const FRONT_COPY: Record<Language, FrontCopy> = { en: EN, pl: PL };
 export const FRONT_TITLES = {
   assistants: "assistants",
   boards: "yourBoards",
+  profile: "profile",
 } as const satisfies Record<FrontView, keyof FrontCopy>;
 
 export const LANDING_COPY = {

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { boardAt, STANDALONE } from "../ports";
-import { joinAs } from "./helpers";
+import { joinAs, signInAs } from "./helpers";
 
 const ON_BOARD = boardAt(STANDALONE);
 
@@ -100,8 +100,7 @@ test("a visitor can sign in from the public board before the editor loads", asyn
   await holdEditor(page);
   await page.goto(STANDALONE);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Early member");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Early member");
   await page.waitForURL(`${STANDALONE}/boards`);
 
   await page.goto(STANDALONE);
@@ -128,8 +127,7 @@ test("a private board opens with its interface in place, but a failure or a new 
 }) => {
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Prerender owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Prerender owner");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);
   await expect(button(page, "Dice")).toBeVisible();

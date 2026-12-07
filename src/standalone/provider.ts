@@ -1,6 +1,5 @@
 export type Identity = {
   avatarUrl: string | null;
-  name: string;
   /** The provider's own session, kept to end it on sign-out; null if none. */
   providerSession: string | null;
   /** The provider's stable user id, which becomes the account id. */

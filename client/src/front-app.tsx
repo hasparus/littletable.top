@@ -6,8 +6,9 @@ import { FeedbackProvider } from "./feedback";
 import { Front } from "./front";
 import { Assistants } from "./front-assistants";
 import { FrontFooter } from "./front-layout";
+import { Profile } from "./front-profile";
 
-/** What the Worker renders and serializes for hydration on `/boards` and `/assistants`. */
+/** What the Worker renders and serializes for hydration on standalone account pages. */
 export type FrontState = { locale: Language; name: string; page: FrontPage };
 
 export function FrontApp({ copy, locale, name, page }: FrontState & { copy: FrontCopy }) {
@@ -23,8 +24,10 @@ export function FrontApp({ copy, locale, name, page }: FrontState & { copy: Fron
               locale={locale}
               name={name}
             />
-          ) : (
+          ) : page.view === "assistants" ? (
             <Assistants copy={copy} initialPage={page.initialPage} name={name} />
+          ) : (
+            <Profile copy={copy} initialPage={page.initialPage} name={name} />
           )}
         </div>
         <FrontFooter copy={copy} current={page.view === "boards"} />

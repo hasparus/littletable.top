@@ -8,7 +8,21 @@ import {
 } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
+import { STANDALONE } from "../ports";
+
 export const PHONE = devices["Pixel 7"];
+
+/** Complete fake AuthKit sign-in and choose a username when the account is new. */
+export async function signInAs(page: Page, username: string) {
+  await page.getByLabel("Account", { exact: true }).fill(username);
+  await page.getByRole("button", { exact: true, name: "Continue" }).click();
+  await page.waitForURL((url) => url.origin === STANDALONE && url.pathname !== "/auth/callback");
+  const profile = new URL(page.url());
+  if (profile.pathname !== "/profile") return;
+  await page.getByRole("textbox", { name: /Username|Nazwa użytkownika/u }).fill(username);
+  await page.getByRole("button", { name: /^(Continue|Dalej)$/u }).click();
+  await page.waitForURL(new URL(profile.searchParams.get("return")!, STANDALONE).href);
+}
 
 export async function installKeyboard(context: BrowserContext) {
   await context.addInitScript(() => {

@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { collectCspViolations, expectNoCspViolations, PHONE, reviewShot } from "./helpers";
+import {
+  collectCspViolations,
+  expectNoCspViolations,
+  PHONE,
+  reviewShot,
+  signInAs,
+} from "./helpers";
 
 test("a guest submits feedback from the phone board menu and can retry a failed send", async ({
   browser,
@@ -63,8 +69,7 @@ test("the desktop boards page offers the same form for improvements", async ({ p
   await page.route("**/api/feedback", (route) => route.fulfill({ status: 204 }));
   await page.goto(`${STANDALONE}/boards?lang=en`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Ada");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Ada");
   const open = page.getByRole("button", { name: "Send feedback" });
   await open.click();
   const dialog = page.getByRole("dialog", { name: "Send feedback" });

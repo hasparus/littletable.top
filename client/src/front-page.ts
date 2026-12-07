@@ -1,8 +1,13 @@
 import type { BoardPage } from "./front";
 import type { AssistantsPage } from "./front-assistants";
+import type { ProfilePage } from "./front-profile";
 
-/** The pages outside a board, by path: the board list and the assistants' access. */
-export const FRONT_VIEWS = { "/assistants": "assistants", "/boards": "boards" } as const;
+/** The standalone account pages, by path. */
+export const FRONT_VIEWS = {
+  "/assistants": "assistants",
+  "/boards": "boards",
+  "/profile": "profile",
+} as const;
 export type FrontView = (typeof FRONT_VIEWS)[keyof typeof FRONT_VIEWS];
 
 const isFrontPath = (pathname: string): pathname is keyof typeof FRONT_VIEWS =>
@@ -19,10 +24,12 @@ export type Loaded<Page> = "failed" | "signed-out" | Page;
 /** What the Worker renders and serializes for hydration, per view. */
 export type FrontPage =
   | { failed: boolean; initialPage: Loaded<BoardPage>; view: "boards" }
-  | { initialPage: "failed" | AssistantsPage; view: "assistants" };
+  | { initialPage: "failed" | AssistantsPage; view: "assistants" }
+  | { initialPage: "failed" | ProfilePage; view: "profile" };
 
 export const ASSISTANTS_SIGN_IN = "/auth/sign-in?return=/assistants";
 export const BOARDS_SIGN_IN = "/auth/sign-in?return=/boards";
+export const PROFILE_SIGN_IN = "/auth/sign-in?return=/profile";
 
 export type AssistantAccess = "off" | "read" | "write";
 
@@ -52,6 +59,12 @@ async function load<Page>(path: string) {
 export async function loadFront(view: FrontView) {
   if (view === "assistants") {
     const initialPage = await load<AssistantsPage>("/api/assistants");
+    if (initialPage === "signed-out") return initialPage;
+    const page: FrontPage = { initialPage, view };
+    return page;
+  }
+  if (view === "profile") {
+    const initialPage = await load<ProfilePage>(`/api/profile${location.search}`);
     if (initialPage === "signed-out") return initialPage;
     const page: FrontPage = { initialPage, view };
     return page;

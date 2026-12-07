@@ -68,13 +68,12 @@ export class Browser {
     });
   }
 
-  // The redirect sign-in, start to finish: out to the provider, which knows
-  // this person by name, and back to the callback.
-  async signIn(
+  // Follow the provider redirect and return the callback's next location.
+  async authenticate(
     name: string,
-    { picture = "" }: { picture?: "" | "broken" | "none" } = {},
-  ): Promise<void> {
-    const started = await this.fetch("/auth/sign-in?return=/");
+    { picture = "", returnTo = "/" }: { picture?: "" | "broken" | "none"; returnTo?: string } = {},
+  ): Promise<string> {
+    const started = await this.fetch(`/auth/sign-in?${new URLSearchParams({ return: returnTo })}`);
     expect(started.status).toBe(302);
     const authorize = new URL(started.headers.get("Location")!);
     authorize.searchParams.set("fake_user", name);
@@ -84,9 +83,19 @@ export class Browser {
     const callback = new URL(granted.headers.get("Location")!);
     const back = await this.fetch(callback.pathname + callback.search);
     expect(back.status).toBe(302);
-    expect(back.headers.get("Location")).toBe("/");
     const me = (await (await this.fetch("/api/me")).json()) as { csrf: string };
     this.csrf = me.csrf;
+    return back.headers.get("Location")!;
+  }
+
+  async signIn(name: string, options?: { picture?: "" | "broken" | "none" }): Promise<void> {
+    const next = new URL(await this.authenticate(name, options), ORIGIN);
+    if (next.pathname === "/profile") {
+      expect(next.searchParams.get("return")).toBe("/");
+      expect((await this.post("/api/profile", { username: name })).status).toBe(200);
+      return;
+    }
+    expect(next.href).toBe(`${ORIGIN}/`);
   }
 
   async createBoard(
