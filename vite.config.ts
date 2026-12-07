@@ -18,7 +18,7 @@ import {
 } from "./client/settings";
 import { BoardPrerender, type BoardPrerenderProps } from "./client/src/board-prerender";
 import { COPY } from "./client/src/copy";
-import { FRONT_COPY, LANDING_COPY, LANDING_PAGE_NAME } from "./client/src/front-copy";
+import { FRONT_COPY, LANDING_COPY } from "./client/src/front-copy";
 import { BOARDS_SIGN_IN, frontView } from "./client/src/front-page";
 import { FRONT_SHELLS } from "./client/src/front-skeleton";
 
@@ -73,7 +73,9 @@ const escapeHtml = (text: string) =>
 
 const LANDING_PREVIEW = `<section data-landing-preview data-prerendered lang="en" aria-label="${escapeHtml(LANDING_COPY.publicBoard)}">${LANDING_COPY.publicStory
   .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
-  .join("")}<footer>${escapeHtml(LANDING_COPY.publicExpiry)}</footer></section>`;
+  .join(
+    "",
+  )}<footer>${escapeHtml(LANDING_COPY.publicExpiry)} <a href="${escapeHtml(BOARDS_SIGN_IN)}">${escapeHtml(LANDING_COPY.signIn)}</a>${escapeHtml(LANDING_COPY.publicSignInSuffix)}</footer></section>`;
 
 const BRAND_MODULE = "virtual:tabletop-brand.css";
 
@@ -201,7 +203,6 @@ function tabletop(): Plugin {
         const boardPrerender = prerender({
           account: null,
           chat: COPY[settings.language].chat,
-          page: null,
           share: COPY[settings.language].share,
         });
         // The Worker unwraps each template on the pages named in its data-for (src/site.ts).
@@ -220,7 +221,6 @@ function tabletop(): Plugin {
                 `<template data-for="landing">${prerender({
                   account: { href: BOARDS_SIGN_IN, label: LANDING_COPY.signIn },
                   chat: COPY.en.chat,
-                  page: LANDING_PAGE_NAME,
                   share: "",
                 })}</template>`,
                 `<template data-for="board" data-board-prerender>${boardPrerender}</template>`,

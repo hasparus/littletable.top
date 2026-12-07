@@ -3,6 +3,7 @@ import { type Editor, useEditor, useToasts, useValue } from "tldraw";
 
 import type { LandingCopy } from "./front-copy";
 
+import { BOARDS_SIGN_IN } from "./front-page";
 import { publicLandingPage, signaturePage } from "./public-landing-page";
 import { useBoardUi } from "./ui";
 
@@ -69,7 +70,19 @@ export function PublicBoardIntro({ copy }: PublicLanding) {
       {copy.publicStory.map((paragraph) => (
         <p key={paragraph}>{paragraph}</p>
       ))}
-      <footer>{copy.publicExpiry}</footer>
+      <footer>
+        {copy.publicExpiry}{" "}
+        <a
+          href={BOARDS_SIGN_IN}
+          onPointerDown={editor.markEventAsHandled}
+          onPointerUp={editor.markEventAsHandled}
+          onTouchStart={editor.markEventAsHandled}
+          onTouchEnd={editor.markEventAsHandled}
+        >
+          {copy.signIn}
+        </a>
+        {copy.publicSignInSuffix}
+      </footer>
     </section>
   );
 }

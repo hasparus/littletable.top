@@ -23,7 +23,10 @@ test("the owner can write over the shared board without sharing the note, and se
   page: owner,
 }) => {
   await owner.goto(`${STANDALONE}/`);
-  await owner.getByRole("link", { name: "Sign in" }).click();
+  await owner
+    .locator("[data-public-board-controls]")
+    .getByRole("link", { name: "Sign in" })
+    .click();
   await owner.getByLabel("Name").fill("Game master");
   await owner.getByRole("button", { name: "Continue" }).click();
   await owner.getByRole("button", { name: "New board" }).click();

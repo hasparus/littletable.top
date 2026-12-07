@@ -110,6 +110,12 @@ body:has([data-landing-preview]) {
   color: var(--color-foreground-muted);
 }
 
+:is([data-landing-preview], [data-public-board-note]) footer a {
+  pointer-events: auto;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 @supports not (scale: calc(1px / 1px)) {
   [data-landing-preview] {
     width: calc(var(--landing-width) * 1em / 15);

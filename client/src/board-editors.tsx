@@ -63,6 +63,7 @@ const LANDING_SHAPE_UTILS = [
 ];
 
 const PUBLIC_BINDING_UTILS = [PublicArrowBindingUtil];
+const PUBLIC_EDITOR_OPTIONS = { maxPages: 1 };
 
 export function BoardEditors({
   active,
@@ -102,6 +103,7 @@ export function BoardEditors({
           ),
           LoadingScreen,
           MainMenu: () => <BoardMainMenu hideExit />,
+          PageMenu: null,
         };
   }, [copy.loading, overlay, landing]);
 
@@ -124,6 +126,7 @@ export function BoardEditors({
           hideUi={!showUi}
           licenseKey={licenseKey === "" ? undefined : licenseKey}
           locale={language}
+          options={landing === undefined ? undefined : PUBLIC_EDITOR_OPTIONS}
           overrides={docOverrides}
           tools={TOOLS}
           onMount={(mounted) => {

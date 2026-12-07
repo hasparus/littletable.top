@@ -45,6 +45,74 @@ const drawing = (state: DurableObjectState) =>
   });
 
 describe("the public board", () => {
+  it("archives old extra pages and rejects new pages in the public room", async () => {
+    const board = "public-legacy-pages";
+    const namespace = hostedEnv.BoardRoom;
+    const id = namespace.idFromName(board);
+    const initial = namespace.get(id);
+    await initial.schedulePublicExpiry();
+    const legacy = PageRecordType.create({
+      id: PageRecordType.createId("legacy"),
+      index: getIndexAbove(),
+      name: "Extra page",
+    });
+    const group: TLGroupShape = {
+      id: createShapeId("off-page"),
+      index: getIndexAbove(),
+      isLocked: false,
+      meta: {},
+      opacity: 1,
+      parentId: legacy.id,
+      props: {},
+      rotation: 0,
+      type: "group",
+      typeName: "shape",
+      x: 0,
+      y: 0,
+    };
+    const child = { ...group, id: createShapeId("nested-off-page"), parentId: group.id };
+    const landing = PageRecordType.createId("page");
+    const drawingToKeep = { ...group, id: createShapeId("on-landing"), parentId: landing };
+    await runInDurableObject(initial, (_room, state) => {
+      drawing(state).transaction((store) => {
+        for (const record of [legacy, group, child, drawingToKeep]) store.set(record.id, record);
+      });
+      state.storage.kv.delete("publicExtraPagesArchived");
+    });
+    await expect(
+      runInDurableObject(initial, (_room, state) => state.abort("reload legacy pages")),
+    ).rejects.toThrow("reload legacy pages");
+
+    const writer = await seat(board, await hostedPass({ board }));
+    const extra = PageRecordType.create({ ...legacy, id: PageRecordType.createId("extra") });
+    writer.send({ clientClock: 1, diff: { [extra.id]: ["put", extra] }, type: "push" });
+    writer.send({
+      clientClock: 2,
+      diff: { [landing]: ["remove"], [drawingToKeep.id]: ["remove"] },
+      type: "push",
+    });
+    await until(() =>
+      writer.received.some(({ data }) => JSON.stringify(data)?.includes('"clientClock":2')),
+    );
+    writer.close();
+
+    const result = await runInDurableObject(namespace.get(id), (_room, state) => ({
+      archived: state.storage.sql
+        .exec("SELECT id FROM public_hidden_records ORDER BY id")
+        .toArray(),
+      synced: drawing(state).transaction((store) => [...store.values()]).result,
+    }));
+    expect(result.archived.map(({ id }) => id)).toEqual([legacy.id, child.id, group.id]);
+    expect(
+      result.synced.filter((record) => record.typeName === "page").map(({ name }) => name),
+    ).toEqual(["Landing Page"]);
+    expect(result.synced.find((record) => record.id === PUBLIC_SIGNATURE_GROUP)).toBeDefined();
+    expect(result.synced).toContainEqual(drawingToKeep);
+    expect(
+      result.synced.some((record) => [group.id, child.id].some((id) => id === record.id)),
+    ).toBe(false);
+  });
+
   it("assigns public-board ownership only to the configured WorkOS account", async () => {
     const owner = new Browser();
     const guest = new Browser();

@@ -9,7 +9,7 @@ import {
   TLSyncErrorCloseEventCode,
   TLSyncErrorCloseEventReason,
 } from "@tldraw/sync-core";
-import { isShape, TLDOCUMENT_ID } from "@tldraw/tlschema";
+import { isPageId, isShape, TLDOCUMENT_ID } from "@tldraw/tlschema";
 import { sortByIndex } from "@tldraw/utils";
 import { DurableObject } from "cloudflare:workers";
 
@@ -73,6 +73,7 @@ import {
   separatePublicSiblingIndices,
   stampPublicShape,
 } from "./public-board-expiry";
+import { archiveExtraPublicPages } from "./public-board-pages";
 import {
   discardLandingPageDeletion,
   isPublicSignature,
@@ -123,6 +124,7 @@ const SOCKET_REFUSAL = {
 export const PUBLIC_BOARD = "public-lobby";
 const PUBLIC_EXPIRY_ENABLED = "publicExpiryEnabled";
 const PUBLIC_LANDING_PAGE_NAMED = "publicLandingPageNamed";
+const PUBLIC_EXTRA_PAGES_ARCHIVED = "publicExtraPagesArchived";
 const PUBLIC_ORDER_NORMALIZED = "publicOrderNormalized";
 const PUBLIC_SIGNATURE_PAGE = "publicSignaturePage";
 const RETIRED = "retired";
@@ -256,6 +258,11 @@ export class BoardRoom extends DurableObject<Env> {
         : undefined;
     const drawing = new SQLiteSyncStorage<TLRecord>({ snapshot, sql });
     const { kv } = this.ctx.storage;
+    const landing = this.publicSignaturePage;
+    if (landing !== undefined && kv.get(PUBLIC_EXTRA_PAGES_ARCHIVED) !== true) {
+      drawing.transaction((store) => archiveExtraPublicPages(store, this.ctx.storage.sql, landing));
+      kv.put(PUBLIC_EXTRA_PAGES_ARCHIVED, true);
+    }
     if (this.publicExpiryEnabled && kv.get(PUBLIC_ORDER_NORMALIZED) !== true) {
       drawing.transaction(separatePublicSiblingIndices);
       kv.put(PUBLIC_ORDER_NORMALIZED, true);
@@ -265,6 +272,11 @@ export class BoardRoom extends DurableObject<Env> {
       // WARNING: tldraw's periodic idle polling keeps the object awake even with no sockets.
       clientTimeout: Infinity,
       authorizeRecord: {
+        page: (write) => {
+          if (write.type === "delete") return write.prev;
+          if (this.publicSignaturePage !== undefined && write.type === "create") return null;
+          return write.next;
+        },
         shape: (write) => {
           const record = write.type === "delete" ? write.prev : write.next;
           if (!this.publicExpiryEnabled) return record;
@@ -272,6 +284,8 @@ export class BoardRoom extends DurableObject<Env> {
             return null;
           }
           if (write.type === "delete") return record;
+          if (isPageId(record.parentId) && record.parentId !== this.publicSignaturePage)
+            return null;
           if (write.type === "create") return stampPublicShape(record, Date.now());
           return preservesPublicShapeAge(write.prev, record) ? record : null;
         },
@@ -1027,11 +1041,13 @@ export class BoardRoom extends DurableObject<Env> {
         store.set(first.id, { ...first, name: LANDING_PAGE_NAME });
       }
       placePublicSignature(store, first.id);
+      archiveExtraPublicPages(store, this.ctx.storage.sql, first.id);
       return first.id;
     }).result;
     if (page !== undefined) {
       kv.put(PUBLIC_LANDING_PAGE_NAMED, true);
       kv.put(PUBLIC_SIGNATURE_PAGE, page);
+      kv.put(PUBLIC_EXTRA_PAGES_ARCHIVED, true);
       this.publicSignaturePage = page;
     }
   }

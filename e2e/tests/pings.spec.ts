@@ -162,7 +162,10 @@ test("on a phone a long press pings in Polish, and a spot outside every place na
 
 test("the owner's secret layer offers no ping", async ({ page: owner }) => {
   await owner.goto(`${STANDALONE}/`);
-  await owner.getByRole("link", { name: "Sign in" }).click();
+  await owner
+    .locator("[data-public-board-controls]")
+    .getByRole("link", { name: "Sign in" })
+    .click();
   await owner.getByLabel("Name").fill("Game master");
   await owner.getByRole("button", { name: "Continue" }).click();
   await owner.getByRole("button", { name: "New board" }).click();

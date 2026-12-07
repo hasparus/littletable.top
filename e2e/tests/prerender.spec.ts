@@ -78,7 +78,9 @@ for (const [size, viewport] of [
     const releaseEditor = await holdEditor(page);
     await page.goto(STANDALONE);
     const github = page.getByRole("link", { name: "Source code on GitHub" });
-    const signIn = page.getByRole("link", { name: "Sign in" });
+    const signIn = page
+      .locator("[data-public-board-controls]")
+      .getByRole("link", { name: "Sign in" });
     await expect(github).toBeVisible();
     await expect(signIn).toHaveAttribute("href", "/auth/sign-in?return=/boards");
     await expect(page.getByRole("button", { name: "Dice" })).toHaveCount(0);
@@ -87,19 +89,18 @@ for (const [size, viewport] of [
     releaseEditor();
     await expect(button(page, "Dice")).toBeVisible();
     await expect(page.locator("[data-board-prerender]")).toHaveCount(0);
-    await expectSamePlaces(prerendered, [
-      ...(await boardControls(page, size)),
-      button(page, "Landing Page"),
-      github,
-      signIn,
-    ]);
+    await expectSamePlaces(prerendered, [...(await boardControls(page, size)), github, signIn]);
   });
 }
 
-test("a visitor can sign in from the public board before the editor loads", async ({ page }) => {
+test("a visitor can use the landing introduction to sign in before the editor loads", async ({
+  page,
+}) => {
   await holdEditor(page);
   await page.goto(STANDALONE);
-  await page.getByRole("link", { name: "Sign in" }).click();
+  const intro = page.locator("[data-landing-preview]");
+  await expect(intro.locator("footer")).toContainText("Sign in to create your own boards.");
+  await intro.getByRole("link", { name: "Sign in" }).click();
   await page.getByLabel("Name").fill("Early member");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL(`${STANDALONE}/boards`);
@@ -114,7 +115,9 @@ test("the prerendered interface uses dark mode before JavaScript runs", async ({
   try {
     const page = await context.newPage();
     await page.goto(STANDALONE);
-    const signIn = page.getByRole("link", { name: "Sign in" });
+    const signIn = page
+      .locator("[data-public-board-controls]")
+      .getByRole("link", { name: "Sign in" });
     await expect(signIn).toHaveCSS("background-color", "rgb(23, 23, 23)");
     await expect(signIn).toHaveCSS("color", "rgb(250, 250, 250)");
   } finally {
