@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { browseGizmos, joinAs, openGallery, reachEditor, reviewShot } from "./helpers";
+import { browseGizmos, joinAs, openGallery, reachEditor, reviewShot, signInAs } from "./helpers";
 
 async function dragByTouch(page: Page, handle: Locator, target: Locator) {
   const start = (await handle.boundingBox())!;
@@ -370,8 +370,7 @@ test("a participant can reorder shared initiative and the next turn survives a r
 }) => {
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Mira");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Mira");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
   const board = page.url();
@@ -448,8 +447,7 @@ test("requests survive the owner's absence, merge across players, and install on
 }) => {
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Marketplace owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Marketplace owner");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
   const board = page.url();
@@ -552,8 +550,7 @@ test("a participant runs a forked PsychoScript round rule and both players rejoi
 }) => {
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Iris");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Iris");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
   const board = page.url();
@@ -595,8 +592,7 @@ test("an external HTML Gizmo renders its own controls and persists a guest's cho
 }) => {
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Camp owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Camp owner");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
   const board = page.url();
@@ -670,8 +666,7 @@ test("a drawer artifact shares one installation state across players and reconne
 }) => {
   await page.goto(STANDALONE + "/boards");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Camp owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Camp owner");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { name: "Dice", exact: true })).toBeVisible();
   const board = page.url();

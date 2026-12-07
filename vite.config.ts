@@ -212,7 +212,7 @@ function tabletop(): Plugin {
                 `<template data-for="landing">${font("Shantell_Sans-Informal_Regular.woff2")}</template>`,
                 // The board list keeps this one as it is, and warms the editor on intent.
                 `<template data-for="landing board" data-board-preloads>${boardHints}</template>`,
-                `<template data-for="boards assistants">${modulePreloads(graphOf("mount-front.tsx").modules, LOW_PRIORITY)}</template>`,
+                `<template data-for="boards assistants profile">${modulePreloads(graphOf("mount-front.tsx").modules, LOW_PRIORITY)}</template>`,
               ]
             : [boardHints];
         const body =

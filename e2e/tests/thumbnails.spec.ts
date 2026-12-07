@@ -12,13 +12,13 @@ import {
   putNote,
   reachEditor,
   reviewShot,
+  signInAs,
 } from "./helpers";
 
 async function signIn(page: Page, name: string) {
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill(name);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, name);
 }
 
 function thumbnail(page: Page) {
@@ -136,7 +136,7 @@ test("a thumbnail shows a remote drawing on another page and clears when it is e
   const authorize = new URL(start.headers().location!);
   authorize.searchParams.set("fake_user", "Page Thumbnail Tester");
   const signedIn = await request.get(authorize.toString());
-  expect(signedIn.url()).toBe(`${STANDALONE}/boards`);
+  expect(new URL(signedIn.url()).pathname).toBe("/profile");
   await page.route(`${STANDALONE}/boards`, async (route) => {
     await route.fulfill({ response: await request.get(route.request().url()) });
   });

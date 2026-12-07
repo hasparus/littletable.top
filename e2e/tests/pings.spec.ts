@@ -1,7 +1,16 @@
 import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 
 import { boardAt, HOST, STANDALONE } from "../ports";
-import { closeSheet, joinAs, onBoard, openSheet, PHONE, putNote, reviewShot } from "./helpers";
+import {
+  closeSheet,
+  joinAs,
+  onBoard,
+  openSheet,
+  PHONE,
+  putNote,
+  reviewShot,
+  signInAs,
+} from "./helpers";
 
 const DESKTOP = { ...devices["Desktop Chrome"] };
 const NARROW_PHONE = { ...PHONE, viewport: { height: 740, width: 360 } };
@@ -166,8 +175,7 @@ test("the owner's secret layer offers no ping", async ({ page: owner }) => {
     .locator("[data-public-board-controls]")
     .getByRole("link", { name: "Sign in" })
     .click();
-  await owner.getByLabel("Name").fill("Game master");
-  await owner.getByRole("button", { name: "Continue" }).click();
+  await signInAs(owner, "Game master");
   await owner.getByRole("button", { name: "New board" }).click();
   await expect(owner).toHaveURL(boardAt(STANDALONE));
   await expect(owner.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();

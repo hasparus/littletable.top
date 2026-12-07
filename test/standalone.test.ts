@@ -588,6 +588,62 @@ describe("signing in", () => {
     expect((await person.fetch(account.avatar)).status).toBe(200);
   });
 
+  it("uses a chosen username on boards and keeps profile edits across sign-ins", async () => {
+    const player = new Browser();
+    const owner = new Browser();
+    const next = new URL(
+      await player.authenticate("Ada Lovelace", { returnTo: "/boards" }),
+      ORIGIN,
+    );
+    expect(next.pathname).toBe("/profile");
+    expect(next.searchParams.get("return")).toBe("/boards");
+    const before = await (
+      await player.fetch("/api/me")
+    ).json<{ account: { id: string; name: string } }>();
+    await standaloneEnv
+      .DB!.prepare("UPDATE accounts SET name = ? WHERE id = ?")
+      .bind("Legacy Provider Name", before.account.id)
+      .run();
+    const profile = await player.fetch(`${next.pathname}${next.search}&lang=en`);
+    expect(profile.headers.get("Cache-Control")).toBe("private, no-store");
+    const html = await profile.text();
+    expect(html).toContain("Choose your username");
+    expect(html).not.toContain("Ada Lovelace");
+    expect(html).not.toContain("Legacy Provider Name");
+
+    expect((await owner.post("/api/profile", { username: "Dice mage" })).status).toBe(401);
+    expect(
+      (await player.post("/api/profile", { username: "Dice mage" }, { "X-CSRF-Token": "" })).status,
+    ).toBe(403);
+    for (const username of ["  ", "x".repeat(41), "Dice\u0000mage"]) {
+      expect((await player.post("/api/profile", { username })).status).toBe(422);
+    }
+    await owner.signIn("Board keeper");
+    const board = await owner.createBoard();
+    expect(await (await player.bootstrap(board.shareCode)).json()).toMatchObject({
+      person: { name: before.account.name },
+    });
+
+    const saved = await player.post("/api/profile", { username: "  Dice  mage  " });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ username: "Dice mage" });
+    expect(await (await player.bootstrap(board.shareCode)).json()).toMatchObject({
+      person: { id: `a:${before.account.id}`, name: "Dice mage" },
+    });
+    expect(await (await owner.fetch(`/api/boards/${board.id}/people`)).json()).toMatchObject({
+      people: [{ id: before.account.id, name: "Dice mage" }],
+    });
+
+    expect((await player.post("/api/profile", { username: "Rune keeper" })).status).toBe(200);
+    expect((await player.post("/auth/sign-out")).status).toBe(200);
+    expect(await player.authenticate("Changed Provider Name", { returnTo: "/boards" })).toBe(
+      "/boards",
+    );
+    expect(await (await player.post("/api/public-board/bootstrap")).json()).toMatchObject({
+      person: { id: `a:${before.account.id}`, name: "Rune keeper" },
+    });
+  });
+
   it("sets a session cookie scripts cannot read and other sites do not get", async () => {
     const ada = new Browser();
     const started = await ada.fetch("/auth/sign-in");
@@ -640,7 +696,9 @@ describe("signing in", () => {
 
     const back = await ada.fetch(callback.pathname + callback.search);
 
-    expect(back.headers.get("Location")).toBe("/");
+    const profile = new URL(back.headers.get("Location")!, ORIGIN);
+    expect(profile.pathname).toBe("/profile");
+    expect(profile.searchParams.get("return")).toBe("/");
   });
 
   it("ends the session on sign-out, and the provider's with it", async () => {

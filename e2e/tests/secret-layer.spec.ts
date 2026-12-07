@@ -13,6 +13,7 @@ import {
   putNote,
   reachEditor,
   sheet,
+  signInAs,
 } from "./helpers";
 import { fixture } from "./tldr";
 
@@ -27,8 +28,7 @@ test("the owner can write over the shared board without sharing the note, and se
     .locator("[data-public-board-controls]")
     .getByRole("link", { name: "Sign in" })
     .click();
-  await owner.getByLabel("Name").fill("Game master");
-  await owner.getByRole("button", { name: "Continue" }).click();
+  await signInAs(owner, "Game master");
   await owner.getByRole("button", { name: "New board" }).click();
   await expect(owner).toHaveURL(boardAt(STANDALONE));
   await expect(owner.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
@@ -140,8 +140,7 @@ test("the owner can write over the shared board without sharing the note, and se
 test("switching layers stops the rest of an in-progress file drop", async ({ page }) => {
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Importer");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Importer");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(boardAt(STANDALONE));
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();

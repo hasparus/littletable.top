@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { boardAt, STANDALONE } from "../ports";
-import { joinAs } from "./helpers";
+import { joinAs, signInAs } from "./helpers";
 
 const ON_BOARD = boardAt(STANDALONE);
 
@@ -9,7 +9,8 @@ type Box = { height: number; width: number; x: number; y: number };
 
 async function holdEditor(page: Page) {
   const editor = Promise.withResolvers<null>();
-  await page.route(/\/assets\/board-[\w-]+\.js$/u, async (route) => {
+  // WARNING: Match the editor entry's Vite hash without intercepting board-thumbnail in account pages.
+  await page.route(/\/assets\/board-[\w-]{8}\.js$/u, async (route) => {
     await editor.promise;
     await route.continue();
   });
@@ -101,8 +102,7 @@ test("a visitor can use the landing introduction to sign in before the editor lo
   const intro = page.locator("[data-landing-preview]");
   await expect(intro.locator("footer")).toContainText("Sign in to create your own boards.");
   await intro.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Early member");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Early member");
   await page.waitForURL(`${STANDALONE}/boards`);
 
   await page.goto(STANDALONE);
@@ -131,8 +131,7 @@ test("a private board opens with its interface in place, but a failure or a new 
 }) => {
   await page.goto(`${STANDALONE}/boards`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.getByLabel("Name").fill("Prerender owner");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInAs(page, "Prerender owner");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);
   await expect(button(page, "Dice")).toBeVisible();

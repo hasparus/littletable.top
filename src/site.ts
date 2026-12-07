@@ -7,7 +7,7 @@ import type { Board } from "./standalone/store";
 
 import { COPY } from "../client/src/copy";
 import { FRONT_COPY, FRONT_TITLES } from "../client/src/front-copy";
-import { ASSISTANTS_SIGN_IN } from "../client/src/front-page";
+import { ASSISTANTS_SIGN_IN, PROFILE_SIGN_IN } from "../client/src/front-page";
 import { trackerOrigin, trackerOrigins } from "./owlbear-practice-source";
 import { renderFront } from "./render-front";
 import { composeBoardPreview } from "./share-preview";
@@ -252,6 +252,15 @@ const FRONT_PAGES = {
     }),
     signIn: null,
   },
+  profile: {
+    load: async (own, request) => {
+      const initialPage = await own.profilePage(request);
+      if (initialPage === "signed-out") return initialPage;
+      const page: FrontPage = { initialPage, view: "profile" };
+      return page;
+    },
+    signIn: PROFILE_SIGN_IN,
+  },
 } satisfies Record<
   FrontView,
   {
@@ -260,7 +269,7 @@ const FRONT_PAGES = {
   }
 >;
 
-/** Serves `/boards` and `/assistants`: the shell with the page rendered for hydration. */
+/** Serves an account page rendered for hydration inside the app shell. */
 export async function serveFront(
   request: Request,
   assets: Fetcher,
