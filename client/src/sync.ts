@@ -10,8 +10,8 @@ import type { StoredText } from "./stored-text";
 
 import { boardSchema } from "../../src/board-schema";
 import { gizmoRemoval } from "../../src/gizmo-contract";
-import { type PingLine, pingMessage } from "../../src/ping";
 import { pinMessage } from "../../src/pin";
+import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
 

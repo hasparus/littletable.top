@@ -38,8 +38,8 @@ import {
   verifyLinkReset,
   verifyPass,
 } from "./pass";
-import { MAX_PING_BYTES, pingSpot } from "./ping";
 import { MAX_PIN_BYTES, pinRequest } from "./pin";
+import { MAX_PING_BYTES, pingSpot } from "./ping";
 import { isSecretLayer, secretLayerOf } from "./secret-layer";
 import { aliasRedirect, serveFront, serveSite } from "./site";
 import { accountHistory } from "./standalone/history";

@@ -2,9 +2,11 @@ import { EditorContent, useEditor as useRichTextEditor } from "@tiptap/react";
 import { richTextValidator } from "@tldraw/tlschema";
 import { type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import {
+  DefaultFontStyle,
   type Editor,
   embedShapePermissionDefaults,
   getEmbedInfo,
+  getFontFamily,
   isShapeId,
   tipTapDefaultExtensions,
   TldrawUiMenuGroup,
@@ -79,13 +81,20 @@ function titleOf(editor: Editor, id: string, fallback: string) {
 }
 
 function DocPin({ editor, id }: { editor: Editor; id: string }) {
-  const text = useValue(
-    "pinned text",
+  const { copy } = useBoardUi();
+  const doc = useValue(
+    "pinned document",
     () => {
       const drawn = drawingOf(editor, id);
-      return drawn?.type === DOC_TYPE ? drawn.props.richText : null;
+      return drawn?.type === DOC_TYPE ? drawn.props : null;
     },
     [editor, id],
+  );
+  const text = doc?.richText ?? null;
+  const fontFamily = useValue(
+    "pinned document font",
+    () => getFontFamily(editor.getCurrentTheme(), doc?.font ?? "sans"),
+    [editor, doc?.font],
   );
   const writing = useRichTextEditor({
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
@@ -108,7 +117,33 @@ function DocPin({ editor, id }: { editor: Editor; id: string }) {
     if (JSON.stringify(writing.getJSON()) === JSON.stringify(text)) return;
     writing.commands.setContent(writing.schema.nodeFromJSON(text), { emitUpdate: false });
   }, [text, writing]);
-  return <EditorContent className="min-h-0 flex-1 overflow-y-auto" editor={writing} />;
+  return (
+    <>
+      <label className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2 text-sm">
+        <span>{copy.font}</span>
+        <select
+          className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-bg-secondary px-3 text-foreground focus-visible:outline-2 focus-visible:outline-border-focus"
+          onChange={(event) => {
+            if (!isShapeId(id)) return;
+            const font = DefaultFontStyle.validate(event.currentTarget.value);
+            editor.markHistoryStoppingPoint("change document font");
+            editor.updateShape({ id, props: { font }, type: DOC_TYPE });
+          }}
+          value={doc?.font ?? "sans"}
+        >
+          <option value="draw">{copy.fontDraw}</option>
+          <option value="sans">{copy.fontSans}</option>
+          <option value="serif">{copy.fontSerif}</option>
+          <option value="mono">{copy.fontMono}</option>
+        </select>
+      </label>
+      <EditorContent
+        className="min-h-0 flex-1 overflow-y-auto"
+        editor={writing}
+        style={{ fontFamily, fontSize: 16, lineHeight: 1.4 }}
+      />
+    </>
+  );
 }
 
 function EmbedPin({ editor, id, title }: { editor: Editor; id: string; title: string }) {

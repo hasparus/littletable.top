@@ -34,6 +34,22 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await menuOn(ada, "Session notes", "Pin to screen");
   const window = pinned(ada, "Session notes");
   await expect(window.getByText("Loot: 40 gold")).toBeVisible();
+  await window.getByRole("combobox", { name: "Font", exact: true }).selectOption("mono");
+  await expect(window.getByText("Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
+  await expect(onBoard(ada, "Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
+
+  const anchored = await window.boundingBox();
+  await ada.mouse.move(150, 500);
+  await ada.mouse.down({ button: "middle" });
+  await ada.mouse.move(220, 550, { steps: 5 });
+  await ada.mouse.up({ button: "middle" });
+  await expect
+    .poll(async () => {
+      const at = await window.boundingBox();
+      return { x: at?.x, y: at?.y };
+    })
+    .toEqual({ x: anchored!.x, y: anchored!.y });
+
   await window.getByText("Loot: 40 gold").click();
   await ada.keyboard.press("Control+End");
   await ada.keyboard.type(" and a ring");
@@ -69,10 +85,23 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await expect(pinned(ada, "Session notes")).toBeVisible();
   const shown = pinned(bea, "Session notes");
   await expect(shown.getByText("Loot: 40 gold and a ring")).toBeInViewport();
+  await expect(shown.getByRole("combobox", { name: "Font", exact: true })).toHaveValue("mono");
+  await shown.getByRole("combobox", { name: "Font", exact: true }).selectOption("serif");
+  await expect(window.getByText("Loot: 40 gold and a ring")).toHaveCSS(
+    "font-family",
+    /tldraw_serif/u,
+  );
   await reviewShot(bea, "pins-shown-phone");
 
   await bea.reload();
   await expect(pinned(bea, "Session notes")).toBeVisible();
+  await expect(
+    pinned(bea, "Session notes").getByRole("combobox", { name: "Font", exact: true }),
+  ).toHaveValue("serif");
+  await expect(pinned(bea, "Session notes").getByText("Loot: 40 gold and a ring")).toHaveCSS(
+    "font-family",
+    /tldraw_serif/u,
+  );
   await pinned(bea, "Session notes").getByRole("button", { name: "Unpin Session notes" }).tap();
   await expect(pinned(bea, "Session notes")).toBeHidden();
 });

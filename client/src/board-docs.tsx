@@ -3,6 +3,8 @@ import {
   BaseBoxShapeUtil,
   Box,
   type Editor,
+  getFontFamily,
+  getFontsFromRichText,
   HTMLContainer,
   RichTextLabel,
   RichTextSVG,
@@ -14,7 +16,7 @@ import {
   useValue,
 } from "tldraw";
 
-import { DOC_TYPE, docProps } from "../../src/board-schema";
+import { DOC_TYPE, docMigrations, docProps } from "../../src/board-schema";
 import { richTextWords } from "../../src/search-text";
 import { COPY } from "./copy";
 
@@ -22,11 +24,16 @@ type Doc = TLShape<typeof DOC_TYPE>;
 
 const PADDING = 20;
 
-const FONT = { fontFamily: "var(--tl-font-sans)", fontSize: 16, lineHeight: 1.4 };
+const FONT = { fontSize: 16, lineHeight: 1.4 };
 
 function DocCard({ doc }: { doc: Doc }) {
   const editor = useEditor();
   const language = useValue("language", () => editor.user.getLocale(), [editor]);
+  const fontFamily = useValue(
+    "document font",
+    () => getFontFamily(editor.getCurrentTheme(), doc.props.font),
+    [editor, doc.props.font],
+  );
   const editing = useIsEditing(doc.id);
   const empty = richTextWords(doc.props.richText).trim() === "";
   return (
@@ -41,6 +48,7 @@ function DocCard({ doc }: { doc: Doc }) {
       >
         <RichTextLabel
           {...FONT}
+          fontFamily={fontFamily}
           isSelected={editing}
           labelColor="var(--tl-color-text)"
           padding={PADDING}
@@ -65,9 +73,18 @@ function DocCard({ doc }: { doc: Doc }) {
 export class DocUtil extends BaseBoxShapeUtil<Doc> {
   static override type = DOC_TYPE;
   static override props = docProps;
+  static override migrations = docMigrations;
 
   override getDefaultProps() {
-    return { h: 420, richText: toRichText(""), w: 320 };
+    return { font: "sans", h: 420, richText: toRichText(""), w: 320 } satisfies Doc["props"];
+  }
+
+  override getFontFaces(doc: Doc) {
+    return getFontsFromRichText(this.editor, doc.props.richText, {
+      family: `tldraw_${doc.props.font}`,
+      style: "normal",
+      weight: "normal",
+    });
   }
 
   override canEdit() {
@@ -84,7 +101,7 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
 
   override toSvg(doc: Doc) {
     const colors = this.editor.getCurrentTheme().colors[this.editor.getColorMode()];
-    const { h, richText, w } = doc.props;
+    const { font, h, richText, w } = doc.props;
     return (
       <g>
         <rect
@@ -98,6 +115,7 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
         <RichTextSVG
           {...FONT}
           bounds={new Box(0, 0, w, h)}
+          fontFamily={getFontFamily(this.editor.getCurrentTheme(), font)}
           labelColor={colors.text}
           padding={PADDING}
           richText={richText}
