@@ -2,6 +2,8 @@ import type { Editor } from "tldraw";
 
 import type { LandingCopy } from "./front-copy";
 
+import { BOARDS_SIGN_IN } from "./front-page";
+
 export function landingPreview(copy: LandingCopy) {
   const note = document.createElement("section");
   note.dataset.landingPreview = "";
@@ -12,7 +14,10 @@ export function landingPreview(copy: LandingCopy) {
     note.append(p);
   }
   const footer = document.createElement("footer");
-  footer.textContent = copy.publicExpiry;
+  const signIn = document.createElement("a");
+  signIn.href = BOARDS_SIGN_IN;
+  signIn.textContent = copy.signIn;
+  footer.append(copy.publicExpiry, document.createElement("br"), signIn, copy.publicSignInSuffix);
   note.append(footer);
   return note;
 }

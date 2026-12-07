@@ -221,28 +221,31 @@ test("a board thumbnail warms the shared editor and opens its board", async ({ p
 
 test("landing header controls fit narrow phones before and after sign-in", async ({ browser }) => {
   const landing = await phone(browser, `${STANDALONE}/`);
-  const github = landing.getByRole("link", { name: "Source code on GitHub" });
-  const pageMenu = landing.getByTestId("page-menu.button");
-  const menu = landing.locator(".tlui-menu-zone");
+  const controls = landing.locator("[data-public-board-controls]");
+  const github = controls.getByRole("link", { name: "Source code on GitHub" });
+  const menu = landing.getByRole("navigation").filter({
+    has: landing.getByRole("button", { exact: true, name: "Menu" }),
+  });
   const chat = landing.getByRole("button", { name: "Chat" });
 
   const expectHeader = async (account: "Sign in" | "My boards", state: string) => {
+    await expect(menu).toBeVisible();
     await expect(github).toHaveAttribute("href", "https://github.com/hasparus/littletable.top");
-    await expect(pageMenu).toHaveAccessibleName("Landing Page");
+    await expect(landing.getByRole("button", { exact: true, name: "Landing Page" })).toHaveCount(0);
     for (const width of [320, 360]) {
       await landing.setViewportSize({ height: 800, width });
       const menuBox = (await menu.boundingBox())!;
       const chatBox = (await chat.boundingBox())!;
       expect(chatBox.x).toBeGreaterThan(menuBox.x + menuBox.width);
       await expect(github).toBeInViewport({ ratio: 1 });
-      await expect(landing.getByRole("link", { name: account })).toBeInViewport({ ratio: 1 });
+      await expect(controls.getByRole("link", { name: account })).toBeInViewport({ ratio: 1 });
       await reviewShot(landing, `landing-github-${state}-${width}`);
     }
   };
 
   try {
     await expectHeader("Sign in", "guest");
-    await landing.getByRole("link", { name: "Sign in" }).click();
+    await controls.getByRole("link", { name: "Sign in" }).click();
     await signInAs(landing, "Landing header member");
     await landing.waitForURL(`${STANDALONE}/boards`);
     await landing.goto(`${STANDALONE}/`);
@@ -262,7 +265,7 @@ test("the board menu and right-hand controls share guides on public and private 
   page,
 }) => {
   const landing = await phone(browser, `${STANDALONE}/`);
-  await landing.getByTestId("page-menu.button").waitFor();
+  await landing.locator("[data-public-board-note]").waitFor();
   const landingMenu = (await landing.locator(".tlui-menu-zone").boundingBox())!;
 
   await page.setViewportSize({ height: 844, width: 390 });
@@ -393,6 +396,9 @@ test("the landing introduction keeps its typography and position when the board 
     }
     await expectHandwriting("[data-landing-preview] p");
     await expect(preview).toBeInViewport();
+    expect(await preview.locator("footer").innerText()).toMatch(
+      /\nSign in to create your own boards\.$/u,
+    );
     const box = await preview.boundingBox();
     release.resolve(null);
     const live = page.locator("[data-public-board-note]");
@@ -401,6 +407,9 @@ test("the landing introduction keeps its typography and position when the board 
     await expectHandwriting("[data-public-board-note] p");
     expect(await live.boundingBox()).toEqual(box);
     await expect(preview).toHaveCount(0);
+    expect(await live.locator("footer").innerText()).toMatch(
+      /\nSign in to create your own boards\.$/u,
+    );
     const lastParagraph = await live.locator("p").last().textContent();
     expect(lastParagraph?.split("\n").at(-1)).toBe("A virtual tabletop without bloat.");
 
@@ -439,75 +448,55 @@ test("the prerendered landing intro uses dark mode before JavaScript runs", asyn
   }
 });
 
-test("the public page menu preserves the landing page and its drawings", async ({
-  browser,
-  page,
-}) => {
+test("the public board keeps one landing page and its drawings", async ({ browser, page }) => {
   await page.goto(`${STANDALONE}/?lang=en`);
-  const pageButton = page.getByTestId("page-menu.button");
-  await expect(pageButton).toHaveText("Landing Page");
+  await expect(page.locator("[data-public-board-note]")).toBeVisible();
+  await reachEditor(page);
+  await expect(page.getByRole("button", { exact: true, name: "Landing Page" })).toHaveCount(0);
   const text = "A drawing to keep on the landing page";
   await putNote(page, { at: { x: 540, y: 280 }, text });
 
-  const pageList = page.getByTestId("page-menu.list");
-  await pageButton.click();
-  await page.getByTestId("page-menu.create").click();
-  const name = pageList.getByRole("textbox");
-  await name.fill("Another page");
-  await name.press("Enter");
-
-  const landing = pageList.getByTestId("page-menu.item").filter({ hasText: "Landing Page" });
-  await landing.getByTestId("page-menu.item-submenu").click();
-  await page.getByRole("menuitem", { exact: true, name: "Delete" }).click();
-  await expect(page.getByText("The landing page can’t be deleted.", { exact: true })).toBeVisible();
-  await landing.getByRole("button", { name: "Go to page" }).click();
-  await expect(pageButton).toHaveText("Landing Page");
-  await expect(onBoard(page, text)).toBeVisible();
-
-  if (!(await pageList.isVisible())) await pageButton.click();
-  const other = pageList.getByTestId("page-menu.item").filter({ hasText: "Another page" });
-  await other.getByTestId("page-menu.item-submenu").click();
-  await page.getByRole("menuitem", { exact: true, name: "Move up" }).click();
-  await expect(pageList.getByTestId("page-menu.item").first()).toContainText("Another page");
+  const original = await page.evaluate(() => {
+    const editor = globalThis.__editor;
+    editor.createPage({ name: "Another page" });
+    return editor.getPages().map(({ name }) => name);
+  });
+  expect(original).toEqual(["Landing Page"]);
 
   const fresh = await browser.newPage();
   try {
     await fresh.goto(`${STANDALONE}/?lang=en`);
-    await expect(fresh.getByTestId("page-menu.button")).toHaveText("Landing Page");
     await expect(fresh.locator("[data-public-board-note]")).toBeInViewport();
+    await reachEditor(fresh);
     await expect(onBoard(fresh, text)).toBeVisible();
+    expect(
+      await fresh.evaluate(() => globalThis.__editor.getPages().map(({ name }) => name)),
+    ).toEqual(["Landing Page"]);
   } finally {
     await fresh.close();
   }
 
-  await reachEditor(page);
-  const attemptedDeletion = await page.evaluate(() => {
+  await page.evaluate(() => {
     const editor = globalThis.__editor;
-    const landing = editor.getCurrentPageId();
-    const drawings = editor.getSortedChildIdsForParent(landing);
-    editor.store.remove([...drawings, landing]);
-    return { landing: String(landing), wasRemoved: editor.getPage(landing) === undefined };
+    editor.deletePage(editor.getCurrentPageId());
   });
-  expect(attemptedDeletion.wasRemoved).toBe(true);
-  await page.waitForFunction((id) => {
-    return globalThis.__editor.getPages().some((candidate) => candidate.id === id);
-  }, attemptedDeletion.landing);
-  await page.reload();
-  await expect(pageButton).toHaveText("Landing Page");
   await expect(onBoard(page, text)).toBeVisible();
-
-  if (!(await pageList.isVisible())) await pageButton.click();
-  await other.getByTestId("page-menu.item-submenu").click();
-  await page.getByRole("menuitem", { exact: true, name: "Delete" }).click();
-  if (!(await pageList.isVisible())) await pageButton.click();
-  await expect(other).toHaveCount(0);
   await page.reload();
-  await expect(pageButton).toHaveText("Landing Page");
   await expect(onBoard(page, text)).toBeVisible();
 
   await onBoard(page, text).click();
   await page.keyboard.press("Delete");
   await expect(onBoard(page, text)).toHaveCount(0);
+});
+
+test("the landing introduction links to board sign-in", async ({ page }) => {
+  await page.goto(STANDALONE);
+  const intro = page.locator("[data-public-board-note]");
+  const signIn = intro.getByRole("link", { exact: true, name: "Sign in" });
+  await expect(intro.locator("footer")).toContainText("Sign in to create your own boards.");
+  await expect(signIn).toHaveAttribute("href", "/auth/sign-in?return=/boards");
+  await signIn.click();
+  await expect(page.getByLabel("Account", { exact: true })).toBeVisible();
 });
 
 test("the home page is one editable public board for anonymous visitors", async ({
@@ -536,8 +525,9 @@ test("the home page is one editable public board for anonymous visitors", async 
       return note !== null && menu !== null && Math.abs(note.x - menu.x) <= 1;
     })
     .toBe(true);
-  await expect(guest.getByRole("button", { exact: true, name: "Landing Page" })).toBeVisible();
-  await expect(guest.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(
+    guest.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }),
+  ).toBeVisible();
   await expect(guest.getByLabel("Your name")).toHaveCount(0);
 
   await putNote(page, { at: { x: 200, y: 648 }, text: "A note from the public board" });
@@ -687,10 +677,12 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
 }) => {
   await collectCspViolations(page);
 
+  const ownerName = `Ada Lovelace ${crypto.randomUUID().slice(0, 8)}`;
+  const signedInAsOwner = `Signed in as ${ownerName}`;
   await page.goto(`${STANDALONE}/`);
-  await page.getByRole("link", { name: "Sign in" }).click();
-  await signInAs(page, "Ada Lovelace");
-  await expect(page.getByLabel("Signed in as Ada Lovelace", { exact: true })).toBeVisible();
+  await page.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }).click();
+  await signInAs(page, ownerName);
+  await expect(page.getByLabel(signedInAsOwner, { exact: true })).toBeVisible();
   await expect(page.getByText("No boards yet.", { exact: false })).toBeVisible();
 
   await page.getByRole("button", { name: "New board" }).click();
@@ -752,10 +744,12 @@ test("an owner signs in and makes a board; a guest joins by link and plays", asy
   await expect(onBoard(page, "Hello table")).toBeVisible();
   await expect(page).toHaveTitle("Mörk Borg night");
 
-  await front.getByLabel("Signed in as Ada Lovelace", { exact: true }).click();
+  await front.getByLabel(signedInAsOwner, { exact: true }).click();
   await front.getByRole("button", { name: "Sign out" }).click();
   await expect(front).toHaveURL(`${STANDALONE}/`);
-  await expect(front.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(
+    front.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }),
+  ).toBeVisible();
   await front.goto(`${STANDALONE}/boards`);
   await expect(front.getByRole("link", { name: "Sign in" })).toBeVisible();
 

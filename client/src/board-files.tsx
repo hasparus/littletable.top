@@ -125,12 +125,14 @@ export function BoardFileMenuItems() {
         label={copy.boardFileDownload}
         onSelect={() => void downloadTldr(editor, flow)}
       />
-      <TldrawUiMenuItem
-        disabled={importing}
-        id="board-file-import"
-        label={copy.boardFileImport}
-        onSelect={() => files.chooseImportFile?.()}
-      />
+      {!files.keepFirstPage && (
+        <TldrawUiMenuItem
+          disabled={importing}
+          id="board-file-import"
+          label={copy.boardFileImport}
+          onSelect={() => files.chooseImportFile?.()}
+        />
+      )}
     </TldrawUiMenuGroup>
   );
 }

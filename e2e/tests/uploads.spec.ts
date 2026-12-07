@@ -105,7 +105,7 @@ test("a .tldr file opened on one screen reaches the other whole, and comes back 
 }, testInfo) => {
   await collectCspViolations(page);
   await page.goto(`${STANDALONE}/`);
-  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }).click();
   await signInAs(page, "Grace Hopper");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page).toHaveURL(ON_BOARD);

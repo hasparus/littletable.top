@@ -106,8 +106,15 @@ body:has([data-landing-preview]) {
   margin-top: 12px;
 }
 :is([data-landing-preview], [data-public-board-note]) footer {
-  margin-top: 16px;
+  margin-top: 8px;
   color: var(--color-foreground-muted);
+  line-height: 1.25;
+}
+
+:is([data-landing-preview], [data-public-board-note]) footer a {
+  pointer-events: auto;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 @supports not (scale: calc(1px / 1px)) {
@@ -122,7 +129,7 @@ body:has([data-landing-preview]) {
   }
 
   [data-landing-preview] footer {
-    margin-top: calc(16em / 15);
+    margin-top: calc(8em / 15);
   }
 }
 

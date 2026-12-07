@@ -83,7 +83,7 @@ test("standalone: the account's picture is on the front page and on its boards",
   await collectCspViolations(page);
   const asked = requestsOf(page);
   await page.goto(`${STANDALONE}/`);
-  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.locator("[data-public-board-controls]").getByRole("link", { name: "Sign in" }).click();
   await signInAs(page, "Katherine Johnson");
   const mine = page.getByLabel("Signed in as Katherine Johnson", { exact: true });
   await expect(mine).toBeVisible();

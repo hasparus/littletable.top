@@ -83,7 +83,7 @@ function PanelButton({ name }: { name: IconName }) {
   );
 }
 
-function Layout({ page, size }: { page: string | null; size: Size }) {
+function Layout({ showPageMenu, size }: { showPageMenu: boolean; size: Size }) {
   const phone = size === "phone";
   return (
     <div className={ui("layout", ...(phone ? ["layout__mobile"] : []))} data-prerender-size={size}>
@@ -92,17 +92,17 @@ function Layout({ page, size }: { page: string | null; size: Size }) {
           <nav className={ui("menu-zone")}>
             <div className={ui("row")}>
               <IconButton name="menu" />
-              <div className={ui("popover")}>
-                <button
-                  className={ui("button", "button__menu", "page-menu__trigger")}
-                  type="button"
-                >
-                  <span className={ui("button__label")} data-prerender-page>
-                    {page}
-                  </span>
-                  <Glyph name="chevron-down" small />
-                </button>
-              </div>
+              {showPageMenu && (
+                <div className={ui("popover")}>
+                  <button
+                    className={ui("button", "button__menu", "page-menu__trigger")}
+                    type="button"
+                  >
+                    <span className={ui("button__label")} data-prerender-page />
+                    <Glyph name="chevron-down" small />
+                  </button>
+                </div>
+              )}
               {size === "desktop" && (
                 <div className={ui("row", "toolbar")}>
                   <QuickActions size={size} />
@@ -207,14 +207,12 @@ export type BoardPrerenderProps = {
   account: { href: string; label: string } | null;
   /** The chat button's name. */
   chat: string;
-  /** The current page's name, where the build knows it. */
-  page: string | null;
   share: string;
   /** Where tldraw's icon sheet is served. */
   sprite: string;
 };
 
-export function BoardPrerender({ account, chat, page, share, sprite }: BoardPrerenderProps) {
+export function BoardPrerender({ account, chat, share, sprite }: BoardPrerenderProps) {
   return (
     <Sprite value={sprite}>
       <div className="fixed inset-0" data-board-prerender>
@@ -223,7 +221,7 @@ export function BoardPrerender({ account, chat, page, share, sprite }: BoardPrer
             <div className="absolute inset-0 isolate" data-board-editor inert>
               <div className={TLDRAW_ROOT} data-prerender-theme>
                 {SIZES.map((size) => (
-                  <Layout key={size} page={page} size={size} />
+                  <Layout key={size} showPageMenu={account === null} size={size} />
                 ))}
               </div>
             </div>
