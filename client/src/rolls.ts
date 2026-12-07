@@ -1,3 +1,5 @@
+import type { Editor } from "tldraw";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { RollRequest } from "../../src/dice-notation";
@@ -5,6 +7,7 @@ import type { PassKeeper, Roll } from "./bootstrap";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { diceAreaAspect } from "./dice-area";
+import { diceColor } from "./dice-color";
 
 const LOG_LENGTH = 50;
 
@@ -24,7 +27,7 @@ const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" 
   (message as { type?: unknown }).type === "roll" &&
   typeof (message as { roll?: { id?: unknown } }).roll?.id === "number";
 
-export function useRolls(keeper: PassKeeper): Rolls {
+export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   const [log, setLog] = useState<Roll[]>([]);
   const [arrived, setArrived] = useState<Roll | null>(null);
   const seen = useRef(new Set<number>());
@@ -69,7 +72,11 @@ export function useRolls(keeper: PassKeeper): Rolls {
     async (roll: RollRequest): Promise<RollRefusal | null> => {
       try {
         const response = await request("/roll", {
-          body: JSON.stringify("aspect" in roll ? roll : { ...roll, aspect: diceAreaAspect() }),
+          body: JSON.stringify({
+            ...roll,
+            aspect: "aspect" in roll ? roll.aspect : diceAreaAspect(),
+            color: diceColor(editor),
+          }),
           headers: { "Content-Type": "application/json" },
           method: "POST",
         });
@@ -90,7 +97,7 @@ export function useRolls(keeper: PassKeeper): Rolls {
         return "failed";
       }
     },
-    [add, keeper, request],
+    [add, editor, keeper, request],
   );
 
   const receive = useCallback(

@@ -11,6 +11,7 @@ export type DiceLaunch = { vx: number; vz: number; x: number; z: number };
 export type Roll = {
   /** The thrower's width-to-height ratio, which shapes the tray. It is omitted from history. */
   aspect?: number;
+  color?: string;
   at: number;
   chat?: true;
   dice: Die[];
@@ -27,6 +28,7 @@ export type Roll = {
 
 export type RollRequest = ({ dice: number[]; launch?: DiceLaunch } | { expression: string }) & {
   aspect?: number;
+  color?: string;
 };
 
 type Rule = { count: number; kind: "dh" | "dl" | "kh" | "kl" };

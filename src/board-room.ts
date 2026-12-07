@@ -209,7 +209,7 @@ export class BoardRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS board (id INTEGER PRIMARY KEY CHECK (id = 1), link INTEGER NOT NULL)",
     );
     sql.exec(
-      "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER)",
+      "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER, color TEXT)",
     );
     addRollColumns(sql);
     this.ctx.storage.transactionSync(() => openChat(sql));
@@ -555,13 +555,13 @@ export class BoardRoom extends DurableObject<Env> {
     const { sql } = storage;
     const seed = drawSeed();
     const launch = "launch" in request ? request.launch : undefined;
-    const { aspect } = request;
+    const { aspect, color } = request;
     const text = expression?.trim();
     const { name, sub } = pass;
     const { roll, message } = storage.transactionSync(() => {
       const row = sql
         .exec(
-          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
           at,
           sub,
           name,
@@ -570,9 +570,11 @@ export class BoardRoom extends DurableObject<Env> {
           text ?? null,
           outcome === undefined ? null : JSON.stringify(outcome),
           inChat ? 1 : null,
+          color ?? null,
         )
         .one();
       const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
+      if (color !== undefined) roll.color = color;
       if (inChat) roll.chat = true;
       if (text !== undefined) roll.expression = text;
       if (aspect !== undefined) roll.aspect = aspect;
@@ -629,7 +631,7 @@ export class BoardRoom extends DurableObject<Env> {
     if (refusal !== null) return refusal;
     return this.ctx.storage.sql
       .exec(
-        "SELECT id, at, sub, name, dice, seed, expression, outcome, chat FROM rolls ORDER BY id",
+        "SELECT id, at, sub, name, dice, seed, expression, outcome, chat, color FROM rolls ORDER BY id",
       )
       .toArray()
       .map((row) => {
@@ -641,6 +643,7 @@ export class BoardRoom extends DurableObject<Env> {
           seed: row.seed === null ? null : Number(row.seed),
           sub: String(row.sub),
         };
+        if (row.color !== null) roll.color = String(row.color);
         if (row.chat === 1) roll.chat = true;
         if (row.expression !== null) roll.expression = String(row.expression);
         if (row.outcome !== null) roll.outcome = JSON.parse(String(row.outcome));
@@ -654,13 +657,13 @@ export class BoardRoom extends DurableObject<Env> {
     return recentChat(this.ctx.storage.sql);
   }
 
-  sendChat(pass: Pass, text: string, aspect?: number) {
+  sendChat(pass: Pass, text: string, appearance: Pick<RollRequest, "aspect" | "color"> = {}) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
     if (!this.chatWindows.take(pass.sub, MAX_CHAT_MESSAGES_PER_MINUTE, 60_000)) return "too-fast";
     const expression = rollCommand(text);
     if (expression !== null) {
-      const result = this.rollWithChat(pass, { aspect, expression }, true);
+      const result = this.rollWithChat(pass, { ...appearance, expression }, true);
       if ("refusal" in result) return result.refusal;
       return "error" in result ? result : result.message!;
     }

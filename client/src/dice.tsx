@@ -41,6 +41,7 @@ function LogEntry({ copy, locale, roll }: { copy: Copy; locale: string; roll: Ro
         <p className="flex min-w-0 max-w-full flex-wrap gap-0.5">
           {roll.dice.map((die, index) => (
             <DieShape
+              color={roll.color}
               copy={copy}
               dropped={!kept[index]}
               fate={die.fate}

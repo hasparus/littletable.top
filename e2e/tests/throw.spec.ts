@@ -84,6 +84,9 @@ test("a roll lands the same on two screens and leaves with its toast", async ({
   const boardUrl = await startBoard(page);
   const guest = await guestOn(browser, boardUrl);
 
+  await page.getByRole("button", { exact: true, name: "Styles" }).click();
+  await page.getByRole("radio", { name: /Red/u }).click();
+  await page.getByRole("button", { exact: true, name: "Styles" }).click();
   await roll(page, [4, 6, 8, 10, 12, 20, 100]);
   const shots: Buffer[] = [];
   for (const [name, screen] of [
@@ -93,6 +96,10 @@ test("a roll lands the same on two screens and leaves with its toast", async ({
     await expect(diceCanvas(screen)).toBeVisible();
     await expect(toast(screen)).toBeVisible();
     await expect(toast(screen)).toContainText("Ada");
+    await expect(toast(screen).getByRole("img").first().locator("polygon")).toHaveCSS(
+      "fill",
+      "rgb(224, 49, 49)",
+    );
     // WARNING: Hide the board during pixel comparisons so the other browser’s cursor cannot affect them.
     await setVisibility(screen.locator(".tl-container"), "hidden");
     const shot = await shoot(tray(screen));

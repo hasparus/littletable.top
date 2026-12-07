@@ -1,3 +1,5 @@
+import type { Editor } from "tldraw";
+
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { PassKeeper } from "./bootstrap";
@@ -14,6 +16,7 @@ import { Avatar } from "./avatar";
 import { ChatWindow } from "./chat-window";
 import { colorFor } from "./colors";
 import { diceAreaAspect } from "./dice-area";
+import { diceColor } from "./dice-color";
 import { notationMessage } from "./dice-labels";
 import { Icon } from "./icons";
 import { PingLine } from "./pings";
@@ -27,7 +30,7 @@ const isChatMessage = (event: unknown): event is { message: ChatMessage; type: "
   (event as { type?: unknown }).type === "chat" &&
   typeof (event as { message?: { id?: unknown } }).message?.id === "number";
 
-export function useChat(keeper: PassKeeper) {
+export function useChat(keeper: PassKeeper, editor: Editor | null) {
   const enabled = !keeper.secret;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [load, setLoad] = useState<"failed" | "loading" | "ready">("loading");
@@ -79,9 +82,14 @@ export function useChat(keeper: PassKeeper) {
   const send = useCallback(
     async (text: string): Promise<Refusal | null> => {
       try {
-        const aspect = rollCommand(text) === null ? undefined : diceAreaAspect();
-        const query = aspect === undefined ? "" : `?aspect=${aspect}`;
-        const response = await request({ body: text, method: "POST" }, query);
+        const query = new URLSearchParams();
+        if (rollCommand(text) !== null) {
+          const aspect = diceAreaAspect();
+          const color = diceColor(editor);
+          if (aspect !== undefined) query.set("aspect", String(aspect));
+          if (color !== undefined) query.set("color", color);
+        }
+        const response = await request({ body: text, method: "POST" }, `?${query}`);
         if (response.status === 429) return "too-fast";
         if (response.status === 400) {
           const body: { error?: unknown } | null = await response.json().catch(() => null);
@@ -94,7 +102,7 @@ export function useChat(keeper: PassKeeper) {
         return "failed";
       }
     },
-    [add, request],
+    [add, editor, request],
   );
 
   const receive = useCallback(

@@ -2,11 +2,13 @@ import type { DiceMark } from "../../src/dice-evaluation";
 import type { Copy } from "./copy";
 
 import { dieLabel, fill } from "./copy";
+import { numeralColor } from "./dice-color";
 
 type Tone = "quiet" | "soft" | "solid";
 type Size = "lg" | "md" | "sm" | "xs";
 
 export type DieShapeProps = {
+  color?: string;
   copy: Copy;
   dropped?: boolean;
   fate?: boolean;
@@ -117,24 +119,31 @@ export function DieShape({ dropped = false, size = "md", ...die }: DieShapeProps
     dropped,
   });
   const { y } = outline.text;
+  const ink = die.color && numeralColor(die.color);
   return (
     <svg
       aria-label={label}
       className={`${SIZES[size]} aspect-square shrink-0 data-dropped:opacity-60`}
       data-dropped={dropped ? "" : undefined}
+      style={{ color: die.color }}
       role="img"
       viewBox="0 0 32 32"
     >
-      <Silhouette className={`${stroke} ${OUTLINE_STROKE}`} sides={silhouetteSides} />
+      <Silhouette
+        className={`${stroke} ${OUTLINE_STROKE} ${die.color ? "fill-current!" : ""}`}
+        sides={silhouetteSides}
+      />
       {outline.ticks !== undefined && (
         <path
           className={`${colours.tick} fill-none stroke-[1.5]`}
+          style={{ stroke: ink }}
           d={outline.ticks}
           strokeLinecap="round"
         />
       )}
       <text
         className={`${colours.text} font-bold tabular-nums`}
+        style={{ fill: ink }}
         dy="0.35em"
         fontSize={fontSize}
         textAnchor="middle"

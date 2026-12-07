@@ -1,3 +1,5 @@
+import { T } from "@tldraw/validate";
+
 import type { DiceLaunch } from "./dice-notation";
 import type { Json } from "./json";
 
@@ -31,6 +33,12 @@ export function parseAspect(value: Json | undefined) {
   return aspect >= MIN_TRAY_ASPECT && aspect <= MAX_TRAY_ASPECT ? aspect : null;
 }
 
+/** The resolved pen stroke is shared as a six-digit RGB color. */
+export function parseDiceColor(value: Json | undefined) {
+  if (value === undefined) return;
+  return T.string.isValid(value) && /^#[0-9a-f]{6}$/iu.test(value) ? value : null;
+}
+
 /** Draws an animation seed independently of the dice values. */
 export function drawSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]!;
@@ -43,6 +51,7 @@ export function addRollColumns(sql: SqlStorage) {
       .toArray()
       .map(({ name }) => name),
   );
+  if (!columns.has("color")) sql.exec("ALTER TABLE rolls ADD COLUMN color TEXT");
   if (!columns.has("seed")) sql.exec("ALTER TABLE rolls ADD COLUMN seed INTEGER");
   if (!columns.has("expression")) sql.exec("ALTER TABLE rolls ADD COLUMN expression TEXT");
   if (!columns.has("outcome")) sql.exec("ALTER TABLE rolls ADD COLUMN outcome TEXT");

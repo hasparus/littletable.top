@@ -27,12 +27,12 @@ export type Pose = {
 
 export type Renderer = {
   dispose: () => void;
-  draw: (poses: Pose[], tray: Tray, dark: boolean) => void;
+  draw: (poses: Pose[], tray: Tray, look: Look, dark: boolean) => void;
   /**
    * Sends a model to the GPU and draws it once, leaving the canvas empty. Returns false when the
    * model was already there.
    */
-  prepare: (model: Model) => boolean;
+  prepare: (model: Model, look: Look) => boolean;
   tier: Tier;
 };
 
@@ -317,7 +317,7 @@ function contextOf(canvas: HTMLCanvasElement, forced: Tier | null) {
 
 export function createRenderer(
   canvas: HTMLCanvasElement,
-  { look, onRestored, tier: forced }: { look: Look; onRestored: () => void; tier: Tier | null },
+  { onRestored, tier: forced }: { onRestored: () => void; tier: Tier | null },
 ): Renderer {
   const { gl, tier } = contextOf(canvas, forced);
   const full = tier === "full";
@@ -465,7 +465,7 @@ export function createRenderer(
     );
   };
 
-  const draw = (poses: Pose[], tray: Tray, dark: boolean) => {
+  const draw = (poses: Pose[], tray: Tray, look: Look, dark: boolean) => {
     if (lost) return;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -544,11 +544,12 @@ export function createRenderer(
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
     draw,
-    prepare: (model) => {
+    prepare: (model, look) => {
       if (lost || uploaded.has(model)) return false;
       draw(
         [{ dimmed: 0, model, position: [0, 0, 0], rotation: [0, 0, 0, 1], size: 1 }],
         BASE_TRAY,
+        look,
         false,
       );
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
