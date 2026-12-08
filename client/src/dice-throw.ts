@@ -15,7 +15,6 @@ import {
 import {
   BASE_TRAY,
   FRAME_STRIDE,
-  type NearbyDie,
   simulation,
   type Simulation,
   type Throw,
@@ -90,7 +89,6 @@ export function numbering(kind: DieKind, rotation: Quat, value: number): Quat {
 }
 
 export type Planned = { bodies: ThrownDie[]; numbering: Quat[]; thrown: Throw };
-const IDENTITY: Quat = [0, 0, 0, 1];
 
 /** Corrects the d100 orientation so the result is centred in its camera projection. */
 export function cameraFacingOf({ bodies, thrown }: Planned, eye: Vec): (Quat | null)[] {
@@ -113,29 +111,23 @@ export function finalRotation(thrown: Throw, index: number): Quat {
 export function throwDice(
   dice: Die[],
   seed: number,
-  {
-    launch,
-    nearby = [],
-    size,
-    tray = BASE_TRAY,
-  }: { launch?: DiceLaunch; nearby?: NearbyDie[]; size?: number; tray?: Tray } = {},
+  { launch, tray = BASE_TRAY }: { launch?: DiceLaunch; tray?: Tray } = {},
 ): { advance: Simulation["advance"]; planned: () => Planned } {
   const bodies = bodiesOf(dice);
   const run = simulation(
     bodies.map((body) => body.kind),
     seed,
-    { launch, nearby, size, tray },
+    { launch, tray },
   );
   return {
     advance: run.advance,
     planned: () => {
       const thrown = run.result();
       return {
-        bodies: [...bodies, ...nearby.map(({ kind }) => ({ kind, value: 0 }))],
-        numbering: [
-          ...bodies.map((body, i) => numbering(body.kind, finalRotation(thrown, i), body.value)),
-          ...nearby.map(() => IDENTITY),
-        ],
+        bodies,
+        numbering: bodies.map((body, i) =>
+          numbering(body.kind, finalRotation(thrown, i), body.value),
+        ),
         thrown,
       };
     },

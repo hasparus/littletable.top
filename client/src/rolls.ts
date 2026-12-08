@@ -5,19 +5,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { RollRequest } from "../../src/dice-notation";
 import type { PassKeeper, Roll } from "./bootstrap";
+import type { TraySnapshot } from "./dice-world";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { LIVE_DICE_MS } from "../../src/limits";
 import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
 import { gizmoSoundsEnabled } from "./gizmo-feedback";
-
+type TrayHistory = { base: TraySnapshot; events: Roll[]; now: number };
+export type BoardTray = {
+  base: TraySnapshot;
+  events: Roll[];
+  serverTime: number;
+  received: number;
+};
 const LOG_LENGTH = 50;
 export type RollRefusal = ExpressionError | "failed" | "too-fast";
 
 export type Rolls = {
   active: Roll[];
-  live: Roll[];
+  tray: BoardTray | null;
+  refreshTray: () => void;
   log: Roll[];
   receive: (message: unknown) => void;
   roll: (roll: RollRequest) => Promise<RollRefusal | null>;
@@ -33,22 +41,35 @@ const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" 
 export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   const [log, setLog] = useState<Roll[]>([]);
   const [active, setActive] = useState<Roll[]>([]);
-  const [live, setLive] = useState<Roll[]>([]);
+  const [tray, setTray] = useState<BoardTray | null>(null);
+  const lastSync = useRef(-Infinity);
   const seen = useRef(new Set<number>());
   const latestByPlayer = useRef(new Map<string, number>());
 
   // WARNING: A roll can arrive through the response, a room message, and the log. Keep each ID only once.
   const add = useCallback((rolls: Roll[], announce: boolean) => {
-    const fresh: Roll[] = [];
-    for (const roll of rolls) {
-      if (seen.current.has(roll.id)) continue;
-      seen.current.add(roll.id);
-      fresh.push({ ...roll, color: savedDiceColor(roll.color) });
-    }
-    if (fresh.length === 0) return;
-    setLog((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
+    const received = performance.now();
+    const records = rolls.map((roll) => ({ ...roll, color: savedDiceColor(roll.color) }));
+    setLog((current) => {
+      const log = new Map(current.map((roll) => [roll.id, roll]));
+      for (const roll of records) log.set(roll.id, roll);
+      return [...log.values()].sort((a, b) => a.id - b.id).slice(-LOG_LENGTH);
+    });
     if (!announce) return;
-    setLive((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
+    const fresh = records.filter((roll) => !seen.current.has(roll.id));
+    if (fresh.length === 0) return;
+    for (const roll of fresh) seen.current.add(roll.id);
+    setTray((previous) => {
+      const current = previous ?? {
+        base: { id: 0, frame: 0, dice: [] },
+        events: [],
+        serverTime: fresh[0]!.at,
+        received,
+      };
+      const events = new Map(current.events.map((roll) => [roll.id, roll]));
+      for (const roll of fresh) if (roll.id > current.base.id) events.set(roll.id, roll);
+      return { ...current, events: [...events.values()].sort((a, b) => a.id - b.id) };
+    });
     const arriving = new Map<string | number, Roll>();
     for (const roll of fresh) {
       if (roll.rerollOf !== undefined) {
@@ -68,16 +89,6 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     );
   }, []);
 
-  useEffect(() => {
-    if (live.length === 0) return;
-    const expires = Math.min(...live.map(({ at }) => at + LIVE_DICE_MS));
-    const timer = setTimeout(
-      () => setLive((current) => current.filter(({ at }) => Date.now() - at < LIVE_DICE_MS)),
-      Math.max(0, expires - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [live]);
-
   const request = useCallback(
     async (path: string, init: RequestInit = {}) =>
       fetch(`${keeper.room}${path}`, {
@@ -87,6 +98,56 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     [keeper],
   );
 
+  const refreshTray = useCallback(async () => {
+    try {
+      const response = await request("/rolls?tray=1");
+      if (!response.ok) return;
+      const { base, events, now } = (await response.json()) as TrayHistory;
+      const received = performance.now();
+      if (!base || !Array.isArray(events) || now < lastSync.current) return;
+      lastSync.current = now;
+      const last = events.at(-1)?.id ?? base.id;
+      setTray((current) => {
+        const newer =
+          current?.events.filter((roll) => roll.id > last && roll.at + LIVE_DICE_MS > now) ?? [];
+        return { base, events: [...events, ...newer], serverTime: now, received };
+      });
+    } catch (error) {
+      console.error("board: dice tray did not load", error);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    if (!tray) return;
+    const latest = tray.events.at(-1);
+    if (!latest) return;
+    const age = tray.serverTime + performance.now() - tray.received - latest.at;
+    const timer = setTimeout(
+      () => {
+        setTray((current) =>
+          current === tray
+            ? { ...tray, base: { id: latest.id, frame: 0, dice: [] }, events: [] }
+            : current,
+        );
+      },
+      Math.max(100, LIVE_DICE_MS - age + 1),
+    );
+    return () => clearTimeout(timer);
+  }, [tray]);
+  useEffect(() => {
+    if (
+      tray &&
+      (tray.events.length > 32 ||
+        tray.events.some(
+          (r, i) =>
+            (i > 0 && r.id !== tray.events[i - 1]!.id + 1) ||
+            (i === 0 && tray.base.id !== 0 && r.id !== tray.base.id + 1),
+        ))
+    ) {
+      const timer = setTimeout(() => void refreshTray(), 150);
+      return () => clearTimeout(timer);
+    }
+  }, [refreshTray, tray]);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -130,7 +191,8 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
           return EXPRESSION_ERRORS.find((error) => error === body?.error) ?? "failed";
         }
         if (!response.ok) throw new Error(`status ${response.status}`);
-        add([(await response.json()) as Roll], true);
+        const accepted: Roll = await response.json();
+        add([accepted], true);
         return null;
       } catch (error) {
         console.error("board: roll failed", error);
@@ -151,7 +213,7 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   }, []);
 
   return useMemo(
-    () => ({ active, live, log, receive, roll, settle }),
-    [active, live, log, receive, roll, settle],
+    () => ({ active, tray, refreshTray, log, receive, roll, settle }),
+    [active, tray, refreshTray, log, receive, roll, settle],
   );
 }

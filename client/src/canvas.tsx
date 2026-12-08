@@ -61,11 +61,12 @@ function BoardRolls({
 }) {
   return (
     <>
-      {editorLayer !== null && (rolls.active.length > 0 || rolls.live.length > 0) && (
-        <Suspense fallback={null}>
-          <DiceStage copy={copy} editorLayer={editorLayer} rolls={rolls} />
-        </Suspense>
-      )}
+      {editorLayer !== null &&
+        (rolls.active.length > 0 || (rolls.tray?.events.length ?? 0) > 0) && (
+          <Suspense fallback={null}>
+            <DiceStage copy={copy} editorLayer={editorLayer} rolls={rolls} />
+          </Suspense>
+        )}
       <div aria-live="polite" className="sr-only">
         {rolls.active.map((roll) => (
           <div key={roll.id}>{rollSentence(copy, roll)}</div>
@@ -187,6 +188,10 @@ export function BoardCanvas({
   });
   const usable = active && store.status === "synced-remote";
   const online = usable && store.connectionStatus === "online";
+  const { refreshTray } = rolls;
+  useEffect(() => {
+    if (online) void refreshTray();
+  }, [online, refreshTray]);
   useEffect(() => (usable ? warmUpDice() : undefined), [usable]);
   // WARNING: Fetch the files cookie before any panel needs to display authenticated images.
   useEffect(() => {

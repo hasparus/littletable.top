@@ -64,6 +64,4 @@ export function addRollColumns(sql: SqlStorage) {
   if (!columns.has("expression")) sql.exec("ALTER TABLE rolls ADD COLUMN expression TEXT");
   if (!columns.has("outcome")) sql.exec("ALTER TABLE rolls ADD COLUMN outcome TEXT");
   if (!columns.has("chat")) sql.exec("ALTER TABLE rolls ADD COLUMN chat INTEGER");
-  if (!columns.has("reroll_of")) sql.exec("ALTER TABLE rolls ADD COLUMN reroll_of INTEGER");
-  if (!columns.has("reroll_index")) sql.exec("ALTER TABLE rolls ADD COLUMN reroll_index INTEGER");
 }

@@ -171,6 +171,19 @@ describe("rolling", () => {
     expect(log[0]).toEqual(original);
   });
 
+  it("rejects a stale pickup when the tray is full and the original die has left", async () => {
+    const board = "full-dice-tray";
+    const post = async (player: number, body: unknown) =>
+      call(`/rooms/${board}/roll`, await pass({ board, sub: "g:" + player }), {
+        body: JSON.stringify(body),
+        method: "POST",
+      });
+    const first: Roll = await (await post(1, { dice: [6] })).json();
+    for (const player of [2, 3, 4])
+      expect((await post(player, { dice: Array.from({ length: 20 }, () => 6) })).status).toBe(200);
+    expect((await post(5, { rerollOf: { id: first.id, index: 0 }, dice: [6] })).status).toBe(409);
+  });
+
   it("throws a chat roll on the tray shape the sender asks for", async () => {
     const board = "chat-tray-aspect";
     const token = await pass({ board });

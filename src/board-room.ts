@@ -31,6 +31,7 @@ import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
+import { DiceWorld, dieOnTray, type TraySnapshot } from "../client/src/dice-world";
 import { LANDING_PAGE_NAME } from "../client/src/front-copy";
 import { AVATAR, copyAvatar, hostRule, logAvatar } from "./avatars";
 import { type BoardColor, isBoardColor } from "./board-palette";
@@ -210,7 +211,7 @@ export class BoardRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS board (id INTEGER PRIMARY KEY CHECK (id = 1), link INTEGER NOT NULL)",
     );
     sql.exec(
-      "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER, color TEXT, reroll_of INTEGER, reroll_index INTEGER)",
+      "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER, color TEXT)",
     );
     addRollColumns(sql);
     this.ctx.storage.transactionSync(() => openChat(sql));
@@ -545,26 +546,13 @@ export class BoardRoom extends DurableObject<Env> {
     const { storage } = this.ctx;
     const { sql } = storage;
     const rerollOf = "rerollOf" in request ? request.rerollOf : undefined;
+    const journal = this.trayJournal(at);
     let { color } = request;
     if (rerollOf !== undefined && "dice" in request) {
-      // WARNING: Check and record the pickup in the same synchronous room turn.
-      const source = sql
-        .exec<{ color: string | null; dice: string }>(
-          `SELECT source.color, source.dice FROM rolls AS source
-           WHERE source.id = ? AND source.at > ? AND NOT EXISTS (
-             SELECT 1 FROM rolls AS newer
-             WHERE newer.reroll_of = source.id AND newer.reroll_index = ?
-           )`,
-          rerollOf.id,
-          at - LIVE_DICE_MS,
-          rerollOf.index,
-        )
-        .toArray()[0];
-      const sourceDice: Roll["dice"] = source ? JSON.parse(source.dice) : [];
-      const die = sourceDice[rerollOf.index];
-      if (!source || !die || request.dice.length !== 1 || die.sides !== request.dice[0] || die.fate)
+      const picked = dieOnTray(journal, rerollOf, at);
+      if (!picked || request.dice.length !== 1 || picked.sides !== request.dice[0])
         return { error: "stale-roll" };
-      color = source.color ?? undefined;
+      color = picked.color;
     }
 
     let dice: Roll["dice"];
@@ -585,7 +573,7 @@ export class BoardRoom extends DurableObject<Env> {
     const { roll, message } = storage.transactionSync(() => {
       const row = sql
         .exec(
-          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat, color, reroll_of, reroll_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
           at,
           sub,
           name,
@@ -595,8 +583,6 @@ export class BoardRoom extends DurableObject<Env> {
           outcome === undefined ? null : JSON.stringify(outcome),
           inChat ? 1 : null,
           color ?? null,
-          rerollOf?.id ?? null,
-          rerollOf?.index ?? null,
         )
         .one();
       const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
@@ -607,6 +593,14 @@ export class BoardRoom extends DurableObject<Env> {
       if (launch !== undefined) roll.launch = launch;
       if (rerollOf !== undefined) roll.rerollOf = rerollOf;
       if (outcome !== undefined) roll.outcome = outcome;
+      if (journal.events.length >= 8) {
+        const world = new DiceWorld();
+        world.restore(journal.base);
+        world.add(journal.events.shift()!);
+        journal.base = world.snapshot();
+      }
+      journal.events.push(roll);
+      storage.kv.put("dice-tray", journal);
       sql.exec("DELETE FROM rolls WHERE id <= ?", roll.id - ROLL_LOG_LENGTH);
       const message =
         inChat && text !== undefined && outcome !== undefined
@@ -664,6 +658,19 @@ export class BoardRoom extends DurableObject<Env> {
       room.sendCustomMessage(session.sessionId, { id, type: "pin" });
     }
     return null;
+  }
+
+  private trayJournal(now: number) {
+    const saved = this.ctx.storage.kv.get<{ base: TraySnapshot; events: Roll[] }>("dice-tray");
+    if (saved && (saved.events.at(-1)?.at ?? 0) + LIVE_DICE_MS > now) return saved;
+    return { base: new DiceWorld().snapshot(), events: [] as Roll[] };
+  }
+
+  rollTray(pass: Pass) {
+    const refusal = this.admit(pass);
+    if (refusal !== null) return refusal;
+    const now = Date.now();
+    return { ...this.trayJournal(now), now };
   }
 
   rolls(pass: Pass): Refusal | Roll[] {
@@ -731,7 +738,10 @@ export class BoardRoom extends DurableObject<Env> {
     if (this.admit(pass) !== null) return null;
     const { sql } = this.ctx.storage;
     const [known] = sql
-      .exec("SELECT source, avatar, checked_at FROM people WHERE sub = ?", pass.sub)
+      .exec<{ source: string | null; avatar: string | null; checked_at: number }>(
+        "SELECT source, avatar, checked_at FROM people WHERE sub = ?",
+        pass.sub,
+      )
       .toArray();
     const now = Date.now();
     let avatar: string | null = null;
@@ -741,9 +751,9 @@ export class BoardRoom extends DurableObject<Env> {
       avatar = AVATAR.test(pass.avatar) ? pass.avatar : null;
     } else if (
       known?.source === pass.avatar &&
-      (known.avatar !== null || now - (known.checked_at as number) < AVATAR_RETRY_MS)
+      (known.avatar !== null || now - known.checked_at < AVATAR_RETRY_MS)
     ) {
-      return known.avatar as string | null;
+      return known.avatar;
     } else {
       const copy = await copyAvatar({
         bucket: this.env.Files,

@@ -34,7 +34,10 @@ const isRollRequest = (request: Request) =>
 
 // WARNING: Disable animations in tray screenshots so a fading control cannot break the pixel comparison.
 const shoot = async (target: Locator): Promise<Buffer> =>
-  target.screenshot({ animations: "disabled" });
+  target.screenshot({
+    animations: "disabled",
+    style: "[data-dice-toast] { visibility: hidden !important }",
+  });
 
 async function shows(target: Locator, expected: Buffer): Promise<boolean> {
   const shot = await shoot(target);
@@ -169,7 +172,7 @@ test("a roll lands the same on two screens and its toast can be dismissed", asyn
   await expect(log.getByRole("listitem")).toHaveCount(1);
   await closeSheet(page, "Roll log");
   await closeSheet(page, "Dice");
-  await expect(tray(page)).toHaveCount(0);
+  await expect(tray(page).locator("[data-die-object]")).toHaveCount(7);
   await expect(toast(page)).toHaveCount(0);
 
   await expectNoCspViolations(page);
@@ -215,12 +218,14 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
     const xs = boxes.map(({ x }) => x);
     const left = Math.min(...xs);
     const width = Math.max(...xs) - left;
-    return boxes.map(({ x, y }) => ({ x: (x - left) / width, y: (y - boxes[0]!.y) / width }));
+    const top = Math.min(...boxes.map(({ y }) => y));
+    return boxes.map(({ x, y }) => ({ x: (x - left) / width, y: (y - top) / width }));
   };
   const watched = placesWithinSpread(await centres(phone));
-  for (const [index, { x, y }] of placesWithinSpread(desktop).entries()) {
-    expect(watched[index]!.x).toBeCloseTo(x, 1);
-    expect(watched[index]!.y).toBeCloseTo(y, 1);
+  for (const { x, y } of placesWithinSpread(desktop)) {
+    const index = watched.findIndex((die) => Math.hypot(die.x - x, die.y - y) < 0.01);
+    expect(index).toBeGreaterThanOrEqual(0);
+    watched.splice(index, 1);
   }
   await expectNoCspViolations(page);
   await expectNoCspViolations(phone);
@@ -237,7 +242,7 @@ test("a Fate roll leaves the physical dice on the tray", async ({ page }) => {
         "  const control = document.createElement('button');",
         "  control.dataset.dieObject = '';",
         "  control.textContent = 'Roll this die again';",
-        "  return { roll() { host.append(control); }, retain() {}, dispose() { control.remove(); } };",
+        "  return { sync(history, input) { host.append(control); for(const roll of history.events) input.settled(roll.id); }, dispose() { control.remove(); } };",
         "}",
       ].join("\n"),
     }),
@@ -598,6 +603,7 @@ test("players share one tray and can reroll another player's die without cloning
   const boardUrl = await startBoard(page);
   const guest = await guestOn(browser, boardUrl);
   try {
+    await guest.clock.setFixedTime(new Date(Date.now() + 120_000));
     const [adaDice, beaDice] = await Promise.all([fillPool(page, [20, 8]), fillPool(guest, [6])]);
     await Promise.all([
       adaDice.getByRole("button", { name: "Roll d8 + d20", exact: true }).click(),
@@ -894,5 +900,54 @@ test("the toast gives its row to the dice before the roller's name", async ({ br
       await expect(toast(screen)).toHaveCount(0);
     }
     await screen.context().close();
+  }
+});
+
+test("late room events converge and a sleeping tray schedules no animation frames", async ({
+  browser,
+  page,
+}) => {
+  const held: (() => void)[] = [];
+  const delayed = Promise.withResolvers<null>();
+  let delay = true;
+  await page.routeWebSocket(/\/connect/u, (socket) => {
+    const room = socket.connectToServer();
+    room.onMessage((message) => {
+      const data = String(message);
+      if (delay && data.includes('"type":"roll"') && data.includes('"name":"Bea"')) {
+        held.push(() => socket.send(message));
+        delayed.resolve(null);
+      } else socket.send(message);
+    });
+  });
+  const url = await startBoard(page);
+  const guest = await guestOn(browser, url);
+  try {
+    await roll(guest, [6]);
+    await delayed.promise;
+    await roll(page, [20]);
+    await expect(tray(page).getByRole("button", { name: "Roll d20 again" })).toBeVisible();
+    delay = false;
+    for (const deliver of held) deliver();
+    for (const screen of [page, guest])
+      await expect(tray(screen).locator("[data-die-object]")).toHaveCount(2);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+    const sceneRan = async () =>
+      (await cdp.send("Profiler.takePreciseCoverage")).result.some(
+        (script) =>
+          script.url.includes("/dice-scene-") &&
+          script.functions.some((fn) => fn.ranges.some((range) => range.count > 0)),
+      );
+    await sceneRan();
+    await page.waitForTimeout(350);
+    expect(await sceneRan()).toBe(false);
+    await roll(guest, [8]);
+    await expect(tray(page).locator("[data-die-object]")).toHaveCount(3);
+    expect(await sceneRan()).toBe(true);
+    await cdp.detach();
+  } finally {
+    await guest.context().close();
   }
 });

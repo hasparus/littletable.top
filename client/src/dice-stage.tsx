@@ -14,8 +14,7 @@ import type { Copy } from "./copy";
 import type { DiceThrow } from "./dice-scene";
 import type { RollRefusal, Rolls } from "./rolls";
 
-import { type RollResult, rollResult } from "../../src/dice-notation";
-import { DIE_SIDES, MAX_DICE } from "../../src/limits";
+import { canAnimate, type RollResult, rollResult } from "../../src/dice-notation";
 import { dieLabel, fill } from "./copy";
 import { DICE_AREA_CLASS } from "./dice-area";
 import { modifierLabel } from "./dice-labels";
@@ -32,7 +31,6 @@ const NAME_MIN_WIDTH = 56;
 const NAME_CLASS = "min-w-0 shrink truncate text-xs font-medium text-foreground-secondary";
 const RESTING_AFTER_MS = 4000;
 const SHOWN_FOR_MS = 60_000;
-const ANIMATED_SIDES = new Set<number>(DIE_SIDES);
 
 type DiceStageProps = { copy: Copy; editorLayer: HTMLElement; rolls: Rolls };
 
@@ -302,27 +300,14 @@ function ResultToast({
   );
 }
 
-function canAnimate(roll: Roll) {
-  return (
-    roll.dice.length > 0 &&
-    roll.dice.length <= MAX_DICE &&
-    roll.dice.every(
-      ({ fate, sides, value }) =>
-        !fate && ANIMATED_SIDES.has(sides) && value >= 1 && value <= sides,
-    )
-  );
-}
-
 export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
   const host = useRef<HTMLDivElement>(null);
   const thrown = useRef<Promise<DiceThrow> | null>(null);
-  const started = useRef(new Set<number>());
   const setHost = useCallback((element: HTMLDivElement | null) => {
     if (host.current === element) return;
     host.current = element;
     const previous = thrown.current;
     thrown.current = null;
-    started.current.clear();
     void previous?.then(
       (dice) => dice.dispose(),
       () => null,
@@ -333,8 +318,13 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
   const [refusal, setRefusal] = useState<RollRefusal | null>(null);
   const [failed, setFailed] = useState(false);
   const still = useMemo(() => prefersStill(), []);
-  const live = useMemo(() => rolls.live.filter(canAnimate), [rolls.live]);
-  const showTray = !still && !failed && !isDice3dDown() && live.length > 0;
+  const history = rolls.tray;
+  const showTray =
+    !still &&
+    !failed &&
+    !isDice3dDown() &&
+    history !== null &&
+    (history.base.dice.length > 0 || history.events.some(canAnimate));
   const { roll: onRoll } = rolls;
 
   useEffect(() => {
@@ -352,28 +342,22 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
     thrown.current ??= import("./dice-scene").then(({ createDiceThrow }) =>
       createDiceThrow(element, fail),
     );
-    const scene = thrown.current;
-    void scene.then((dice) => dice.retain(new Set(live.map(({ id }) => id))), fail);
-    for (const roll of live) {
-      if (started.current.has(roll.id)) continue;
-      started.current.add(roll.id);
-      void scene
-        .then(async (dice) => {
-          if (host.current !== element) return;
-          await dice.roll(roll, {
-            nameDie: (sides) => fill(copy.rollDieAgain, { die: dieLabel(copy, sides) }),
-            reroll: async (source, sides, aspect, launch) => {
-              setRefusal(null);
-              const reason = await onRoll({ aspect, dice: [sides], launch, rerollOf: source });
-              if (reason !== null && host.current === element) setRefusal(reason);
-              return reason === null;
-            },
-          });
-          finish(roll.id);
-        })
-        .catch(fail);
-    }
-  }, [copy, live, onRoll, showTray]);
+    void thrown.current
+      .then((dice) => {
+        if (host.current !== element || !history) return;
+        dice.sync(history, {
+          settled: finish,
+          nameDie: (sides) => fill(copy.rollDieAgain, { die: dieLabel(copy, sides) }),
+          reroll: async (source, sides, aspect, launch) => {
+            setRefusal(null);
+            const reason = await onRoll({ aspect, dice: [sides], launch, rerollOf: source });
+            if (reason !== null && host.current === element) setRefusal(reason);
+            return reason === null;
+          },
+        });
+      })
+      .catch(fail);
+  }, [copy, history, onRoll, showTray]);
 
   return (
     <>

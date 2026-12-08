@@ -54,7 +54,7 @@ const SMALLEST_BALL = 1;
 const SNAP_FRAMES = 12;
 const FLAT = 0.9994;
 
-type Body = {
+export type Body = {
   angular: Vec;
   asleep: boolean;
   ball: boolean;
@@ -87,8 +87,6 @@ const UP: Vec = [0, 1, 0];
 export type Throw = {
   /** Per die, FRAME_STRIDE numbers per frame at FPS. */
   frames: Float64Array[];
-  /** Strongest downward strike per frame, recorded by the floor solver. */
-  impacts?: number[];
   /** Time in seconds until every die slept, or the cap if the throw timed out. */
   settledAt: number;
   /** Per-die scale relative to its solid, reduced for crowded d100 rolls. */
@@ -97,37 +95,11 @@ export type Throw = {
   snapped: number;
 };
 
-export type NearbyDie = {
-  kind: DieKind;
-  position: Vec;
-  rotation: Quat;
-  size: number;
-  velocity?: Vec;
-};
-
-function nearbyBody({ kind, position, rotation, size, velocity }: NearbyDie): Body {
-  const shape = solid(kind);
-  const mean = ((shape.inradius + shape.radius) / 2) * size;
-  return {
-    angular: [0, 0, 0],
-    asleep: velocity === undefined,
-    ball: shape.ball,
-    invInertia: 1 / (0.4 * mean * mean),
-    position,
-    rotation,
-    size,
-    solid: shape,
-    sphere: sphereOf(shape) * size,
-    still: 0,
-    velocity: velocity ?? [0, 0, 0],
-  };
-}
-
 /**
  * Grows the base tray along one side until the tray and its margin have the given width-to-height
  * ratio. The thrower's screen then shows the dice at the same size as the base tray would.
  */
-export function trayOf(aspect: number | undefined) {
+export function trayOf(aspect?: number) {
   if (aspect === undefined) return BASE_TRAY;
   const across = BASE_TRAY.width + 2 * TRAY_MARGIN;
   const down = BASE_TRAY.depth + 2 * TRAY_MARGIN;
@@ -139,7 +111,7 @@ export function trayOf(aspect: number | undefined) {
 /** How far from the centre a flicked die may start, in die units. */
 export const flickReach = ({ depth, width }: Tray) => ({ x: width / 2 - 1.3, z: depth / 2 - 1.3 });
 
-function wallsOf({ depth, width }: Tray) {
+export function wallsOf({ depth, width }: Tray) {
   const walls: Wall[] = [
     { normal: [1, 0, 0], offset: -width / 2 },
     { normal: [-1, 0, 0], offset: -width / 2 },
@@ -206,7 +178,7 @@ function spawn(kinds: DieKind[], seed: number, tray: Tray): Body[] {
   });
 }
 
-function flatPose(body: Body): { dot: number; position: Vec; rotation: Quat } {
+export function flatPose(body: Body): { dot: number; position: Vec; rotation: Quat } {
   if (body.ball) {
     return {
       dot: 1,
@@ -354,11 +326,11 @@ function solvePair(pair: Pair, first: Body, second: Body) {
   second.velocity = add(second.velocity, scale(pair.normal, change));
 }
 
-function step(bodies: Body[], walls: Wall[]) {
+export function step(bodies: Body[], walls: Wall[]) {
   const contacts: Contact[] = [];
   for (const [index, body] of bodies.entries()) {
     if (body.asleep) continue;
-    body.velocity[1] = fallingSpeed(body.velocity[1]);
+    body.velocity = [body.velocity[0], fallingSpeed(body.velocity[1]), body.velocity[2]];
     wallContacts(body, index, walls, contacts);
     floorContacts(body, index, contacts);
   }
@@ -422,36 +394,37 @@ export type Simulation = {
   result: () => Throw;
 };
 
-/** Pausing at different deadlines produces the same recorded frames. */
-export function simulation(
+export function createBodies(
   kinds: DieKind[],
   seed: number,
-  {
-    launch,
-    nearby = [],
-    size,
-    tray = BASE_TRAY,
-  }: { launch?: DiceLaunch; nearby?: NearbyDie[]; size?: number; tray?: Tray } = {},
-): Simulation {
+  tray: Tray,
+  launch?: DiceLaunch,
+  size?: number,
+) {
   const bodies = spawn(kinds, seed, tray);
-  const walls = wallsOf(tray);
-  let impact = 0;
-  const impacts = [0];
-  const stepBodies = () => {
-    impact = Math.max(impact, step(bodies, walls));
-  };
   const die = bodies[0];
-  if (size !== undefined && die !== undefined) {
+  if (die && size !== undefined) {
     die.invInertia *= (die.size / size) ** 2;
     die.sphere *= size / die.size;
     die.size = size;
   }
-  if (launch !== undefined && bodies.length === 1 && die !== undefined) {
+  if (launch && die && bodies.length === 1) {
     const reach = flickReach(tray);
     die.position = [launch.x * reach.x, die.sphere + 0.9, launch.z * reach.z];
     die.velocity = [launch.vx * FLICK_SPEED, 2, launch.vz * FLICK_SPEED];
   }
-  bodies.push(...nearby.map(nearbyBody));
+  return bodies;
+}
+
+/** Pausing at different deadlines produces the same recorded frames. */
+export function simulation(
+  kinds: DieKind[],
+  seed: number,
+  { launch, tray = BASE_TRAY }: { launch?: DiceLaunch; tray?: Tray } = {},
+): Simulation {
+  const bodies = createBodies(kinds, seed, tray, launch);
+  const walls = wallsOf(tray);
+  const stepBodies = () => step(bodies, walls);
   const frames: number[][] = bodies.map(() => []);
   const record = () => {
     for (const [i, body] of bodies.entries()) frames[i]!.push(...body.position, ...body.rotation);
@@ -484,9 +457,7 @@ export function simulation(
     advance(deadline) {
       while (!done) {
         frame += 1;
-        impact = 0;
         advancePhysicsFrame(stepBodies);
-        impacts.push(impact);
         record();
         if (bodies.every((body) => body.asleep)) settledAt = frame / FPS;
         if (bodies.every((body) => body.asleep) || frame >= cap) finish();
@@ -496,7 +467,6 @@ export function simulation(
     },
     result: () => ({
       frames: frames.map((f) => Float64Array.from(f)),
-      impacts,
       settledAt,
       sizes: bodies.map((body) => body.size),
       snapped,

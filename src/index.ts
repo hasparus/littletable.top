@@ -391,6 +391,8 @@ async function rooms(
   const addressLimiter = board === PUBLIC_BOARD ? env.Limiter : undefined;
   if (action === "ping") return ping(request, room, pass, addressLimiter);
   if (request.method === "GET" && (action === "chat" || action === "rolls")) {
+    if (action === "rolls" && url.searchParams.has("tray"))
+      return answer(await room.rollTray(pass));
     const history = await (action === "chat" ? room.chatHistory(pass) : room.rolls(pass));
     return answer(
       config.mode === "standalone" && Array.isArray(history)

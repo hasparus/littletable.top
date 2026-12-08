@@ -54,6 +54,16 @@ const GROUP = /^(\d*)[dk](\d+)(?:(kh|kl|dh|dl|k)(\d+))?\s*/iu;
 const SIGNED_NUMBER = /^([+−-])\s*(\d+)\s*$/u;
 const SIDES: readonly number[] = DIE_SIDES;
 
+export function canAnimate(roll: Roll) {
+  return (
+    roll.dice.length > 0 &&
+    roll.dice.length <= MAX_DICE &&
+    roll.dice.every(
+      ({ fate, sides, value }) => !fate && SIDES.includes(sides) && value >= 1 && value <= sides,
+    )
+  );
+}
+
 export function parseNotation(expression: string): Notation | NotationError {
   if (expression.length > MAX_EXPRESSION_LENGTH) return "length";
   const groups: Group[] = [];

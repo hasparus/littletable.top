@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DieKind } from "../client/src/dice-solids";
+import type { Roll } from "../src/dice-notation";
 
 import { dot, multiply, normalize, rotate, sub } from "../client/src/dice-math";
 import {
@@ -9,7 +10,6 @@ import {
   FRAME_STRIDE,
   hashThrow,
   simulate,
-  simulation,
   type Tray,
   trayOf,
 } from "../client/src/dice-physics";
@@ -22,6 +22,7 @@ import {
   numbering,
   throwDice,
 } from "../client/src/dice-throw";
+import { DiceWorld, frameAt } from "../client/src/dice-world";
 
 // What can go wrong with the shared throw, and what guards it here:
 // - a die ends tilted, on an edge or leaning on another: "lies flat"
@@ -62,18 +63,6 @@ function lastPosition(frames: Float64Array): [number, number, number] {
 }
 
 describe("the shared throw", () => {
-  it("moves a die already on the tray when a new throw hits it", () => {
-    const y = solid("d6").inradius;
-    const run = simulation(["d6"], 7, {
-      launch: { x: -0.5, z: 0, vx: 0.6, vz: 0 },
-      nearby: [{ kind: "d6", position: [0, y, 0], rotation: [0, 0, 0, 1], size: 1 }],
-    });
-    run.advance(Number.POSITIVE_INFINITY);
-    const { frames, impacts } = run.result();
-    expect(lastPosition(frames[1]!)[0]).toBeGreaterThan(0.5);
-    expect(Math.max(...impacts!)).toBeGreaterThan(0.6);
-  });
-
   it.each(SEEDS)(
     "with seed %i leaves every die lying flat on a face, a ball on the floor",
     (seed) => {
@@ -352,5 +341,75 @@ describe("the shared throw", () => {
       "239f70ee",
       "7ebfc92c",
     ]);
+  });
+});
+
+describe("a running tray", () => {
+  const first: Roll = {
+    id: 10,
+    at: 1_000,
+    name: "Ada",
+    sub: "ada",
+    seed: 17,
+    dice: [{ sides: 6, value: 6 }],
+  };
+  const second: Roll = {
+    ...first,
+    id: 11,
+    at: 1050,
+    seed: 83,
+    launch: { x: -0.8, z: -0.8, vx: 0, vz: 0 },
+  };
+  it("adds a distant roll without changing a moving body's trajectory or losing its drop state", () => {
+    const control = new DiceWorld(),
+      shared = new DiceWorld();
+    const roll = { ...first, outcome: { total: 0, kept: [false] } };
+    for (const world of [control, shared]) world.add(roll);
+    control.advance(frameAt(second.at));
+    const original = shared.dice[0];
+    shared.add(second);
+    expect(shared.dice[0]).toBe(original);
+    for (let frame = frameAt(second.at); frame < frameAt(6000); frame++) {
+      shared.advance(frame);
+      control.advance(frame);
+      expect(shared.dice[0]).toEqual(control.dice[0]);
+    }
+    expect(shared.dice[0]).toMatchObject({
+      kept: false,
+      asleep: true,
+      settled: expect.any(Number),
+    });
+  });
+  it("wakes a resting die on contact and reuses the picked body on a reroll", () => {
+    const world = new DiceWorld();
+    world.add(first);
+    world.advance(frameAt(6000));
+    const die = world.dice[0]!,
+      [x, , z] = die.position,
+      reach = flickReach(BASE_TRAY);
+    world.add({
+      ...second,
+      at: 6000,
+      launch: { x: x / reach.x - 0.18, z: z / reach.z, vx: 1, vz: 0 },
+    });
+    world.advance(frameAt(10000));
+    expect(die.position[0] - x).toBeGreaterThan(0.5);
+    world.add({ ...second, id: 12, at: 10000, rerollOf: die.source });
+    expect(world.dice).toHaveLength(2);
+    expect(world.dice[1]).toBe(die);
+  });
+  it("recovers a moving tray from its checkpoint with identical collisions and expiry", () => {
+    const live = new DiceWorld();
+    live.add(first);
+    live.advance(frameAt(1040));
+    const observer = new DiceWorld();
+    observer.restore(structuredClone(live.snapshot()));
+    for (const world of [live, observer]) {
+      world.add(second);
+      world.advance(frameAt(7000));
+    }
+    expect(observer.snapshot()).toEqual(live.snapshot());
+    observer.advance(frameAt(62000));
+    expect(observer.dice).toHaveLength(0);
   });
 });
