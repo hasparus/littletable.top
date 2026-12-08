@@ -594,7 +594,7 @@ test("the hamburger menu paints above the visible dice tray", async ({ page }) =
 test("players share one tray and can reroll another player's die without cloning it", async ({
   browser,
   page,
-}) => {
+}, testInfo) => {
   const boardUrl = await startBoard(page);
   const guest = await guestOn(browser, boardUrl);
   try {
@@ -620,8 +620,18 @@ test("players share one tray and can reroll another player's die without cloning
       await expect(bea.getByRole("img", { name: /^d6:/u })).toBeVisible();
       expect(overlap(await boxOf(ada), await boxOf(bea))).toBe(false);
     }
-    const [adaTray, beaTray] = await Promise.all([shoot(tray(page)), shoot(tray(guest))]);
-    expect(adaTray.equals(beaTray)).toBe(true);
+    const shots: Buffer[] = [];
+    for (const [name, screen] of [
+      ["Ada", page],
+      ["Bea", guest],
+    ] as const) {
+      await setVisibility(screen.locator(".tl-container"), "hidden");
+      const shot = await shoot(tray(screen));
+      await testInfo.attach(`tray-${name}.png`, { body: shot, contentType: "image/png" });
+      shots.push(shot);
+      await setVisibility(screen.locator(".tl-container"), "");
+    }
+    expect(shots[0]!.equals(shots[1]!), "both screens show the same tray").toBe(true);
 
     const original = toast(guest).filter({ hasText: "Ada" });
     const labels = await dieLabels(original);

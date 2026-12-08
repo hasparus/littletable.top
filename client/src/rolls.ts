@@ -1,5 +1,6 @@
 import type { Editor } from "tldraw";
 
+import { unlock } from "cuelume";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { RollRequest } from "../../src/dice-notation";
@@ -9,6 +10,7 @@ import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expressi
 import { LIVE_DICE_MS } from "../../src/limits";
 import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
+import { gizmoSoundsEnabled } from "./gizmo-feedback";
 
 const LOG_LENGTH = 50;
 export type RollRefusal = ExpressionError | "failed" | "too-fast";
@@ -105,6 +107,8 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
 
   const roll = useCallback(
     async (roll: RollRequest): Promise<RollRefusal | null> => {
+      // WARNING: Mobile browsers need the gesture before the first delayed table impact.
+      if (navigator.maxTouchPoints > 0 && gizmoSoundsEnabled()) void unlock();
       try {
         const response = await request("/roll", {
           body: JSON.stringify({
