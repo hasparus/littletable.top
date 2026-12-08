@@ -138,8 +138,17 @@ test.describe("phone touch input", () => {
       globalThis.__editor.setCurrentTool("hand");
     });
 
+    await page.evaluate(() => {
+      const NativeAudio = globalThis.Audio;
+      globalThis.Audio = class extends NativeAudio {
+        constructor(src?: string) {
+          super(src);
+          this.addEventListener("playing", () => (document.body.dataset.soundPlayed = this.src));
+        }
+      };
+    });
     const sound = page.waitForResponse((response) =>
-      /\/assets\/explosion-fx-[\w-]+\.mp3$/u.test(new URL(response.url()).pathname),
+      new URL(response.url()).pathname.endsWith("/gizmos/explosion/explosion-fx.mp3"),
     );
     await boom.tap();
 
@@ -157,14 +166,40 @@ test.describe("phone touch input", () => {
       .toBe(true);
     const audio = await sound;
     expect(audio.ok()).toBe(true);
+    await expect(page.locator("body")).toHaveAttribute("data-sound-played", audio.url());
     await expectNoCspViolations(page);
   });
+});
+
+test("a workshop button can shake without requesting an explosion sound", async ({ page }) => {
+  const audio: string[] = [];
+  page.on("request", (r) => {
+    if (r.resourceType() === "media") audio.push(r.url());
+  });
+  await page.route("**/gizmos/explosion/gizmo.json", async (route) => {
+    const file = await route.fetch();
+    const { sound: _sound, ...manifest } = await file.json();
+    await route.fulfill({ json: { ...manifest, effect: "shake" } });
+  });
+  await page.goto(STANDALONE + "/dev/gizmos/?lang=en");
+  const button = page.getByRole("button", { name: "Explosion button", exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("data-hits", "1");
+  expect(
+    await page.locator(".tl-canvas").evaluate((canvas) => canvas.getAnimations().length),
+  ).toBeGreaterThan(0);
+  expect(audio).toEqual([]);
 });
 
 test("a workshop button without a shake capability keeps the table still", async ({ page }) => {
   await page.route("**/gizmos/explosion/gizmo.json", async (route) => {
     const packageFile = await route.fetch();
-    const { effect: _effect, ...manifest } = await packageFile.json();
+    const {
+      effect: _effect,
+      sound: _sound,
+      pressWhilePanning: _panning,
+      ...manifest
+    } = await packageFile.json();
     await route.fulfill({ json: { ...manifest, name: { en: "Bell", pl: "Dzwonek" } } });
   });
   await page.setViewportSize({ width: 650, height: 690 });

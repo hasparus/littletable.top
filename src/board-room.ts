@@ -905,9 +905,9 @@ export class BoardRoom extends DurableObject<Env> {
     );
   }
 
-  gizmoImage(key: string, path: string, head: boolean) {
+  gizmoAsset(key: string, path: string, head: boolean, range: string | null) {
     if (this.retired) return new Response(null, { status: 404 });
-    return this.gizmos.image(key, path, head);
+    return this.gizmos.asset(key, path, head, range);
   }
 
   fileAccess(pass: Pass): "link-reset" | null {

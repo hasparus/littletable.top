@@ -1,10 +1,10 @@
 import { play, setEnabled, type SoundName } from "cuelume";
 
-import boomSoundUrl from "./explosion-fx.mp3";
+import type { GizmoShake } from "../../src/gizmo-packages";
 
 const SOUND_KEY = "little-table:gizmo-sounds";
 let enabledInMemory = true;
-let boomSound: HTMLAudioElement | undefined;
+let buttonSound: HTMLAudioElement | undefined;
 
 export function gizmoSoundsEnabled() {
   try {
@@ -19,7 +19,7 @@ export function gizmoSoundsEnabled() {
 export function setGizmoSoundsEnabled(enabled: boolean) {
   enabledInMemory = enabled;
   setEnabled(enabled);
-  if (!enabled) boomSound?.pause();
+  if (!enabled) buttonSound?.pause();
   try {
     localStorage.setItem(SOUND_KEY, enabled ? "on" : "off");
   } catch {
@@ -28,6 +28,7 @@ export function setGizmoSoundsEnabled(enabled: boolean) {
 }
 
 const cues = {
+  impact: { sound: "tap", volume: 0.55 },
   pickup: { sound: "open", volume: 0.29 },
   place: { sound: "select", volume: 0.44 },
   deal: { sound: "navigate", volume: 0.38 },
@@ -41,12 +42,13 @@ export function playGizmoCue(cue: keyof typeof cues) {
   play(sound, { volume });
 }
 
-export function playGizmoImpact() {
+export function playButtonSound(url: string) {
   if (document.hidden || !gizmoSoundsEnabled()) return;
-  boomSound ??= new Audio(boomSoundUrl);
-  if (boomSound.currentTime !== 0) boomSound.currentTime = 0;
+  buttonSound ??= new Audio();
+  if (buttonSound.getAttribute("src") !== url) buttonSound.src = url;
+  if (buttonSound.currentTime !== 0) buttonSound.currentTime = 0;
   // WARNING: Start playback inside the button gesture so mobile browsers can allow it.
-  void boomSound.play().catch(() => null);
+  void buttonSound.play().catch(() => null);
 }
 
 const SETTLE_MS = 720;
@@ -72,21 +74,12 @@ export function springGizmo(
   return animateGizmo(element, springFrames(transform, initialVelocity), SETTLE_MS);
 }
 
-export function shakeGizmoCanvas(canvas: Element) {
-  const offsets = [
-    [0, 0],
-    [22, -13],
-    [-17, 10],
-    [11, 6],
-    [-7, -5],
-    [4, 3],
-    [-2, 1],
-    [0, 0],
-  ];
+export function shakeGizmoCanvas(canvas: Element, shake: GizmoShake) {
+  const rest = { transform: "translate(0,0)" };
   return animateGizmo(
     canvas,
-    offsets.map(([x, y]) => ({ transform: `translate(${x}px, ${y}px)` })),
-    360,
+    [rest, ...shake.offsets.map(({ x, y }) => ({ transform: `translate(${x}px,${y}px)` })), rest],
+    shake.duration,
   );
 }
 

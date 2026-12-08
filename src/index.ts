@@ -250,7 +250,7 @@ async function rooms(
     if (board === PUBLIC_BOARD || (request.method !== "GET" && request.method !== "HEAD"))
       return new Response(null, { status: 404 });
     const room = env.BoardRoom.get(env.BoardRoom.idFromName(board!));
-    return room.gizmoImage(key!, path!, request.method === "HEAD");
+    return room.gizmoAsset(key!, path!, request.method === "HEAD", request.headers.get("Range"));
   }
   const [, filesOf, file] = FILES.exec(url.pathname) ?? [];
   const [, board = filesOf, action] = ACTION.exec(url.pathname) ?? [];

@@ -15,7 +15,7 @@ type FetchFile = (url: string, init: RequestInit) => Promise<Response>;
 type Stored = { url: string; manifest: string; value?: string | null; revision?: number | null };
 const problem = (status: number, error: string) => ({ error, status });
 const MAX_PACKAGES = 32;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_ASSET_BYTES = 4 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
 function deserialize(row: Stored) {
@@ -247,26 +247,51 @@ export class GizmoStore {
     return source ? source.rawDirectory + path : null;
   }
 
-  async image(key: string, path: string, head: boolean) {
+  async asset(key: string, path: string, head: boolean, range: string | null) {
     const url = this.assetSource(key, path);
     if (url === null) return new Response(null, { status: 404 });
-    const body = await fetchLimited(this.fetchFile, url, MAX_IMAGE_BYTES);
+    const body = await fetchLimited(this.fetchFile, url, MAX_ASSET_BYTES);
     if (!(body instanceof ArrayBuffer)) return new Response(body.error, { status: body.status });
     const bytes = new Uint8Array(body);
-    const type = sniff(bytes.subarray(0, 32));
-    if (type !== "image/webp" && type !== "image/jpeg" && type !== "image/png")
-      return new Response(null, { status: 415 });
-    const dimensions = imageDimensions(bytes);
-    if (!dimensions || dimensions.width > 4096 || dimensions.height > 4096)
-      return new Response(null, { status: 415 });
-    return new Response(head ? null : body, {
-      headers: {
-        "Cache-Control": "public, max-age=31536000, immutable",
-        "Content-Length": String(body.byteLength),
-        "Content-Type": type,
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-        "X-Content-Type-Options": "nosniff",
-      },
+    let type: string;
+    if (/\.mp3$/iu.test(path)) {
+      const id3 = bytes[0] === 73 && bytes[1] === 68 && bytes[2] === 51;
+      const frame = bytes[0] === 255 && (bytes[1]! & 0b1110_0110) === 0b1110_0010;
+      if (bytes.length < 10 || !(id3 || frame)) return new Response(null, { status: 415 });
+      type = "audio/mpeg";
+    } else {
+      const image = sniff(bytes.subarray(0, 32));
+      if (image !== "image/webp" && image !== "image/jpeg" && image !== "image/png")
+        return new Response(null, { status: 415 });
+      const dimensions = imageDimensions(bytes);
+      if (!dimensions || dimensions.width > 4096 || dimensions.height > 4096)
+        return new Response(null, { status: 415 });
+      type = image;
+    }
+    const headers = new Headers({
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Content-Length": String(bytes.length),
+      "Content-Type": type,
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "X-Content-Type-Options": "nosniff",
     });
+    if (type === "audio/mpeg") {
+      headers.set("Accept-Ranges", "bytes");
+      const match = !head && range && /^bytes=(\d*)-(\d*)$/u.exec(range);
+      if (match && (match[1] || match[2])) {
+        const start = match[1] ? Number(match[1]) : Math.max(0, bytes.length - Number(match[2]));
+        const end =
+          match[1] && match[2] ? Math.min(bytes.length - 1, Number(match[2])) : bytes.length - 1;
+        if (start > end)
+          return new Response(null, {
+            status: 416,
+            headers: { "Content-Range": `bytes */${bytes.length}` },
+          });
+        headers.set("Content-Range", `bytes ${start}-${end}/${bytes.length}`);
+        headers.set("Content-Length", String(end - start + 1));
+        return new Response(body.slice(start, end + 1), { status: 206, headers });
+      }
+    }
+    return new Response(head ? null : body, { headers });
   }
 }

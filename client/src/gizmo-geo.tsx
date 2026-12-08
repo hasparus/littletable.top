@@ -23,7 +23,7 @@ import {
 import { ArtifactPiece } from "./artifact-piece";
 import { fill } from "./copy";
 import { playGizmoBurst } from "./gizmo-burst";
-import { playGizmoCue, playGizmoImpact, shakeGizmoCanvas, springGizmo } from "./gizmo-feedback";
+import { playGizmoCue, playButtonSound, shakeGizmoCanvas, springGizmo } from "./gizmo-feedback";
 import { useGizmoAction, useInstalledGizmo } from "./gizmo-installed";
 import { useGizmoUi } from "./gizmo-ui";
 import { InitiativeRail } from "./initiative-rail";
@@ -499,8 +499,7 @@ const lastShake = new WeakMap<Editor, number>();
 const HIT_INTERVAL = 650;
 
 function Pressable({
-  burst,
-  shake,
+  manifest,
   editor,
   shape,
   state,
@@ -508,8 +507,7 @@ function Pressable({
   editor: Editor;
   shape: TLGeoShape;
   state: Actuator;
-  burst?: string;
-  shake: boolean;
+  manifest: Extract<InstalledGizmo["manifest"], { kind: "button" }>;
 }) {
   const { locale } = useGizmoUi();
   const readonly = useValue(
@@ -517,6 +515,7 @@ function Pressable({
     () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape),
     [editor, shape],
   );
+  const { burst, effect, sound, pressWhilePanning } = manifest;
   const plate = useRef<HTMLImageElement>(null);
   const sprite = useRef<HTMLImageElement>(null);
   const previous = useRef(state.hits);
@@ -530,14 +529,19 @@ function Pressable({
     const settle = springGizmo(plate.current, (t) => `scale(${1 - 0.09 * t})`);
     const stopBurst =
       sprite.current && playGizmoBurst(sprite.current, plate.current, editor.getContainer());
-    const canvas = shake ? editor.getContainer().querySelector(".tl-canvas") : null;
-    const settleTable = canvas && shakeGizmoCanvas(canvas);
+    const canvas = editor.getContainer().querySelector(".tl-canvas");
+    const settleTable =
+      canvas && effect && effect !== "none"
+        ? effect === "shake"
+          ? springGizmo(canvas, (t) => `translate(${9 * t}px,${-6 * t}px)`, -45)
+          : shakeGizmoCanvas(canvas, effect)
+        : undefined;
     return () => {
       settle();
       settleTable?.();
       stopBurst?.();
     };
-  }, [editor, shake, state.hits]);
+  }, [editor, effect, state.hits]);
   function press() {
     if (readonly || performance.now() - (lastLocalHit.get(editor) ?? -Infinity) < HIT_INTERVAL)
       return;
@@ -552,8 +556,8 @@ function Pressable({
       type: "geo",
       meta: { ...latest.meta, gizmo: { ...current, hits: current.hits + 1 } },
     });
-    if (shake) playGizmoImpact();
-    else playGizmoCue("place");
+    if (sound) playButtonSound(sound);
+    else playGizmoCue(effect === "shake" ? "impact" : "place");
   }
   return (
     <HTMLContainer data-gizmo-actuator="" style={{ width: shape.props.w, height: shape.props.h }}>
@@ -568,7 +572,7 @@ function Pressable({
       <button
         type="button"
         data-gizmo-button=""
-        data-gizmo-impact={shake ? "" : undefined}
+        data-press-while-panning={pressWhilePanning ? "" : undefined}
         data-hits={state.hits}
         aria-label={state.name[locale === "pl" ? "pl" : "en"]}
         disabled={readonly}
@@ -700,13 +704,7 @@ function viewFor({ util, shape, state }: PieceView, manifest: InstalledGizmo["ma
         initial={manifest.rule.initialRound}
       />
     ) : (
-      <Pressable
-        editor={util.editor}
-        shape={shape}
-        state={state}
-        burst={manifest.burst}
-        shake={manifest.effect === "shake"}
-      />
+      <Pressable editor={util.editor} shape={shape} state={state} manifest={manifest} />
     );
   return null;
 }

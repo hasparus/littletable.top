@@ -77,6 +77,20 @@ describe("Gizmo packages", () => {
     expect(await (await list(board, owner)).json()).toHaveLength(1);
   });
 
+  it("serves the installed button sound with media byte ranges", async () => {
+    const board = "gizmo-sound";
+    const piece = await (
+      await install(board, await pass({ board, owner: true }), prefix + "button/gizmo.json")
+    ).json<InstalledGizmo>();
+    if (piece.manifest.kind !== "button" || !piece.manifest.sound)
+      throw new Error("Missing package sound");
+    const response = await call(piece.manifest.sound, null, { headers: { Range: "bytes=0-1" } });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("Content-Type")).toBe("audio/mpeg");
+    expect(response.headers.get("Content-Range")).toBe("bytes 0-1/10");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(Uint8Array.of(255, 251));
+  });
+
   it("checks raster headers before serving upstream bytes", async () => {
     const board = "gizmo-pictures";
     const owner = await pass({ board, owner: true });
