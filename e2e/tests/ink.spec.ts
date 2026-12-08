@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 import { HOST } from "../ports";
-import { reviewShot } from "./helpers";
+import { joinAs, reviewShot } from "./helpers";
 import { uploadImage, zoomToFit } from "./tldr";
 
 test("fixed inks stay black and white on an image while neutral follows the board theme", async ({
+  browser,
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
@@ -18,7 +19,8 @@ test("fixed inks stay black and white on an image while neutral follows the boar
   await draw.click();
   const styles = page.getByRole("button", { exact: true, name: "Styles" });
   const bounds = (await image.boundingBox())!;
-  const strokes = page.locator('.tl-shape[data-shape-type="draw"] path');
+  const strokePaths = '.tl-shape[data-shape-type="draw"] path';
+  const strokes = page.locator(strokePaths);
   for (const [index, color] of ["Neutral (follows theme)", "Black", "White"].entries()) {
     await styles.click();
     await page.getByRole("radio", { name: `Color — ${color}` }).click();
@@ -30,6 +32,15 @@ test("fixed inks stay black and white on an image while neutral follows the boar
     await page.mouse.move(x + 40, y, { steps: 5 });
     await page.mouse.up();
     await expect(strokes).toHaveCount(index + 1);
+  }
+  const guest = await browser.newPage();
+  try {
+    await guest.goto(page.url());
+    await joinAs(guest, "Bea");
+    await zoomToFit(guest);
+    await expect(guest.locator(strokePaths)).toHaveCount(3);
+  } finally {
+    await guest.close();
   }
   await page.reload();
   await draw.click();
