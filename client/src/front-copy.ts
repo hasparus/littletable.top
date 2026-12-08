@@ -147,7 +147,8 @@ export const FRONT_TITLES = {
 
 export const LANDING_COPY = {
   publicBoard: EN.publicBoard,
-  publicExpiry: "Anyone can draw here. Drawings fade after a day\nand disappear after two.",
+  publicExpiry:
+    "This is a public board you can use to fool around and leave messages to strangers. Drawings here fade out within 2 days.",
   publicSignInSuffix: " to create your own boards.",
   publicStory: [
     "I complained whenever my friends invited me to use\nRoll20 or another virtual tabletop. It was awkward\non phones, it had too many features, and filling out\nforms felt like paperwork.",

@@ -364,6 +364,8 @@ test("a desktop folds and unfolds the styles from one button, and they stay open
 test("the landing introduction keeps its typography and position when the board opens", async ({
   page,
 }) => {
+  const footer =
+    "This is a public board you can use to fool around and leave messages to strangers. Drawings here fade out within 2 days. Sign in to create your own boards.";
   await page.setViewportSize(PHONE.viewport);
   const release = Promise.withResolvers<null>();
   await page.route("**/api/public-board/bootstrap", async (route) => {
@@ -397,9 +399,7 @@ test("the landing introduction keeps its typography and position when the board 
     }
     await expectHandwriting("[data-landing-preview] p");
     await expect(preview).toBeInViewport();
-    expect(await preview.locator("footer").innerText()).toMatch(
-      /\nSign in to create your own boards\.$/u,
-    );
+    await expect(preview.locator("footer")).toHaveText(footer);
     const box = await preview.boundingBox();
     release.resolve(null);
     const live = page.locator("[data-public-board-note]");
@@ -408,9 +408,7 @@ test("the landing introduction keeps its typography and position when the board 
     await expectHandwriting("[data-public-board-note] p");
     expect(await live.boundingBox()).toEqual(box);
     await expect(preview).toHaveCount(0);
-    expect(await live.locator("footer").innerText()).toMatch(
-      /\nSign in to create your own boards\.$/u,
-    );
+    await expect(live.locator("footer")).toHaveText(footer);
     const lastParagraph = await live.locator("p").last().textContent();
     expect(lastParagraph?.split("\n").at(-1)).toBe("A virtual tabletop without bloat.");
 

@@ -17,7 +17,7 @@ export function landingPreview(copy: LandingCopy) {
   const signIn = document.createElement("a");
   signIn.href = BOARDS_SIGN_IN;
   signIn.textContent = copy.signIn;
-  footer.append(copy.publicExpiry, document.createElement("br"), signIn, copy.publicSignInSuffix);
+  footer.append(copy.publicExpiry, " ", signIn, copy.publicSignInSuffix);
   note.append(footer);
   return note;
 }
