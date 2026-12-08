@@ -622,6 +622,7 @@ test("an external HTML Gizmo renders its own controls and persists a guest's cho
     const guest = await guestContext.newPage();
     await guest.goto(board);
     await joinAs(guest, "Morgan");
+    await guest.getByRole("button", { name: /^Select\b/u }).click();
     await watch(guest).getByRole("button", { name: "Midnight" }).click();
     await expect(watch(page).getByRole("button", { name: "Midnight" })).toHaveAttribute(
       "aria-pressed",
