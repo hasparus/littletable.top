@@ -1,7 +1,17 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { browseGizmos, joinAs, openGallery, reachEditor, reviewShot, signInAs } from "./helpers";
+import {
+  browseGizmos,
+  collectCspViolations,
+  expectNoCspViolations,
+  joinAs,
+  openGallery,
+  PHONE,
+  reachEditor,
+  reviewShot,
+  signInAs,
+} from "./helpers";
 
 async function dragByTouch(page: Page, handle: Locator, target: Locator) {
   const start = (await handle.boundingBox())!;
@@ -110,6 +120,46 @@ for (const viewport of [
     await expect(page).toHaveTitle("Gizmos · Little Table research");
   });
 }
+
+test.describe("phone touch input", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: PHONE.viewport });
+
+  test("tapping Boom in Hand mode shakes the board and loads the explosion sound", async ({
+    page,
+  }) => {
+    await collectCspViolations(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(`${STANDALONE}/dev/gizmos/?lang=en`);
+
+    const boom = page.getByRole("button", { name: "Explosion button", exact: true });
+    await expect(boom).toBeInViewport({ ratio: 1 });
+    await reachEditor(page);
+    await page.evaluate(() => {
+      globalThis.__editor.setCurrentTool("hand");
+    });
+
+    const sound = page.waitForResponse((response) =>
+      /\/assets\/explosion-fx-[\w-]+\.mp3$/u.test(new URL(response.url()).pathname),
+    );
+    await boom.tap();
+
+    await expect(boom).toHaveAttribute("data-hits", "1");
+    await expect
+      .poll(() =>
+        page
+          .locator(".tl-canvas")
+          .evaluate((canvas) =>
+            canvas
+              .getAnimations()
+              .some((animation) => animation.id === "little-table:gizmo-spring"),
+          ),
+      )
+      .toBe(true);
+    const audio = await sound;
+    expect(audio.ok()).toBe(true);
+    await expectNoCspViolations(page);
+  });
+});
 
 test("a workshop button without a shake capability keeps the table still", async ({ page }) => {
   await page.route("**/gizmos/explosion/gizmo.json", async (route) => {

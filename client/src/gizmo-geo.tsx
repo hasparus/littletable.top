@@ -23,7 +23,7 @@ import {
 import { ArtifactPiece } from "./artifact-piece";
 import { fill } from "./copy";
 import { playGizmoBurst } from "./gizmo-burst";
-import { playGizmoCue, shakeGizmoCanvas, springGizmo } from "./gizmo-feedback";
+import { playGizmoCue, playGizmoImpact, shakeGizmoCanvas, springGizmo } from "./gizmo-feedback";
 import { useGizmoAction, useInstalledGizmo } from "./gizmo-installed";
 import { useGizmoUi } from "./gizmo-ui";
 import { InitiativeRail } from "./initiative-rail";
@@ -552,7 +552,8 @@ function Pressable({
       type: "geo",
       meta: { ...latest.meta, gizmo: { ...current, hits: current.hits + 1 } },
     });
-    playGizmoCue(shake ? "impact" : "place");
+    if (shake) playGizmoImpact();
+    else playGizmoCue("place");
   }
   return (
     <HTMLContainer data-gizmo-actuator="" style={{ width: shape.props.w, height: shape.props.h }}>
@@ -567,11 +568,14 @@ function Pressable({
       <button
         type="button"
         data-gizmo-button=""
+        data-gizmo-impact={shake ? "" : undefined}
         data-hits={state.hits}
         aria-label={state.name[locale === "pl" ? "pl" : "en"]}
         disabled={readonly}
         onPointerDown={editor.markEventAsHandled}
         onPointerUp={editor.markEventAsHandled}
+        onTouchStart={editor.markEventAsHandled}
+        onTouchEnd={editor.markEventAsHandled}
         onClick={press}
       />
     </HTMLContainer>

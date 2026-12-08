@@ -12,6 +12,8 @@ Open `/dev/gizmos` to play with the packages in this checkout. The practice tabl
 | [Round counter](round-counter/gizmo.json)         | Press the dial to advance the round. The package supplies the PsychoScript rule.                                                                                                                                                      |
 | [Camp watch](camp-watch/gizmo.json)               | Choose the next watch on the shared clock. The package supplies the HTML, controls and state.                                                                                                                                         |
 
+The explosion button uses “Explosion FX” by DRAGON-STUDIO under the Pixabay Content License. [Sound source](https://pixabay.com/sound-effects/film-special-effects-explosion-fx-425453/) · [License](https://pixabay.com/service/license-summary/)
+
 ## Install on a shared board
 
 Open **Gizmos** from the board menu. A new board opens the marketplace. Once a piece is installed, the menu opens the drawer and **Browse marketplace** takes you back to the catalog.

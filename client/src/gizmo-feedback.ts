@@ -1,7 +1,10 @@
-import { play, setEnabled, type PlayOptions, type SoundName } from "cuelume";
+import { play, setEnabled, type SoundName } from "cuelume";
+
+import boomSoundUrl from "./explosion-fx.mp3";
 
 const SOUND_KEY = "little-table:gizmo-sounds";
 let enabledInMemory = true;
+let boomSound: HTMLAudioElement | undefined;
 
 export function gizmoSoundsEnabled() {
   try {
@@ -16,6 +19,7 @@ export function gizmoSoundsEnabled() {
 export function setGizmoSoundsEnabled(enabled: boolean) {
   enabledInMemory = enabled;
   setEnabled(enabled);
+  if (!enabled) boomSound?.pause();
   try {
     localStorage.setItem(SOUND_KEY, enabled ? "on" : "off");
   } catch {
@@ -24,18 +28,25 @@ export function setGizmoSoundsEnabled(enabled: boolean) {
 }
 
 const cues = {
-  impact: { sound: "tap", volume: 1, emphasis: "strong" },
   pickup: { sound: "open", volume: 0.29 },
   place: { sound: "select", volume: 0.44 },
   deal: { sound: "navigate", volume: 0.38 },
   pass: { sound: "ready", volume: 0.32 },
-} satisfies Record<string, Pick<PlayOptions, "volume" | "emphasis"> & { sound: SoundName }>;
+} satisfies Record<string, { sound: SoundName; volume: number }>;
 
 export function playGizmoCue(cue: keyof typeof cues) {
   if (!navigator.userActivation?.hasBeenActive || document.hidden || !gizmoSoundsEnabled()) return;
-  const { sound, ...options } = cues[cue];
+  const { sound, volume } = cues[cue];
   setEnabled(true);
-  play(sound, options);
+  play(sound, { volume });
+}
+
+export function playGizmoImpact() {
+  if (document.hidden || !gizmoSoundsEnabled()) return;
+  boomSound ??= new Audio(boomSoundUrl);
+  if (boomSound.currentTime !== 0) boomSound.currentTime = 0;
+  // WARNING: Start playback inside the button gesture so mobile browsers can allow it.
+  void boomSound.play().catch(() => null);
 }
 
 const SETTLE_MS = 720;
