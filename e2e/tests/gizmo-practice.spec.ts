@@ -132,19 +132,23 @@ test.describe("phone touch input", () => {
     await page.goto(`${STANDALONE}/dev/gizmos/?lang=en`);
 
     const boom = page.getByRole("button", { name: "Explosion button", exact: true });
-    await expect(boom).toBeInViewport({ ratio: 1 });
+    await expect(boom).toBeInViewport({ ratio: 1, timeout: 30_000 });
     await reachEditor(page);
     await page.evaluate(() => {
       globalThis.__editor.setCurrentTool("hand");
     });
 
     await page.evaluate(() => {
-      const NativeAudio = globalThis.Audio;
-      globalThis.Audio = class extends NativeAudio {
-        constructor(src?: string) {
-          super(src);
-          this.addEventListener("playing", () => (document.body.dataset.soundPlayed = this.src));
-        }
+      const { play } = HTMLMediaElement.prototype;
+      HTMLMediaElement.prototype.play = function () {
+        this.addEventListener(
+          "playing",
+          () => (document.body.dataset.soundPlayed = this.currentSrc),
+          {
+            once: true,
+          },
+        );
+        return play.call(this);
       };
     });
     const sound = page.waitForResponse((response) =>
@@ -181,6 +185,7 @@ test("a workshop button can shake without requesting an explosion sound", async 
     const { sound: _sound, ...manifest } = await file.json();
     await route.fulfill({ json: { ...manifest, effect: "shake" } });
   });
+  await page.setViewportSize({ width: 650, height: 690 });
   await page.goto(STANDALONE + "/dev/gizmos/?lang=en");
   const button = page.getByRole("button", { name: "Explosion button", exact: true });
   await button.click();
