@@ -334,6 +334,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     await expect(guest.locator("[data-deck-front]")).toHaveCount(0);
     await page.reload();
     await expect(loose).toBeVisible();
+    await page.getByRole("button", { name: /^Select\b/u }).click();
     const ownerStart = await cardCenter(loose);
     const ownerBox = (await loose.boundingBox())!;
     const guestBox = (await guestBack.boundingBox())!;

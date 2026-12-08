@@ -241,6 +241,7 @@ test("text one person's images carry is found by others, there and tilted, and b
   await expect(reading(dee)).toHaveCount(0);
   await late.close();
 
+  await bea.page.getByRole("button", { name: /^Select\b/u }).click();
   await bea.page
     .getByTestId("canvas")
     .locator(`img.tl-image[src$="${MAP_HASH}"]`)

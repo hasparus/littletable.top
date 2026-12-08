@@ -148,6 +148,7 @@ test("on a phone a long press pings in Polish, and a spot outside every place na
   await ola.getByLabel("Twoje imię").fill("Ola");
   await ola.getByRole("button", { name: "Dołącz do tablicy" }).click();
   await expect(ola.getByRole("button", { exact: true, name: "Kości" })).toBeVisible();
+  await ola.getByRole("button", { name: /^Zaznacz\b/u }).click();
 
   const pingHere = ola.getByRole("menuitem", { name: "Wskaż to miejsce" });
   const spot = { x: 180, y: 300 };
