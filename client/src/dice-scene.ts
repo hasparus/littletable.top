@@ -175,8 +175,9 @@ export async function createDiceThrow(
               : Math.min(1, Math.max(0, (target - d.settled) / 15)),
         };
       });
+      const present = new Set(world.dice);
       for (const [die, control] of controls) {
-        if (die.asleep && world.dice.includes(die)) continue;
+        if (die.asleep && present.has(die)) continue;
         control.remove();
         controls.delete(die);
       }

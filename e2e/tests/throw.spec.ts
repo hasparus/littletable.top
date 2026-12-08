@@ -931,6 +931,11 @@ test("late room events converge and a sleeping tray schedules no animation frame
     for (const deliver of held) deliver();
     for (const screen of [page, guest])
       await expect(tray(screen).locator("[data-die-object]")).toHaveCount(2);
+    for (const sides of [6, 20]) {
+      const byName = { name: `Roll d${sides} again`, exact: true };
+      const ownerDie = await boxOf(tray(page).getByRole("button", byName));
+      expect(await boxOf(tray(guest).getByRole("button", byName))).toEqual(ownerDie);
+    }
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
