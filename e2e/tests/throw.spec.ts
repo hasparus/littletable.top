@@ -305,6 +305,52 @@ test("a settled die can be dragged and thrown with the pointer", async ({ page }
   expect(requests).toEqual([request]);
 });
 
+async function swipeDown(page: Page, target: Locator, distance: number) {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  const start = { x: x + width / 2, y: y + height / 2 };
+  const travel = Math.min(distance, page.viewportSize()!.height - start.y - 12);
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+    for (const fraction of [0.2, 0.5, 1]) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ ...start, y: start.y + fraction * travel }],
+      });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await touch.detach();
+  }
+}
+
+test.describe("phone touch input", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: PHONE.viewport });
+
+  test("a downward swipe that starts on a die keeps the Dice sheet open", async ({ page }) => {
+    await startBoard(page);
+    const dice = await fillPool(page, [6]);
+    const die = dice.getByRole("button", { name: "Remove d6", exact: true });
+    await swipeDown(page, die, 150);
+    await expect(dice.getByRole("button", { name: "Roll d6", exact: true })).toBeVisible();
+    await expect(die).toBeVisible();
+  });
+
+  test("a downward touch drag throws a settled die on the board", async ({ page }) => {
+    await startBoard(page);
+    await roll(page, [6]);
+    const die = page.getByRole("button", { name: "Roll d6 again", exact: true });
+    await expect(die).toBeVisible();
+
+    const thrown = page.waitForRequest(isRollRequest, { timeout: 10_000 });
+    await swipeDown(page, die, 100);
+    expect((await thrown).postDataJSON()).toMatchObject({
+      dice: [6],
+      launch: { z: expect.any(Number), vz: expect.any(Number) },
+    });
+  });
+});
+
 test("two phones show the same kept dice, modifier and total in the tray, toast and log", async ({
   browser,
   page,

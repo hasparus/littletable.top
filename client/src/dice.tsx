@@ -184,6 +184,7 @@ export function DiceSheet() {
                   die: dieLabel(copy, sides),
                 })}
                 className="grid h-11 min-w-11 touch-manipulation place-items-center rounded-xl focus-visible:outline-2 focus-visible:outline-border-focus active:scale-95"
+                data-vaul-no-drag=""
                 key={index}
                 onClick={() => setRollDraft({ expression, pool: pool.toSpliced(index, 1) })}
                 type="button"
@@ -209,6 +210,7 @@ export function DiceSheet() {
           <button
             aria-label={fill(copy.addDie, { die: dieLabel(copy, sides) })}
             className={DIE_BUTTON}
+            data-vaul-no-drag=""
             disabled={pool.length >= MAX_DICE}
             key={sides}
             onClick={() => {
