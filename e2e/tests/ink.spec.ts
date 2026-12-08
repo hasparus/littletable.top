@@ -12,7 +12,7 @@ test("fixed inks stay black and white on an image while neutral follows the boar
   await page.goto(`${HOST}/sign-in?name=Ada`);
   await page.getByRole("button", { name: "New board" }).click();
   await uploadImage(page, "text/sheet_pl_scan.jpg");
-  const image = page.getByTestId("canvas").locator("img.tl-image");
+  const image = page.getByTestId("canvas").locator('[data-shape-type="image"]:has(img.tl-image)');
   await expect(image).toBeVisible();
   await zoomToFit(page);
   const draw = page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: /^Draw/u });
