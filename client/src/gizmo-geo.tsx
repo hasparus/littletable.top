@@ -23,7 +23,7 @@ import {
 import { ArtifactPiece } from "./artifact-piece";
 import { fill } from "./copy";
 import { playGizmoBurst } from "./gizmo-burst";
-import { playGizmoCue, springGizmo } from "./gizmo-feedback";
+import { playGizmoCue, shakeGizmoCanvas, springGizmo } from "./gizmo-feedback";
 import { useGizmoAction, useInstalledGizmo } from "./gizmo-installed";
 import { useGizmoUi } from "./gizmo-ui";
 import { InitiativeRail } from "./initiative-rail";
@@ -531,8 +531,7 @@ function Pressable({
     const stopBurst =
       sprite.current && playGizmoBurst(sprite.current, plate.current, editor.getContainer());
     const canvas = shake ? editor.getContainer().querySelector(".tl-canvas") : null;
-    const settleTable =
-      canvas && springGizmo(canvas, (t) => `translate(${9 * t}px,${-6 * t}px)`, -45);
+    const settleTable = canvas && shakeGizmoCanvas(canvas);
     return () => {
       settle();
       settleTable?.();

@@ -1,4 +1,4 @@
-import { play, setEnabled, type SoundName } from "cuelume";
+import { play, setEnabled, type PlayOptions, type SoundName } from "cuelume";
 
 const SOUND_KEY = "little-table:gizmo-sounds";
 let enabledInMemory = true;
@@ -24,18 +24,18 @@ export function setGizmoSoundsEnabled(enabled: boolean) {
 }
 
 const cues = {
-  impact: { sound: "tap", volume: 0.55 },
+  impact: { sound: "tap", volume: 1, emphasis: "strong" },
   pickup: { sound: "open", volume: 0.29 },
   place: { sound: "select", volume: 0.44 },
   deal: { sound: "navigate", volume: 0.38 },
   pass: { sound: "ready", volume: 0.32 },
-} satisfies Record<string, { sound: SoundName; volume: number }>;
+} satisfies Record<string, Pick<PlayOptions, "volume" | "emphasis"> & { sound: SoundName }>;
 
 export function playGizmoCue(cue: keyof typeof cues) {
   if (!navigator.userActivation?.hasBeenActive || document.hidden || !gizmoSoundsEnabled()) return;
-  const { sound, volume } = cues[cue];
+  const { sound, ...options } = cues[cue];
   setEnabled(true);
-  play(sound, { volume });
+  play(sound, options);
 }
 
 const SETTLE_MS = 720;
@@ -58,14 +58,36 @@ export function springGizmo(
   transform: (displacement: number) => string,
   initialVelocity = 0,
 ) {
+  return animateGizmo(element, springFrames(transform, initialVelocity), SETTLE_MS);
+}
+
+export function shakeGizmoCanvas(canvas: Element) {
+  const offsets = [
+    [0, 0],
+    [22, -13],
+    [-17, 10],
+    [11, 6],
+    [-7, -5],
+    [4, 3],
+    [-2, 1],
+    [0, 0],
+  ];
+  return animateGizmo(
+    canvas,
+    offsets.map(([x, y]) => ({ transform: `translate(${x}px, ${y}px)` })),
+    360,
+  );
+}
+
+function animateGizmo(element: Element, frames: Keyframe[], duration: number) {
   for (const previous of element.getAnimations()) {
     if (previous.id === SPRING_ID) previous.cancel();
   }
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const animation = motion.matches
     ? null
-    : element.animate(springFrames(transform, initialVelocity), {
-        duration: SETTLE_MS,
+    : element.animate(frames, {
+        duration,
         id: SPRING_ID,
       });
   const cancel = () => animation?.cancel();
