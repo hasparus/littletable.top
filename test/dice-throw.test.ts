@@ -9,6 +9,7 @@ import {
   FRAME_STRIDE,
   hashThrow,
   simulate,
+  simulation,
   type Tray,
   trayOf,
 } from "../client/src/dice-physics";
@@ -61,6 +62,18 @@ function lastPosition(frames: Float64Array): [number, number, number] {
 }
 
 describe("the shared throw", () => {
+  it("moves a die already on the tray when a new throw hits it", () => {
+    const y = solid("d6").inradius;
+    const run = simulation(["d6"], 7, {
+      launch: { x: -0.5, z: 0, vx: 0.6, vz: 0 },
+      nearby: [{ kind: "d6", position: [0, y, 0], rotation: [0, 0, 0, 1], size: 1 }],
+    });
+    run.advance(Number.POSITIVE_INFINITY);
+    const { frames, impacts } = run.result();
+    expect(lastPosition(frames[1]!)[0]).toBeGreaterThan(0.5);
+    expect(Math.max(...impacts!)).toBeGreaterThan(0.6);
+  });
+
   it.each(SEEDS)(
     "with seed %i leaves every die lying flat on a face, a ball on the floor",
     (seed) => {

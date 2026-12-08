@@ -100,7 +100,6 @@ test("dice use light palette bodies and white numerals in both board themes", as
         await styles.click();
       }
       await roll(page, [6]);
-      await expect(page.getByRole("button", { exact: true, name: "Roll d6 again" })).toBeVisible();
       const die = toast(page).getByRole("img");
       await expect(die.locator("rect")).toHaveCSS("fill", expected);
       await expect(die.locator("text")).toHaveCSS("fill", "rgb(255, 255, 255)");
@@ -109,7 +108,7 @@ test("dice use light palette bodies and white numerals in both board themes", as
   }
 });
 
-test("a roll lands the same on two screens and leaves with its toast", async ({
+test("a roll lands the same on two screens and its toast can be dismissed", async ({
   browser,
   page,
 }, testInfo) => {
@@ -159,7 +158,7 @@ test("a roll lands the same on two screens and leaves with its toast", async ({
   expect(reachesBoard).toBe(true);
 
   await toast(page).click();
-  await expect(tray(page)).toHaveCount(0);
+  await expect(tray(page)).toBeVisible();
   await expect(toast(page)).toHaveCount(0);
 
   await page.reload();
@@ -228,7 +227,7 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
   await phone.context().close();
 });
 
-test("a standard roll restores the tray after a Fate roll by the same player", async ({ page }) => {
+test("a Fate roll leaves the physical dice on the tray", async ({ page }) => {
   await page.route("**/assets/dice-scene-*.js", (route) =>
     route.fulfill({
       contentType: "application/javascript",
@@ -238,7 +237,7 @@ test("a standard roll restores the tray after a Fate roll by the same player", a
         "  const control = document.createElement('button');",
         "  control.dataset.dieObject = '';",
         "  control.textContent = 'Roll this die again';",
-        "  return { roll() { host.append(control); }, dispose() { control.remove(); } };",
+        "  return { roll() { host.append(control); }, retain() {}, dispose() { control.remove(); } };",
         "}",
       ].join("\n"),
     }),
@@ -256,7 +255,7 @@ test("a standard roll restores the tray after a Fate roll by the same player", a
   await notation.press("Enter");
   await expect(dice).toBeHidden();
   await expect(toast(page).getByRole("img", { name: /^dF:/u })).toBeVisible();
-  await expect(tray(page)).toHaveCount(0);
+  await expect(control).toBeVisible();
 
   await page.waitForTimeout(MIN_ROLL_INTERVAL_MS);
   await roll(page, [6]);
@@ -592,22 +591,23 @@ test("the hamburger menu paints above the visible dice tray", async ({ page }) =
   expect(withoutDice.equals(aboveDice), "the overlapping canvas cannot cover the menu").toBe(true);
 });
 
-test("players can throw simultaneously and dismiss each result independently", async ({
+test("players share one tray and can reroll another player's die without cloning it", async ({
   browser,
   page,
 }) => {
   const boardUrl = await startBoard(page);
   const guest = await guestOn(browser, boardUrl);
   try {
-    const [adaDice, beaDice] = await Promise.all([fillPool(page, [20]), fillPool(guest, [6])]);
+    const [adaDice, beaDice] = await Promise.all([fillPool(page, [20, 8]), fillPool(guest, [6])]);
     await Promise.all([
-      adaDice.getByRole("button", { exact: true, name: "Roll d20" }).click(),
+      adaDice.getByRole("button", { name: "Roll d8 + d20", exact: true }).click(),
       beaDice.getByRole("button", { exact: true, name: "Roll d6" }).click(),
     ]);
     await expect(adaDice).toBeHidden();
     await expect(beaDice).toBeHidden();
 
     for (const screen of [page, guest]) {
+      await expect(diceCanvas(screen)).toHaveCount(1);
       await expect(
         screen.getByRole("button", { name: "Roll d20 again", exact: true }),
       ).toBeVisible();
@@ -620,12 +620,35 @@ test("players can throw simultaneously and dismiss each result independently", a
       await expect(bea.getByRole("img", { name: /^d6:/u })).toBeVisible();
       expect(overlap(await boxOf(ada), await boxOf(bea))).toBe(false);
     }
+    const [adaTray, beaTray] = await Promise.all([shoot(tray(page)), shoot(tray(guest))]);
+    expect(adaTray.equals(beaTray)).toBe(true);
+
+    const original = toast(guest).filter({ hasText: "Ada" });
+    const labels = await dieLabels(original);
+    await guest.getByRole("button", { name: "Roll d20 again", exact: true }).press("Enter");
+    for (const screen of [page, guest]) {
+      const newResult = toast(screen).filter({
+        has: screen.getByRole("img", { name: /^d20:/u }),
+        hasText: "Bea",
+      });
+      await expect(newResult).toBeVisible();
+      expect(await dieLabels(toast(screen).filter({ hasText: "Ada" }))).toEqual(labels);
+      await expect(screen.getByRole("button", { name: "Roll d20 again", exact: true })).toHaveCount(
+        1,
+      );
+      await expect(screen.getByRole("button", { name: "Roll d8 again", exact: true })).toHaveCount(
+        1,
+      );
+      await expect(screen.getByRole("button", { name: "Roll d6 again", exact: true })).toHaveCount(
+        1,
+      );
+      await expect(diceCanvas(screen)).toHaveCount(1);
+    }
 
     await toast(page).filter({ hasText: "Ada" }).click();
-    await expect(page.getByRole("button", { name: "Roll d20 again", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Roll d6 again", exact: true })).toBeVisible();
-    await expect(toast(page)).toHaveText(/Bea/u);
-    await expect(toast(guest)).toHaveCount(2);
+    await expect(toast(page).filter({ hasText: "Ada" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Roll d20 again", exact: true })).toBeVisible();
+    await expect(toast(guest)).toHaveCount(3);
     await expectNoCspViolations(page);
   } finally {
     await guest.context().close();

@@ -15,8 +15,7 @@ import { DurableObject } from "cloudflare:workers";
 
 import type { ThumbnailType } from "./board-thumbnail";
 import type { CommentActor, CommentRequest } from "./comment-store";
-import type { ExpressionError } from "./dice-expression";
-import type { Roll, RollRequest } from "./dice-notation";
+import type { Roll, RollError, RollRequest } from "./dice-notation";
 import type { ArtifactCommit, DrawerCommit } from "./gizmo-contract";
 import type { GizmoDecision } from "./gizmo-packages";
 import type { Pass } from "./pass";
@@ -58,6 +57,7 @@ import { GizmoStore, readInstalledGizmo } from "./gizmo-store";
 import { FixedWindows, Spacing } from "./limiter";
 import {
   AVATAR_RETRY_MS,
+  LIVE_DICE_MS,
   MIN_PING_INTERVAL_MS,
   MIN_ROLL_INTERVAL_MS,
   ROLL_LOG_LENGTH,
@@ -144,7 +144,7 @@ type RoomSocket = SocketSnapshotState & {
 };
 type RollCompletion =
   | { refusal: Refusal }
-  | { error: ExpressionError }
+  | { error: RollError }
   | { roll: Roll; message: ChatMessage | null };
 
 type DrawingRoom = { drawing: SQLiteSyncStorage<TLRecord>; room: TLSocketRoom<TLRecord, Person> };
@@ -210,7 +210,7 @@ export class BoardRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS board (id INTEGER PRIMARY KEY CHECK (id = 1), link INTEGER NOT NULL)",
     );
     sql.exec(
-      "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER, color TEXT)",
+      "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER, color TEXT, reroll_of INTEGER, reroll_index INTEGER)",
     );
     addRollColumns(sql);
     this.ctx.storage.transactionSync(() => openChat(sql));
@@ -542,6 +542,31 @@ export class BoardRoom extends DurableObject<Env> {
     const at = Date.now();
     if (!this.rollSpacing.take(pass.sub, at)) return { refusal: "too-fast" };
 
+    const { storage } = this.ctx;
+    const { sql } = storage;
+    const rerollOf = "rerollOf" in request ? request.rerollOf : undefined;
+    let { color } = request;
+    if (rerollOf !== undefined && "dice" in request) {
+      // WARNING: Check and record the pickup in the same synchronous room turn.
+      const source = sql
+        .exec<{ color: string | null; dice: string }>(
+          `SELECT source.color, source.dice FROM rolls AS source
+           WHERE source.id = ? AND source.at > ? AND NOT EXISTS (
+             SELECT 1 FROM rolls AS newer
+             WHERE newer.reroll_of = source.id AND newer.reroll_index = ?
+           )`,
+          rerollOf.id,
+          at - LIVE_DICE_MS,
+          rerollOf.index,
+        )
+        .toArray()[0];
+      const sourceDice: Roll["dice"] = source ? JSON.parse(source.dice) : [];
+      const die = sourceDice[rerollOf.index];
+      if (!source || !die || request.dice.length !== 1 || die.sides !== request.dice[0] || die.fate)
+        return { error: "stale-roll" };
+      color = source.color ?? undefined;
+    }
+
     let dice: Roll["dice"];
     let outcome: Roll["outcome"];
     try {
@@ -552,17 +577,15 @@ export class BoardRoom extends DurableObject<Env> {
       throw error;
     }
 
-    const { storage } = this.ctx;
-    const { sql } = storage;
     const seed = drawSeed();
     const launch = "launch" in request ? request.launch : undefined;
-    const { aspect, color } = request;
+    const { aspect } = request;
     const text = expression?.trim();
     const { name, sub } = pass;
     const { roll, message } = storage.transactionSync(() => {
       const row = sql
         .exec(
-          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat, color, reroll_of, reroll_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
           at,
           sub,
           name,
@@ -572,6 +595,8 @@ export class BoardRoom extends DurableObject<Env> {
           outcome === undefined ? null : JSON.stringify(outcome),
           inChat ? 1 : null,
           color ?? null,
+          rerollOf?.id ?? null,
+          rerollOf?.index ?? null,
         )
         .one();
       const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
@@ -580,6 +605,7 @@ export class BoardRoom extends DurableObject<Env> {
       if (text !== undefined) roll.expression = text;
       if (aspect !== undefined) roll.aspect = aspect;
       if (launch !== undefined) roll.launch = launch;
+      if (rerollOf !== undefined) roll.rerollOf = rerollOf;
       if (outcome !== undefined) roll.outcome = outcome;
       sql.exec("DELETE FROM rolls WHERE id <= ?", roll.id - ROLL_LOG_LENGTH);
       const message =

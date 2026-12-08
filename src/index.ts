@@ -1,8 +1,7 @@
 import type { T } from "@tldraw/validate";
 
 import type { ChatMessage } from "./chat";
-import type { ExpressionError } from "./dice-expression";
-import type { Roll } from "./dice-notation";
+import type { Roll, RollError } from "./dice-notation";
 
 import { frontView } from "../client/src/front-page";
 import {
@@ -16,7 +15,7 @@ import {
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES_PER_MINUTE } from "./chat";
 import { type Config, type ConfigEnv, ConfigError, readConfig } from "./config";
 import { deckCommand } from "./deck";
-import { parseAspect, parseDiceColor, parseLaunch, parsePool } from "./dice";
+import { parseAspect, parseDiceColor, parseLaunch, parsePool, parseRollSource } from "./dice";
 import { type FeedbackEnv, feedbackRoute } from "./feedback";
 import { readCapped } from "./file-store";
 import { serveFiles } from "./files";
@@ -69,9 +68,9 @@ function answer(result: Refusal | object): Response {
     : Response.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 
-function answerRoll(result: Refusal | ChatMessage | Roll | { error: ExpressionError }) {
+function answerRoll(result: Refusal | ChatMessage | Roll | { error: RollError }) {
   if (typeof result !== "string" && "error" in result) {
-    return Response.json(result, { status: 400 });
+    return Response.json(result, { status: result.error === "stale-roll" ? 409 : 400 });
   }
   return answer(result);
 }
@@ -450,19 +449,26 @@ async function rooms(
     const body = await request.json<Json>().catch(() => null);
     const aspect = parseAspect(fieldOf(body, "aspect"));
     const color = parseDiceColor(fieldOf(body, "color"));
-    if (color === null || aspect === null) return new Response("Bad request", { status: 400 });
+    const source = fieldOf(body, "rerollOf");
+    const rerollOf = source === undefined ? undefined : parseRollSource(source);
+    if (color === null || aspect === null || rerollOf === null)
+      return new Response("Bad request", { status: 400 });
     if (typeof body === "object" && body !== null && "expression" in body) {
-      if (typeof body.expression !== "string") return new Response("Bad request", { status: 400 });
+      if (typeof body.expression !== "string" || rerollOf !== undefined)
+        return new Response("Bad request", { status: 400 });
       return answerRoll(await room.roll(pass, { aspect, color, expression: body.expression }));
     }
     const pool = parsePool(body);
     if (pool === null) return new Response("Bad request", { status: 400 });
     const requestedLaunch = (body as { launch?: unknown } | null)?.launch;
     const launch = requestedLaunch === undefined ? undefined : parseLaunch(requestedLaunch);
-    if (launch === null || (launch !== undefined && pool.length !== 1)) {
+    if (
+      launch === null ||
+      ((launch !== undefined || rerollOf !== undefined) && pool.length !== 1)
+    ) {
       return new Response("Bad request", { status: 400 });
     }
-    return answerRoll(await room.roll(pass, { aspect, color, dice: pool, launch }));
+    return answerRoll(await room.roll(pass, { aspect, color, dice: pool, launch, rerollOf }));
   }
   return new Response("Not found", { status: 404 });
 }

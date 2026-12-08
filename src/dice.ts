@@ -23,6 +23,14 @@ export function parseLaunch(value: unknown): DiceLaunch | null {
   return fraction(vx) && fraction(vz) && fraction(x) && fraction(z) ? { vx, vz, x, z } : null;
 }
 
+const rollSource = T.object({ id: T.nonZeroInteger, index: T.positiveInteger });
+
+export function parseRollSource(value: Json) {
+  return rollSource.isValid(value) && Number.isSafeInteger(value.id) && value.index < MAX_DICE
+    ? value
+    : null;
+}
+
 /**
  * Reads the thrower's width-to-height ratio, which shapes the dice tray. Returns nothing when the
  * ratio is absent and null when it is not a number within bounds.
@@ -56,4 +64,6 @@ export function addRollColumns(sql: SqlStorage) {
   if (!columns.has("expression")) sql.exec("ALTER TABLE rolls ADD COLUMN expression TEXT");
   if (!columns.has("outcome")) sql.exec("ALTER TABLE rolls ADD COLUMN outcome TEXT");
   if (!columns.has("chat")) sql.exec("ALTER TABLE rolls ADD COLUMN chat INTEGER");
+  if (!columns.has("reroll_of")) sql.exec("ALTER TABLE rolls ADD COLUMN reroll_of INTEGER");
+  if (!columns.has("reroll_index")) sql.exec("ALTER TABLE rolls ADD COLUMN reroll_index INTEGER");
 }

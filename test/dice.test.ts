@@ -149,6 +149,28 @@ describe("rolling", () => {
     expect(await log.json()).toEqual([result]);
   });
 
+  it("rerolls a shared die once with its original color while leaving its past result in the log", async () => {
+    const board = "shared-reroll";
+    const owner = await pass({ board });
+    const guest = await pass({ board, sub: "g:1" });
+    const other = await pass({ board, sub: "g:2" });
+    const post = (body: unknown, token = owner) =>
+      call(`/rooms/${board}/roll`, token, { body: JSON.stringify(body), method: "POST" });
+    const original: Roll = await (await post({ dice: [20, 6], color: "#bb3344" })).json();
+    const request = { dice: [6], color: "#4444aa", rerollOf: { id: original.id, index: 1 } };
+    const results = await Promise.all([post(request, guest), post(request, other)]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const saved: Roll = await results.find((result) => result.ok)!.json();
+    expect(saved).toMatchObject({
+      rerollOf: request.rerollOf,
+      color: original.color,
+      dice: [{ sides: 6, value: expect.any(Number) }],
+    });
+    const log: Roll[] = await (await call(`/rooms/${board}/rolls`, owner)).json();
+    expect(log).toHaveLength(2);
+    expect(log[0]).toEqual(original);
+  });
+
   it("throws a chat roll on the tray shape the sender asks for", async () => {
     const board = "chat-tray-aspect";
     const token = await pass({ board });

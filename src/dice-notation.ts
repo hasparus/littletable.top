@@ -1,4 +1,5 @@
 import type { Die, Outcome } from "./dice-evaluation";
+import type { ExpressionError } from "./dice-expression";
 
 import { DIE_SIDES, MAX_DICE } from "./limits";
 
@@ -7,6 +8,8 @@ export const MAX_MODIFIER = 1000;
 
 /** Release point and velocity, each expressed relative to the tray. */
 export type DiceLaunch = { vx: number; vz: number; x: number; z: number };
+export type RollSource = { id: number; index: number };
+export type RollError = ExpressionError | "stale-roll";
 
 export type Roll = {
   /** The thrower's width-to-height ratio, which shapes the tray. It is omitted from history. */
@@ -21,12 +24,17 @@ export type Roll = {
   /** The live throw's release state. It is omitted from history. */
   launch?: DiceLaunch;
   name: string;
+  /** The live die that this throw picked up. History retains both results. */
+  rerollOf?: RollSource;
   /** The shared animation seed. Existing rolls without a saved seed use null. */
   seed: number | null;
   sub: string;
 };
 
-export type RollRequest = ({ dice: number[]; launch?: DiceLaunch } | { expression: string }) & {
+export type RollRequest = (
+  | { dice: number[]; launch?: DiceLaunch; rerollOf?: RollSource }
+  | { expression: string }
+) & {
   aspect?: number;
   color?: string;
 };

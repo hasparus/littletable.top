@@ -61,24 +61,13 @@ function BoardRolls({
 }) {
   return (
     <>
-      {editorLayer !== null && rolls.active.length > 0 && (
+      {editorLayer !== null && (rolls.active.length > 0 || rolls.live.length > 0) && (
         <Suspense fallback={null}>
-          {rolls.active.map(({ animate, roll }, index) => (
-            <DiceStage
-              animate={animate}
-              copy={copy}
-              editorLayer={editorLayer}
-              key={roll.sub}
-              onRoll={rolls.roll}
-              onSettled={rolls.settle}
-              roll={roll}
-              toastIndex={index}
-            />
-          ))}
+          <DiceStage copy={copy} editorLayer={editorLayer} rolls={rolls} />
         </Suspense>
       )}
       <div aria-live="polite" className="sr-only">
-        {rolls.active.map(({ roll }) => (
+        {rolls.active.map((roll) => (
           <div key={roll.id}>{rollSentence(copy, roll)}</div>
         ))}
       </div>

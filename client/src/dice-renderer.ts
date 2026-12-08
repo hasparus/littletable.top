@@ -17,6 +17,7 @@ export type Model = {
 };
 /** A die in model units scaled by size. */
 export type Pose = {
+  color?: Rgb;
   dimmed: number;
   model: Model;
   position: Vec;
@@ -487,7 +488,6 @@ export function createRenderer(
     gl.uniformMatrix4fv(uniform("uViewProj"), false, viewProj);
     gl.uniform3fv(uniform("uCam"), eye);
     gl.uniform3fv(uniform("uLight"), LIGHT);
-    gl.uniform3fv(uniform("uBody"), bodyColor);
     gl.uniform1f(uniform("uRough"), MATERIAL.roughness);
     gl.uniform1f(uniform("uCoatRough"), MATERIAL.coatRoughness);
     gl.uniform1f(uniform("uBump"), MATERIAL.bump);
@@ -496,6 +496,7 @@ export function createRenderer(
       const model = upload(pose.model);
       gl.bindVertexArray(model.die);
       gl.bindTexture(gl.TEXTURE_2D, model.atlas);
+      gl.uniform3fv(uniform("uBody"), pose.color ?? bodyColor);
       gl.uniform4fv(uniform("uQ"), pose.rotation);
       gl.uniform3fv(uniform("uP"), pose.position);
       gl.uniform1f(uniform("uSize"), pose.size);

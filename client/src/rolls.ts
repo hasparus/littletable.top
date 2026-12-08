@@ -6,19 +6,16 @@ import type { RollRequest } from "../../src/dice-notation";
 import type { PassKeeper, Roll } from "./bootstrap";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
+import { LIVE_DICE_MS } from "../../src/limits";
 import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
 
 const LOG_LENGTH = 50;
-// WARNING: Each animated tray uses its own WebGL context. Keep older results as toasts on busy boards.
-const MAX_ANIMATED_ROLLS = 4;
-
 export type RollRefusal = ExpressionError | "failed" | "too-fast";
 
-type ActiveRoll = { roll: Roll; animate: boolean };
-
 export type Rolls = {
-  active: ActiveRoll[];
+  active: Roll[];
+  live: Roll[];
   log: Roll[];
   receive: (message: unknown) => void;
   roll: (roll: RollRequest) => Promise<RollRefusal | null>;
@@ -33,7 +30,8 @@ const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" 
 
 export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   const [log, setLog] = useState<Roll[]>([]);
-  const [active, setActive] = useState<ActiveRoll[]>([]);
+  const [active, setActive] = useState<Roll[]>([]);
+  const [live, setLive] = useState<Roll[]>([]);
   const seen = useRef(new Set<number>());
   const latestByPlayer = useRef(new Map<string, number>());
 
@@ -48,21 +46,35 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     if (fresh.length === 0) return;
     setLog((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
     if (!announce) return;
-    const arriving = new Map<string, ActiveRoll>();
+    setLive((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
+    const arriving = new Map<string | number, Roll>();
     for (const roll of fresh) {
+      if (roll.rerollOf !== undefined) {
+        arriving.set(roll.id, roll);
+        continue;
+      }
       if (roll.id <= (latestByPlayer.current.get(roll.sub) ?? 0)) continue;
       latestByPlayer.current.set(roll.sub, roll.id);
-      arriving.set(roll.sub, { roll, animate: true });
+      arriving.set(roll.sub, roll);
     }
     if (arriving.size === 0) return;
     setActive((current) =>
-      [...current.filter(({ roll }) => !arriving.has(roll.sub)), ...arriving.values()]
-        .sort((a, b) => b.roll.id - a.roll.id)
-        .map((entry, index) =>
-          entry.animate && index >= MAX_ANIMATED_ROLLS ? { ...entry, animate: false } : entry,
-        ),
+      [
+        ...current.filter((roll) => roll.rerollOf !== undefined || !arriving.has(roll.sub)),
+        ...arriving.values(),
+      ].sort((a, b) => b.id - a.id),
     );
   }, []);
+
+  useEffect(() => {
+    if (live.length === 0) return;
+    const expires = Math.min(...live.map(({ at }) => at + LIVE_DICE_MS));
+    const timer = setTimeout(
+      () => setLive((current) => current.filter(({ at }) => Date.now() - at < LIVE_DICE_MS)),
+      Math.max(0, expires - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [live]);
 
   const request = useCallback(
     async (path: string, init: RequestInit = {}) =>
@@ -104,6 +116,7 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
           method: "POST",
         });
         if (response.status === 429) return "too-fast";
+        if (response.status === 409) return "failed";
         if (response.status === 403) {
           keeper.end("link-reset");
           return null;
@@ -130,11 +143,11 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     [add],
   );
   const settle = useCallback((id: number) => {
-    setActive((current) => current.filter(({ roll }) => roll.id !== id));
+    setActive((current) => current.filter((roll) => roll.id !== id));
   }, []);
 
   return useMemo(
-    () => ({ active, log, receive, roll, settle }),
-    [active, log, receive, roll, settle],
+    () => ({ active, live, log, receive, roll, settle }),
+    [active, live, log, receive, roll, settle],
   );
 }
