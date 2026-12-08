@@ -6,7 +6,7 @@ import { Icon, type IconName } from "./icons";
 const SIZES = ["phone", "tablet", "desktop"] as const;
 type Size = (typeof SIZES)[number];
 
-const TOOLS = ["pointer", "hand", "pencil", "text", "eraser", "note", "arrow", "frame", "media"];
+const TOOLS = ["hand", "pointer", "pencil", "text", "eraser", "note", "arrow", "frame", "media"];
 // WARNING: The phone toolbar fits four tools (PHONE_TOOLBAR_FIT), whatever its width.
 const PHONE_TOOLS = TOOLS.slice(0, 4);
 

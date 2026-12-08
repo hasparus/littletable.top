@@ -357,15 +357,20 @@ export function BoardCanvas({
           />
         )}
         {active && canUseGizmos && <DeckAnnouncement name={deck.revealed?.name ?? ""} />}
-        {active && editorLayer !== null && rolls.arrived !== null && (
+        {active && editorLayer !== null && rolls.active.length > 0 && (
           <Suspense fallback={null}>
-            <DiceStage
-              copy={copy}
-              editorLayer={editorLayer}
-              onRoll={rolls.roll}
-              onSettled={rolls.settle}
-              roll={rolls.arrived}
-            />
+            {rolls.active.map(({ animate, roll }, index) => (
+              <DiceStage
+                animate={animate}
+                copy={copy}
+                editorLayer={editorLayer}
+                key={roll.sub}
+                onRoll={rolls.roll}
+                onSettled={rolls.settle}
+                roll={roll}
+                toastIndex={index}
+              />
+            ))}
           </Suspense>
         )}
         {editor !== null && <PinnedLayer editor={editor} />}
@@ -378,7 +383,9 @@ export function BoardCanvas({
           </p>
         )}
         <div aria-live="polite" className="sr-only">
-          {rolls.arrived !== null && rollSentence(copy, rolls.arrived)}
+          {rolls.active.map(({ roll }) => (
+            <div key={roll.id}>{rollSentence(copy, roll)}</div>
+          ))}
         </div>
       </div>
     </BoardUiContext.Provider>

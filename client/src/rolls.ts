@@ -10,15 +10,19 @@ import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
 
 const LOG_LENGTH = 50;
+// WARNING: Each animated tray uses its own WebGL context. Keep older results as toasts on busy boards.
+const MAX_ANIMATED_ROLLS = 4;
 
 export type RollRefusal = ExpressionError | "failed" | "too-fast";
 
+type ActiveRoll = { roll: Roll; animate: boolean };
+
 export type Rolls = {
-  arrived: Roll | null;
+  active: ActiveRoll[];
   log: Roll[];
   receive: (message: unknown) => void;
   roll: (roll: RollRequest) => Promise<RollRefusal | null>;
-  settle: () => void;
+  settle: (id: number) => void;
 };
 
 const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" } =>
@@ -29,8 +33,9 @@ const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" 
 
 export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   const [log, setLog] = useState<Roll[]>([]);
-  const [arrived, setArrived] = useState<Roll | null>(null);
+  const [active, setActive] = useState<ActiveRoll[]>([]);
   const seen = useRef(new Set<number>());
+  const latestByPlayer = useRef(new Map<string, number>());
 
   // WARNING: A roll can arrive through the response, a room message, and the log. Keep each ID only once.
   const add = useCallback((rolls: Roll[], announce: boolean) => {
@@ -42,7 +47,21 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     }
     if (fresh.length === 0) return;
     setLog((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
-    if (announce) setArrived(fresh.at(-1)!);
+    if (!announce) return;
+    const arriving = new Map<string, ActiveRoll>();
+    for (const roll of fresh) {
+      if (roll.id <= (latestByPlayer.current.get(roll.sub) ?? 0)) continue;
+      latestByPlayer.current.set(roll.sub, roll.id);
+      arriving.set(roll.sub, { roll, animate: true });
+    }
+    if (arriving.size === 0) return;
+    setActive((current) =>
+      [...current.filter(({ roll }) => !arriving.has(roll.sub)), ...arriving.values()]
+        .sort((a, b) => b.roll.id - a.roll.id)
+        .map((entry, index) =>
+          entry.animate && index >= MAX_ANIMATED_ROLLS ? { ...entry, animate: false } : entry,
+        ),
+    );
   }, []);
 
   const request = useCallback(
@@ -110,10 +129,12 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     },
     [add],
   );
-  const settle = useCallback(() => setArrived(null), []);
+  const settle = useCallback((id: number) => {
+    setActive((current) => current.filter(({ roll }) => roll.id !== id));
+  }, []);
 
   return useMemo(
-    () => ({ arrived, log, receive, roll, settle }),
-    [arrived, log, receive, roll, settle],
+    () => ({ active, log, receive, roll, settle }),
+    [active, log, receive, roll, settle],
   );
 }

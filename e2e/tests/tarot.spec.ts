@@ -329,6 +329,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     await expect(stack.locator("[data-deck-base]")).toHaveText("77");
     await guest.reload();
     await expect(guestBack).toBeVisible();
+    await guest.getByRole("button", { name: /^Select\b/u }).click();
     await expect(guest.locator("[data-deck-front]")).toHaveCount(0);
     await page.reload();
     await expect(loose).toBeVisible();
@@ -376,6 +377,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     await expect(stack.locator("[data-deck-base]")).toHaveText("77");
 
     const upButton = guest.getByRole("button", { name: "Turn card over" });
+    await guest.getByRole("button", { name: /^Select\b/u }).click();
     const upBounds = (await upButton.boundingBox())!;
     await tapCard(guest, upBounds.x + upBounds.width / 2, upBounds.y + upBounds.height / 2);
     await expect(loose).toBeVisible();

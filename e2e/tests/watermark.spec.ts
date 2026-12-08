@@ -37,12 +37,14 @@ async function expectPhoneToolbar(page: Page, inlineStyles: boolean) {
       .evaluateAll((buttons) =>
         buttons.map((button) => (button as HTMLButtonElement).dataset.testid),
       ),
-  ).toEqual(["tools.select", "tools.hand", "tools.draw", "tools.text", "tools.more-button"]);
+  ).toEqual(["tools.hand", "tools.select", "tools.draw", "tools.text", "tools.more-button"]);
 
   const toolBounds = (await tools.boundingBox())!;
-  const pointerBounds = (await tools.getByTestId("tools.select").boundingBox())!;
-  expect(pointerBounds.x - toolBounds.x, "pointer highlight has an even corner inset").toBeCloseTo(
-    pointerBounds.y - toolBounds.y,
+  const hand = tools.getByRole("button", { name: /^Hand\b/u });
+  await expect(hand).toHaveAttribute("aria-pressed", "true");
+  const handBounds = (await hand.boundingBox())!;
+  expect(handBounds.x - toolBounds.x, "hand highlight has an even corner inset").toBeCloseTo(
+    handBounds.y - toolBounds.y,
     0,
   );
   const actionBounds = (await page.locator("[data-board-toolbar-actions]").boundingBox())!;

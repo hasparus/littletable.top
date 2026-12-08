@@ -25,6 +25,7 @@ import { DieShape } from "./die-shape";
 // WARNING: A throw that never reports back must still reveal its result.
 const GIVE_UP_MS = 12_000;
 const GAP = 8;
+const TOAST_HEIGHT = 36;
 const ROW_MIN_WIDTH = 160;
 const WIDE_BOARD_WIDTH = 1024;
 const NAME_MIN_WIDTH = 56;
@@ -34,11 +35,13 @@ const SHOWN_FOR_MS = 60_000;
 const ANIMATED_SIDES = new Set<number>(DIE_SIDES);
 
 export type DiceStageProps = {
+  animate: boolean;
   copy: Copy;
   editorLayer: HTMLElement;
   onRoll: Rolls["roll"];
-  onSettled: () => void;
+  onSettled: Rolls["settle"];
   roll: Roll;
+  toastIndex: number;
 };
 
 const prefersStill = () => globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -152,6 +155,7 @@ function ResultToast({
   result,
   roll,
   shown,
+  stackIndex,
 }: {
   copy: Copy;
   onClose: () => void;
@@ -159,6 +163,7 @@ function ResultToast({
   result: RollResult;
   roll: Roll;
   shown: boolean;
+  stackIndex: number;
 }) {
   const toast = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLSpanElement>(null);
@@ -253,7 +258,7 @@ function ResultToast({
       style={{
         left: place?.left ?? 0,
         maxWidth: place?.width,
-        top: `max(${place?.top ?? 0}px, env(safe-area-inset-top))`,
+        top: `calc(max(${place?.top ?? 0}px, env(safe-area-inset-top)) + ${stackIndex * (TOAST_HEIGHT + GAP)}px)`,
         translate: place?.alignment === "center" ? "-50%" : undefined,
         width: place?.alignment === "center" ? "max-content" : undefined,
       }}
@@ -298,7 +303,15 @@ function ResultToast({
 }
 
 /** Plays the received roll and calls onSettled when its result toast is dismissed or expires. */
-export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceStageProps) {
+export function DiceStage({
+  animate,
+  copy,
+  editorLayer,
+  onRoll,
+  onSettled,
+  roll,
+  toastIndex,
+}: DiceStageProps) {
   const host = useRef<HTMLDivElement>(null);
   const thrown = useRef<Promise<DiceThrow> | null>(null);
   const setHost = useCallback((element: HTMLDivElement | null) => {
@@ -318,6 +331,7 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
   const still = useMemo(() => prefersStill(), []);
   const result = useMemo(() => rollResult(roll), [roll]);
   const unavailable =
+    !animate ||
     isDice3dDown() ||
     roll.dice.length > MAX_DICE ||
     roll.dice.length === 0 ||
@@ -388,11 +402,12 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
         )}
       <ResultToast
         copy={copy}
-        onClose={onSettled}
+        onClose={() => onSettled(roll.id)}
         onPlace={setRowBottom}
         result={result}
         roll={roll}
         shown={showToast}
+        stackIndex={toastIndex}
       />
       {refusal?.id === roll.id && (
         <p

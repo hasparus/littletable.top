@@ -347,6 +347,7 @@ test("a desktop folds and unfolds the styles from one button, and they stay open
   await expect(styles).toHaveAttribute("aria-expanded", "false");
   await expect(red).toBeHidden();
 
+  await page.getByRole("button", { name: /^Select\b/u }).click();
   await styles.click();
   await red.click();
   await expect(red).toBeChecked();

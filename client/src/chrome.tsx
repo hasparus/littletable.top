@@ -64,8 +64,8 @@ import { type Panel, PANEL_ID, useBoardUi } from "./ui";
 function BoardTools() {
   return (
     <>
-      <SelectToolbarItem />
       <HandToolbarItem />
+      <SelectToolbarItem />
       <DrawToolbarItem />
       <TextToolbarItem />
       <EraserToolbarItem />
