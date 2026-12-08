@@ -15,6 +15,8 @@ import "tldraw/tldraw.css";
 import type { ScreenshotSnapshot } from "../../src/mcp/screenshot-snapshot";
 import type { ClientSettings } from "../settings";
 
+import { boardThemes } from "./ink";
+
 declare const __TABLETOP__: ClientSettings;
 
 const embeds = EmbedShapeUtil.configure({ embedDefinitions: [] });
@@ -61,6 +63,7 @@ if (payload?.textContent && container) {
     assetUtils: defaultAssetUtils,
     bindingUtils: defaultBindingUtils,
     shapeUtils,
+    themes: boardThemes,
   });
   store.put(snapshot.records);
   createRoot(container).render(
@@ -74,6 +77,7 @@ if (payload?.textContent && container) {
       }}
       shapeUtils={[embeds]}
       store={store}
+      themes={boardThemes}
     />,
   );
 }

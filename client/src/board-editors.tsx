@@ -21,6 +21,7 @@ import { DeckImageUtil } from "./deck-piece";
 import { EMBEDS } from "./embeds";
 import { MEDIA_PROPS } from "./file-flows";
 import { GizmoGeoUtil } from "./gizmo-geo";
+import { boardThemes, inkOverrides } from "./ink";
 import { fitPublicBoardIntro } from "./landing-preview";
 import { PageKeeper } from "./pages";
 import { BoardArrowShapeUtil, BoardDrawShapeUtil, BoardGeoShapeUtil } from "./pattern-shapes";
@@ -50,6 +51,7 @@ function PrerenderHandOver() {
 const BASE_UTILS = [EmbedShapeUtil.configure({ embedDefinitions: EMBEDS }), DeckImageUtil, DocUtil];
 const SHAPE_UTILS = [...BASE_UTILS, GizmoGeoUtil];
 const TOOLS = [DocTool];
+const OVERRIDES = [docOverrides, inkOverrides];
 
 const LANDING_SHAPE_UTILS = [
   ...BASE_UTILS,
@@ -123,7 +125,8 @@ export function BoardEditors({
           licenseKey={licenseKey === "" ? undefined : licenseKey}
           locale={language}
           options={landing === undefined ? undefined : PUBLIC_EDITOR_OPTIONS}
-          overrides={docOverrides}
+          overrides={OVERRIDES}
+          themes={boardThemes}
           tools={TOOLS}
           onMount={(mounted) => {
             // WARNING: tldraw's menus read the user preference rather than the locale prop.

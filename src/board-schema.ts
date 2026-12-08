@@ -2,8 +2,12 @@ import {
   createShapePropsMigrationIds,
   createShapePropsMigrationSequence,
   createTLSchema,
+  DefaultColorStyle,
   DefaultFontStyle,
   defaultShapeSchemas,
+  EnumStyleProp,
+  geoShapeProps,
+  type TLDefaultColor,
   richTextValidator,
 } from "@tldraw/tlschema";
 import { T } from "@tldraw/validate";
@@ -42,9 +46,18 @@ export const docMigrations = createShapePropsMigrationSequence({
 export type DocProps = { [K in keyof typeof docProps]: T.TypeOf<(typeof docProps)[K]> };
 
 declare module "@tldraw/tlschema" {
+  interface TLThemeDefaultColors {
+    "ink-black": TLDefaultColor;
+    "ink-white": TLDefaultColor;
+  }
+
   interface TLGlobalShapePropsMap {
     doc: DocProps;
   }
+}
+
+for (const style of [DefaultColorStyle, geoShapeProps.labelColor]) {
+  if (style instanceof EnumStyleProp) style.addValues("ink-black", "ink-white");
 }
 
 /** The board's record schema: tldraw's own, plus documents. Every reader and writer uses it. */
