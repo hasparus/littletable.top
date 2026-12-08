@@ -291,6 +291,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     await expect(gallery).toBeHidden();
     const stack = page.locator("[data-deck-stack]");
     await expect(stack).toBeVisible();
+    await page.getByRole("button", { name: /^Select\b/u }).click();
     const bounds = await stack.boundingBox();
     expect(Math.abs(bounds!.x + bounds!.width / 2 - 105)).toBeLessThan(6);
     expect(Math.abs(bounds!.y + bounds!.height / 2 - 234)).toBeLessThan(6);
@@ -363,6 +364,7 @@ test("the owner warms each top card and a loose back reveals the same face after
     await expect.poll(() => cardCenter(guestBack)).toEqual(guestRest);
     await expect.poll(() => cardAngle(guestBack)).toBeCloseTo(guestAngle, 2);
     await expect.poll(() => cardAngle(loose)).toBeCloseTo(guestAngle, 2);
+    await guest.getByRole("button", { name: /^Select\b/u }).click();
     await guestBack.getByRole("button", { name: "Turn card over" }).click();
     const guestFace = guest.locator("[data-deck-front]").getByRole("img", { name: /./u });
     await expect(guestFace).toHaveCount(1);
@@ -377,7 +379,6 @@ test("the owner warms each top card and a loose back reveals the same face after
     await expect(stack.locator("[data-deck-base]")).toHaveText("77");
 
     const upButton = guest.getByRole("button", { name: "Turn card over" });
-    await guest.getByRole("button", { name: /^Select\b/u }).click();
     const upBounds = (await upButton.boundingBox())!;
     await tapCard(guest, upBounds.x + upBounds.width / 2, upBounds.y + upBounds.height / 2);
     await expect(loose).toBeVisible();

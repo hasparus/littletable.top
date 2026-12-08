@@ -485,6 +485,7 @@ test("the public board keeps one landing page and its drawings", async ({ browse
   await page.reload();
   await expect(onBoard(page, text)).toBeVisible();
 
+  await page.getByRole("button", { name: /^Select\b/u }).click();
   await onBoard(page, text).click();
   await page.keyboard.press("Delete");
   await expect(onBoard(page, text)).toHaveCount(0);
