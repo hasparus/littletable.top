@@ -391,6 +391,7 @@ test("a participant can reorder shared initiative and the next turn survives a r
     "aria-current",
     "true",
   );
+  await page.getByRole("button", { name: /^Select\b/u }).click();
   await initiative.getByRole("button", { name: "Add character" }).click();
 
   const context = await browser.newContext();
@@ -398,6 +399,7 @@ test("a participant can reorder shared initiative and the next turn survives a r
     const guest = await context.newPage();
     await guest.goto(board);
     await joinAs(guest, "Robin");
+    await guest.getByRole("button", { name: /^Select\b/u }).click();
     const guestRail = guest.locator("[data-initiative-rail]");
     await expect(guestRail.getByRole("button", { name: "Turn for Character 2" })).toBeVisible();
     await guestRail.getByRole("button", { name: "Turn for Mira" }).press("ArrowRight");
