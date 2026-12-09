@@ -21,7 +21,7 @@ import { DeckImageUtil } from "./deck-piece";
 import { EMBEDS } from "./embeds";
 import { MEDIA_PROPS } from "./file-flows";
 import { GizmoGeoUtil } from "./gizmo-geo";
-import { boardThemes, inkOverrides } from "./ink";
+import { boardThemes, inkOverrides, orderInkSwatches } from "./ink";
 import { fitPublicBoardIntro } from "./landing-preview";
 import { PageKeeper } from "./pages";
 import { BoardArrowShapeUtil, BoardDrawShapeUtil, BoardGeoShapeUtil } from "./pattern-shapes";
@@ -129,6 +129,7 @@ export function BoardEditors({
           themes={boardThemes}
           tools={TOOLS}
           onMount={(mounted) => {
+            orderInkSwatches();
             // WARNING: tldraw's menus read the user preference rather than the locale prop.
             mounted.user.updateUserPreferences({ locale: language });
             if (landing !== undefined) {

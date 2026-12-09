@@ -60,6 +60,23 @@ test("fixed inks stay black and white on an image while neutral follows the boar
         "rgb(255, 255, 255)",
       ]);
     await styles.click();
+    const swatches = page.getByTestId("style.color").getByRole("radio");
+    expect(await swatches.evaluateAll((items) => items.map((item) => item.dataset.id))).toEqual([
+      "black",
+      "ink-black",
+      "ink-white",
+      "grey",
+      "light-violet",
+      "violet",
+      "blue",
+      "light-blue",
+      "yellow",
+      "orange",
+      "green",
+      "light-green",
+      "light-red",
+      "red",
+    ]);
     await reviewShot(page, `ink-picker-${colorScheme}`);
     await styles.click();
   }

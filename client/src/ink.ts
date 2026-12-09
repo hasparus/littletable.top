@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, type TLUiOverrides } from "tldraw";
+import { DEFAULT_THEME, DefaultColorStyle, type TLUiOverrides } from "tldraw";
 
 const fixedInks = {
   "ink-black": {
@@ -22,6 +22,12 @@ export const boardThemes = {
     },
   },
 };
+
+export function orderInkSwatches() {
+  const colors = DefaultColorStyle.values;
+  const ordered = new Set<(typeof colors)[number]>(["black", "ink-black", "ink-white", ...colors]);
+  colors.splice(0, colors.length, ...ordered);
+}
 
 export const inkOverrides: TLUiOverrides = {
   translations: {
