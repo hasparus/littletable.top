@@ -63,7 +63,7 @@
     "@vitejs/plugin-react": "6.3.0",
     "babel-plugin-react-compiler": "1.0.0",
     "cuelume": "0.2.8",
-    "fontkit": "2.0.4",
+    "fontkit": "3.0.0",
     "jose": "6.2.3",
     "minisearch": "7.2.0",
     "onnxruntime-web": "1.31.1",
