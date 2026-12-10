@@ -49,7 +49,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@rolldown/plugin-babel": "0.3.2",
     "@tailwindcss/vite": "4.2.4",
-    "@tiptap/react": "3.35.0",
+    "@tiptap/react": "3.35.1",
     "@tldraw/assets": "5.7.0",
     "@tldraw/state": "5.7.0",
     "@tldraw/sync": "5.7.0",
