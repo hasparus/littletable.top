@@ -509,7 +509,10 @@ function Pressable({
   state: Actuator;
   manifest: Extract<InstalledGizmo["manifest"], { kind: "button" }>;
 }) {
-  const { locale } = useGizmoUi();
+  const { copy, locale } = useGizmoUi();
+  const act = useGizmoAction();
+  const retryId = useRef<string | null>(null);
+  const [status, setStatus] = useState<"ready" | "pending" | "failed">("ready");
   const readonly = useValue(
     "button access",
     () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape),
@@ -542,7 +545,24 @@ function Pressable({
       stopBurst?.();
     };
   }, [editor, effect, state.hits]);
-  function press() {
+  async function press() {
+    if (manifest.rule) {
+      if (!act || readonly || status === "pending") return;
+      setStatus("pending");
+      // WARNING: Keep the action id after a lost response so retrying cannot advance the round twice.
+      const id = retryId.current ?? crypto.randomUUID();
+      retryId.current = id;
+      if (sound) playButtonSound(sound);
+      try {
+        await act({ id, page: editor.getCurrentPageId(), button: shape.id });
+        retryId.current = null;
+        setStatus("ready");
+        if (!sound) playGizmoCue("place");
+      } catch {
+        setStatus("failed");
+      }
+      return;
+    }
     if (readonly || performance.now() - (lastLocalHit.get(editor) ?? -Infinity) < HIT_INTERVAL)
       return;
     const latest = editor.getShape<TLGeoShape>(shape.id);
@@ -559,6 +579,8 @@ function Pressable({
     if (sound) playButtonSound(sound);
     else playGizmoCue(effect === "shake" ? "impact" : "place");
   }
+  const title = state.name[locale === "pl" ? "pl" : "en"];
+  const round = state.round ?? manifest.rule?.initialRound;
   return (
     <HTMLContainer data-gizmo-actuator="" style={{ width: shape.props.w, height: shape.props.h }}>
       {burst &&
@@ -569,80 +591,33 @@ function Pressable({
           editor.getContainer(),
         )}
       <img ref={plate} src={state.preview} alt="" draggable={false} />
+      {round !== undefined && (
+        <svg viewBox="0 0 150 150" data-gizmo-round-face="" aria-hidden="true">
+          <text x="75" y="52" fontSize="13">
+            {copy.gizmoRound}
+          </text>
+          <text x="75" y="102" fontFamily="Georgia, serif" fontSize={round > 999 ? "37" : "47"}>
+            {round}
+          </text>
+        </svg>
+      )}
       <button
         type="button"
         data-gizmo-button=""
         data-press-while-panning={pressWhilePanning ? "" : undefined}
         data-hits={state.hits}
-        aria-label={state.name[locale === "pl" ? "pl" : "en"]}
-        disabled={readonly}
+        data-round={round}
+        aria-label={
+          round === undefined
+            ? title
+            : title + " · " + fill(copy.gizmoAdvanceRound, { round: String(round) })
+        }
+        aria-busy={status === "pending"}
+        disabled={readonly || (!!manifest.rule && (!act || status === "pending"))}
         onPointerDown={editor.markEventAsHandled}
         onPointerUp={editor.markEventAsHandled}
         onTouchStart={editor.markEventAsHandled}
         onTouchEnd={editor.markEventAsHandled}
-        onClick={press}
-      />
-    </HTMLContainer>
-  );
-}
-
-function RuleButton({
-  editor,
-  shape,
-  state,
-  initial,
-}: {
-  editor: Editor;
-  shape: TLGeoShape;
-  state: Actuator;
-  initial: number;
-}) {
-  const act = useGizmoAction();
-  const { copy, locale } = useGizmoUi();
-  const readonly = useValue(
-    "rule button access",
-    () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape),
-    [editor, shape],
-  );
-  const retryId = useRef<string | null>(null);
-  const [status, setStatus] = useState<"ready" | "pending" | "failed">("ready");
-  async function press() {
-    if (!act || readonly || status === "pending") return;
-    setStatus("pending");
-    // WARNING: Keep the action id after a lost response so retrying cannot advance the round twice.
-    const id = retryId.current ?? crypto.randomUUID();
-    retryId.current = id;
-    try {
-      await act({ id, page: editor.getCurrentPageId(), button: shape.id });
-      retryId.current = null;
-      setStatus("ready");
-      playGizmoCue("place");
-    } catch {
-      setStatus("failed");
-    }
-  }
-  const title = state.name[locale === "pl" ? "pl" : "en"];
-  const round = state.round ?? initial;
-  return (
-    <HTMLContainer data-gizmo-actuator="" style={{ width: shape.props.w, height: shape.props.h }}>
-      <img src={state.preview} alt="" draggable={false} />
-      <svg viewBox="0 0 150 150" data-gizmo-round-face="" aria-hidden="true">
-        <text x="75" y="52" fontSize="13">
-          {copy.gizmoRound}
-        </text>
-        <text x="75" y="102" fontFamily="Georgia, serif" fontSize={round > 999 ? "37" : "47"}>
-          {round}
-        </text>
-      </svg>
-      <button
-        type="button"
-        data-gizmo-button=""
-        data-round={round}
-        aria-label={title + " · " + fill(copy.gizmoAdvanceRound, { round: String(round) })}
-        aria-busy={status === "pending"}
-        disabled={readonly || !act || status === "pending"}
-        onPointerDown={editor.markEventAsHandled}
-        onPointerUp={editor.markEventAsHandled}
         onClick={() => void press()}
       />
       {status === "failed" && (
@@ -696,16 +671,7 @@ function viewFor({ util, shape, state }: PieceView, manifest: InstalledGizmo["ma
       />
     );
   if (state.kind === "button" && manifest.kind === "button")
-    return manifest.rule ? (
-      <RuleButton
-        editor={util.editor}
-        shape={shape}
-        state={state}
-        initial={manifest.rule.initialRound}
-      />
-    ) : (
-      <Pressable editor={util.editor} shape={shape} state={state} manifest={manifest} />
-    );
+    return <Pressable editor={util.editor} shape={shape} state={state} manifest={manifest} />;
   return null;
 }
 
