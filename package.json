@@ -99,7 +99,7 @@
     "alchemy": "2.0.0-beta.85",
     "effect": "4.1.2",
     "oxfmt": "0.56.0",
-    "oxlint": "1.94.0",
+    "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2007",
     "react-doctor": "0.9.23",
     "tsrs": "0.25.0-ts7.1.0-beta",
