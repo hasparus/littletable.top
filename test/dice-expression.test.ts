@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import docs from "../client/docs/index.html?raw";
-import { evaluateExpression } from "../src/dice-evaluation";
+import { evaluateExpression, physicalExpression } from "../src/dice-evaluation";
 import { InvalidRoll, MAX_DRAWS, parseExpression } from "../src/dice-expression";
 
 function evaluate(expression: string, values: number[]) {
@@ -18,6 +18,16 @@ function evaluate(expression: string, values: number[]) {
 }
 
 describe("dice expressions", () => {
+  it("requests each exploding die only after its parent lands on a triggering face", () => {
+    const formula = parseExpression("2d6!");
+    if ("error" in formula) throw new InvalidRoll(formula.error);
+    expect(physicalExpression(formula, [])).toMatchObject({ next: 6, count: 2 });
+    expect(physicalExpression(formula, [2, 6])).toEqual({ next: 6, count: 1, parent: 1 });
+    expect(physicalExpression(formula, [2, 6, 6])).toEqual({ next: 6, count: 1, parent: 2 });
+    expect(physicalExpression(formula, [2, 6, 6, 3])).toEqual(evaluate("2d6!", [2, 6, 6, 3]));
+    expect(physicalExpression(formula, [2, 4])).toEqual(evaluate("2d6!", [2, 4]));
+  });
+
   it.each([
     ["2d20kl1", [16, 4], 4],
     ["4d6>5f1", [5, 6, 1, 3], 1],

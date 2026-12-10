@@ -1,4 +1,10 @@
-import { canAnimate, rollResult, type TrayEvent, type RollSource } from "../../src/dice-notation";
+import {
+  canAnimate,
+  rollResult,
+  sequence,
+  type TrayEvent,
+  type RollSource,
+} from "../../src/dice-notation";
 import { DIE_SIDES, LIVE_DICE_MS, MAX_DICE } from "../../src/limits";
 import { dot } from "./dice-math";
 import { createBodies, step, trayOf, wallsOf, type Body } from "./dice-physics";
@@ -31,6 +37,11 @@ function applyRoll<T extends { source: RollSource }>(
   make: (picked?: T) => T[],
 ) {
   if (!canAnimate(roll)) return;
+  if (roll.phase === "rolling" && roll.evict) {
+    const { evict } = roll;
+    const index = dice.findIndex((d) => sameDie(d.source, evict));
+    if (index !== -1) dice.splice(index, 1);
+  }
   let picked: T | undefined;
   if (roll.rerollOf) {
     const source = roll.rerollOf;
@@ -43,6 +54,10 @@ function applyRoll<T extends { source: RollSource }>(
   dice.push(...added);
 }
 
+const thrownSides = (roll: TrayEvent) =>
+  roll.phase !== "rolling" && roll.initial ? roll.initial : roll.dice.map((d) => d.sides);
+const firstIndex = (roll: TrayEvent) => (roll.phase === "rolling" ? (roll.offset ?? 0) : 0);
+
 export function diceOnTray(journal: { base: TraySnapshot; events: TrayEvent[] }, at: number) {
   const cutoff = frameAt(at) - frameAt(LIVE_DICE_MS);
   const dice = journal.base.dice.map((d) => ({
@@ -53,10 +68,10 @@ export function diceOnTray(journal: { base: TraySnapshot; events: TrayEvent[] },
   }));
   for (const roll of journal.events) {
     applyRoll(dice, roll, () =>
-      roll.dice.map((die, index) => ({
-        source: { id: roll.id, index },
+      thrownSides(roll).map((sides, index) => ({
+        source: { id: roll.id, index: firstIndex(roll) + index },
         born: frameAt(roll.at),
-        sides: die.sides,
+        sides,
         color: roll.color,
       })),
     );
@@ -119,25 +134,38 @@ export class DiceWorld {
   }
   add(roll: TrayEvent) {
     this.advance(frameAt(roll.at));
-    this.id = roll.id;
+    this.id = sequence(roll);
+    const parent =
+      roll.phase === "rolling" && roll.parent !== undefined
+        ? this.dice.find((die) => die.source.id === roll.id && die.source.index === roll.parent)
+        : undefined;
     applyRoll(this.dice, roll, (picked) => {
       if (this.dice.length === 0 && picked === undefined) {
         this.aspect = roll.aspect;
         this.walls = wallsOf(trayOf(this.aspect));
       }
       const bodies = createBodies(
-        roll.dice.map((die) => kindBySides.get(die.sides)!),
+        thrownSides(roll).map((sides) => kindBySides.get(sides)!),
         roll.seed ?? roll.id,
         trayOf(this.aspect),
         roll.launch,
         picked?.size,
       );
-      const kept = roll.phase === "rolling" ? undefined : rollResult(roll).kept;
+      const bonus = bodies[0];
+      if (parent && bonus) {
+        const [x, y, z] = parent.position;
+        bonus.position = [x, y + parent.sphere + bonus.sphere, z];
+        bonus.velocity = [bonus.velocity[0], 5, bonus.velocity[2]];
+      }
+      const kept =
+        roll.phase === "rolling"
+          ? undefined
+          : (roll.outcome?.physicalKept ?? rollResult(roll).kept);
       return bodies.map((body, index) =>
         Object.assign(picked ?? body, {
           ...body,
           rotation: picked?.rotation ?? body.rotation,
-          source: { id: roll.id, index },
+          source: { id: roll.id, index: firstIndex(roll) + index },
           rethrown: picked !== undefined,
           settled: undefined,
           born: this.frame,

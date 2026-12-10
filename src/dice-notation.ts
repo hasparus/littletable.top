@@ -15,6 +15,11 @@ export type Roll = {
   /** The thrower's width-to-height ratio, which shapes the tray. It is omitted from history. */
   aspect?: number;
   phase?: "virtual";
+  /** Position in the tray journal. Bonus throws share a roll ID and have their own journal positions. */
+  seq?: number;
+  /** Initial pool of a physical expression that can request more draws. */
+  initial?: number[];
+  lastThrow?: number;
   color?: string;
   at: number;
   chat?: true;
@@ -36,9 +41,13 @@ export type Roll = {
 export type ThrowEvent = Omit<Roll, "dice" | "phase" | "outcome"> & {
   dice: { sides: number }[];
   phase: "rolling";
+  offset?: number;
+  parent?: number;
+  evict?: RollSource;
   outcome?: never;
 };
 export type TrayEvent = Roll | ThrowEvent;
+export const sequence = (event: TrayEvent) => event.seq ?? event.id;
 
 export type RollRequest = (
   | { dice: number[]; launch?: DiceLaunch; rerollOf?: RollSource }
@@ -64,7 +73,7 @@ const SIGNED_NUMBER = /^([+−-])\s*(\d+)\s*$/u;
 const SIDES: readonly number[] = DIE_SIDES;
 
 export function canAnimate(roll: TrayEvent) {
-  if (roll.phase === "rolling") return true;
+  if (roll.phase === "rolling" || roll.initial) return true;
   return (
     roll.phase !== "virtual" &&
     roll.dice.length > 0 &&

@@ -1,9 +1,9 @@
 import { play } from "cuelume";
 
-import type { DiceLaunch, Roll, RollSource } from "../../src/dice-notation";
 import type { DieKind } from "./dice-solids";
 import type { BoardTray } from "./rolls";
 
+import { sequence, type DiceLaunch, type Roll, type RollSource } from "../../src/dice-notation";
 import { LIVE_DICE_MS } from "../../src/limits";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
@@ -18,6 +18,7 @@ import { gizmoSoundsEnabled } from "./gizmo-feedback";
 
 type ThrowOptions = {
   receipts: Roll[];
+  failedId?: number;
   settled: (id: number) => void;
   nameDie: (sides: number) => string;
   reroll: (
@@ -84,6 +85,7 @@ export async function createDiceThrow(
   let input: ThrowOptions;
   let history: BoardTray;
   const kept = new Map<number, boolean[]>();
+  const completed = new Map<number, number>();
   let frameRequest = 0;
   let contiguous = 0;
   let disposed = false;
@@ -121,19 +123,22 @@ export async function createDiceThrow(
       const recover =
         contiguous < history.base.id ||
         events.some(
-          (roll) => roll.id <= world.id && roll.id > history.base.id && !applied.has(roll.id),
+          (roll) =>
+            sequence(roll) <= world.id &&
+            sequence(roll) > history.base.id &&
+            !applied.has(sequence(roll)),
         ) ||
-        events.some((roll) => roll.id > world.id && frameAt(roll.at) < world.frame);
+        events.some((roll) => sequence(roll) > world.id && frameAt(roll.at) < world.frame);
       if (recover) {
         contiguous = history.base.id;
         world.restore(history.base);
         applied.clear();
       }
       for (const roll of events) {
-        if (roll.id <= world.id) continue;
+        if (sequence(roll) <= world.id) continue;
         world.add(roll);
-        applied.add(roll.id);
-        if (roll.id === contiguous + 1) contiguous = roll.id;
+        applied.add(sequence(roll));
+        if (sequence(roll) === contiguous + 1) contiguous = sequence(roll);
       }
       const audible = target - world.frame <= FPS / 4;
       const impact = world.advance(target);
@@ -164,13 +169,18 @@ export async function createDiceThrow(
         dimmed:
           (kept.get(d.source.id)?.[d.source.index] ?? d.kept) || d.settled === undefined ? 0 : 1,
       }));
-      const pending = new Set(
-        events.filter((roll) => roll.phase === "rolling").map((roll) => roll.id),
-      );
+      const pending = new Set(history.pending);
+      for (const roll of events) if (roll.phase === "rolling") pending.add(roll.id);
+      for (const [id, last] of completed) {
+        if (world.id >= last) pending.delete(id);
+        else pending.add(id);
+      }
+      if (input.failedId !== undefined) pending.delete(input.failedId);
       const present = new Set(world.dice);
       for (const [die, control] of controls) {
         if (
           die.asleep &&
+          !pending.has(die.source.id) &&
           present.has(die) &&
           die.position === control.original.position &&
           die.rotation === control.original.rotation
@@ -193,6 +203,7 @@ export async function createDiceThrow(
       for (const roll of [...events, ...world.dice.map((die) => die.source)]) {
         if (
           !announced.has(roll.id) &&
+          (completed.get(roll.id) ?? Infinity) <= world.id &&
           !world.dice.some((d) => d.source.id === roll.id && !d.asleep)
         ) {
           announced.add(roll.id);
@@ -225,9 +236,13 @@ export async function createDiceThrow(
       history = next;
       input = options;
       kept.clear();
-      for (const roll of options.receipts) if (roll.outcome) kept.set(roll.id, roll.outcome.kept);
+      completed.clear();
+      for (const roll of options.receipts) {
+        completed.set(roll.id, roll.lastThrow ?? sequence(roll));
+        if (roll.outcome) kept.set(roll.id, roll.outcome.physicalKept ?? roll.outcome.kept);
+      }
       for (const id of applied) if (id <= next.base.id) applied.delete(id);
-      for (const id of announced) if (id <= next.base.id) announced.delete(id);
+      for (const id of announced) if (!completed.has(id)) announced.delete(id);
       requestTick();
     },
     dispose() {

@@ -6,7 +6,7 @@ import { DIE_SIDES, MAX_DICE } from "./limits";
 
 export type DiceMark = "success" | "failure" | "critical" | "botch" | "match";
 export type Die = { sides: number; value: number; fate?: true; mark?: DiceMark };
-export type Outcome = { total: number; kept: boolean[] };
+export type Outcome = { total: number; kept: boolean[]; physicalKept?: boolean[] };
 
 type Entry = { value: number; dice: number[]; score?: number };
 type Evaluation = { total: number; entries: Entry[] | null; dice: number[] };
@@ -17,7 +17,8 @@ type Source = {
   value: (face: number) => number;
   fate?: true;
 };
-type Draw = (source: Source) => Entry;
+type Draw = (source: Source, batch?: number, parent?: number) => Entry;
+type Roller = (sides: number, batch?: number, parent?: number) => number;
 
 const flat = (entries: Entry[]) => entries.flatMap(({ dice }) => dice);
 const constant: (total: number, dice?: number[]) => Evaluation = (total, dice = []) => ({
@@ -113,14 +114,19 @@ function reroll(entry: Entry, rules: Reroll[], draw: () => Entry) {
   }
 }
 
-function explode(entries: Entry[], rule: Explosion, source: Source, draw: () => Entry) {
+function explode(
+  entries: Entry[],
+  rule: Explosion,
+  source: Source,
+  draw: (parent?: number) => Entry,
+) {
   let added = false;
   return entries.flatMap((entry) => {
     const chain = [entry];
     const trigger = rule.check ?? { op: "=", target: source.max };
     let raw = entry.value;
     while ((!added || !rule.firstOnly) && chain.length <= rule.cap && matches(trigger, raw)) {
-      const extra = draw();
+      const extra = draw(chain.at(-1)?.dice.at(-1));
       raw = extra.value;
       chain.push(rule.penetrate ? withValue(extra, raw - 1) : extra);
       added = true;
@@ -160,12 +166,12 @@ class Evaluator {
 
   constructor(
     private dialect: Formula["dialect"],
-    private random: (sides: number) => number,
+    private random: Roller,
   ) {}
 
-  private draw: Draw = ({ sides, value, fate }) => {
+  private draw: Draw = ({ sides, value, fate }, batch, parent) => {
     if (this.dice.length >= MAX_DRAWS) throw new InvalidRoll("limit");
-    const face = value(this.random(sides));
+    const face = value(this.random(sides, batch, parent));
     const die: Die = { sides, value: face };
     if (fate) die.fate = fate;
     const index = this.dice.push(die) - 1;
@@ -173,13 +179,17 @@ class Evaluator {
     return { value: face, dice: [index] };
   };
 
-  result(root: Expression) {
+  result(root: Expression, physical = false) {
     const evaluated = this.evaluate(root);
     const active = new Set(evaluated.dice);
     return {
       dice: this.order.map((index) => this.dice[index]!),
       outcome: {
         kept: this.order.map((index) => active.has(index)),
+        ...(physical &&
+          this.order.some((index, i) => index !== i) && {
+            physicalKept: this.dice.map((_, i) => active.has(i)),
+          }),
         total: finite(evaluated.total),
       },
     };
@@ -253,7 +263,7 @@ class Evaluator {
             ? null
             : this.evaluate(node.faces);
         const source = this.source(node.faces, sides?.total);
-        const initial = Array.from({ length: starting }, () => this.draw(source));
+        const initial = Array.from({ length: starting }, (_, i) => this.draw(source, starting - i));
         const selected =
           bonus === 0
             ? initial
@@ -319,9 +329,9 @@ class Evaluator {
     const clamps = foundry
       ? []
       : ordered.filter((rule): rule is Clamp => rule.kind === "minimum" || rule.kind === "maximum");
-    const draw = () => {
+    const draw = (parent?: number) => {
       if (source === undefined) throw new InvalidRoll("rule");
-      let entry = this.draw(source);
+      let entry = this.draw(source, 1, parent);
       for (const rule of clamps) entry = withClamp(entry, rule);
       return entry;
     };
@@ -357,7 +367,7 @@ class Evaluator {
         }
         case "explode":
           if (source === undefined) throw new InvalidRoll("rule");
-          entries = explode(entries, rule, source, () => reroll(draw(), repeats, draw));
+          entries = explode(entries, rule, source, (parent) => reroll(draw(parent), repeats, draw));
           break;
         case "keep":
         case "drop": {
@@ -499,4 +509,60 @@ export function physicalPool(formula: Formula) {
   const bonus = root.rules.reduce((sum, rule) => sum + (rule.kind === "bonus" ? rule.count : 0), 0);
   const total = count + Math.abs(bonus);
   return count > 0 && total <= MAX_DICE ? Array.from({ length: total }, () => sides) : null;
+}
+
+/** Checks the parsed dice terms so punctuation in a label cannot start a physical chain. */
+export function hasPhysicalExplosion(formula: Formula) {
+  let explodes = false;
+  const supported: (node: Expression) => boolean = (node) => {
+    switch (node.kind) {
+      case "number":
+        return true;
+      case "inline":
+      case "function":
+        return supported(node.arg);
+      case "math":
+      case "compare":
+        return supported(node.left) && supported(node.right);
+      case "group":
+        return node.entries.every(supported);
+      case "dice": {
+        if (node.rules.some((rule) => rule.kind === "explode")) explodes = true;
+        const { faces } = node;
+        return (
+          faces !== "fate" &&
+          faces !== "tens" &&
+          faces !== "fudge" &&
+          faces.kind === "number" &&
+          DIE_SIDES.some((s) => s === faces.value) &&
+          supported(node.count)
+        );
+      }
+    }
+  };
+  return supported(formula.root) && explodes;
+}
+
+class NextDraw {
+  constructor(
+    readonly next: number,
+    readonly count: number,
+    readonly parent?: number,
+  ) {}
+}
+
+/** Replay scored faces in notation draw order until the expression finishes or requests another throw. */
+export function physicalExpression(formula: Formula, faces: readonly number[]) {
+  let index = 0;
+  try {
+    return new Evaluator(formula.dialect, (sides, batch = 1, parent) => {
+      const face = faces[index++];
+      if (face === undefined) throw new NextDraw(sides, batch, parent);
+      return face;
+    }).result(formula.root, true);
+  } catch (error) {
+    if (error instanceof NextDraw) return error;
+    if (error instanceof InvalidRoll) return { error: error.reason };
+    throw error;
+  }
 }

@@ -17,7 +17,7 @@ import type { RollRefusal, Rolls } from "./rolls";
 import { canAnimate, type RollResult, rollResult } from "../../src/dice-notation";
 import { dieLabel, fill } from "./copy";
 import { DICE_AREA_CLASS } from "./dice-area";
-import { modifierLabel } from "./dice-labels";
+import { notationMessage, modifierLabel } from "./dice-labels";
 import { dropDice3d, isDice3dDown } from "./dice-stage-fallback";
 import { DieShape } from "./die-shape";
 
@@ -348,6 +348,7 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
         dice.sync(history, {
           settled: finish,
           receipts: rolls.log,
+          failedId: rolls.failure?.id,
           nameDie: (sides) => fill(copy.rollDieAgain, { die: dieLabel(copy, sides) }),
           reroll: async (source, sides, aspect, launch) => {
             setRefusal(null);
@@ -358,7 +359,7 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
         });
       })
       .catch(fail);
-  }, [copy, history, onRoll, rolls.log, showTray]);
+  }, [copy, history, onRoll, rolls.log, rolls.failure, showTray]);
 
   return (
     <>
@@ -383,13 +384,19 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
           stackIndex={index}
         />
       ))}
-      {refusal !== null && (
+      {(refusal !== null || rolls.failure) && (
         <p
           className="pointer-events-none fixed z-60 rounded-lg bg-bg-secondary px-3 py-1.5 text-sm text-danger-text shadow-toast"
           role="status"
           style={{ left: GAP, top: (rowBottom ?? 48) + GAP }}
         >
-          {refusal === "too-fast" ? copy.rollTooFast : copy.rollFailed}
+          {rolls.failure
+            ? rolls.failure.name +
+              " · " +
+              notationMessage(copy, rolls.failure.error, dieLabel(copy, 6) + "!")
+            : refusal === "too-fast"
+              ? copy.rollTooFast
+              : copy.rollFailed}
         </p>
       )}
     </>

@@ -3,6 +3,7 @@ import { T } from "@tldraw/validate";
 import type { DiceLaunch } from "./dice-notation";
 import type { Json } from "./json";
 
+import { MAX_DRAWS } from "./dice-expression";
 import { DIE_SIDES, MAX_DICE, MAX_TRAY_ASPECT, MIN_TRAY_ASPECT } from "./limits";
 
 export { rollDie } from "./roll-die";
@@ -26,7 +27,7 @@ export function parseLaunch(value: unknown): DiceLaunch | null {
 const rollSource = T.object({ id: T.nonZeroInteger, index: T.positiveInteger });
 
 export function parseRollSource(value: Json) {
-  return rollSource.isValid(value) && Number.isSafeInteger(value.id) && value.index < MAX_DICE
+  return rollSource.isValid(value) && Number.isSafeInteger(value.id) && value.index < MAX_DRAWS
     ? value
     : null;
 }

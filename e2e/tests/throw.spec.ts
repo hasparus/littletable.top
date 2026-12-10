@@ -25,6 +25,9 @@ import {
 const tray = (page: Page): Locator => page.locator("[data-dice-tier]");
 const diceCanvas = (page: Page): Locator => tray(page).locator("canvas");
 const toast = (page: Page): Locator => page.getByRole("button", { exact: true, name: "Close" });
+const playerToast = (screen: Page, name: string) => toast(screen).filter({ hasText: name });
+const resting = (screen: Page, sides: number) =>
+  tray(screen).getByRole("button", { name: `Roll d${sides} again`, exact: true });
 const dieLabels = (container: Locator) =>
   container
     .getByRole("img")
@@ -230,6 +233,38 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
   await expectNoCspViolations(page);
   await expectNoCspViolations(phone);
   await phone.context().close();
+});
+
+test("an exploding roll adds its bonus die to both players’ trays and records a single total", async ({
+  page,
+  browser,
+}) => {
+  const guest = await guestOn(browser, await startBoard(page));
+  try {
+    const dice = await openSheet(page, "Dice");
+    const notation = dice.getByRole("textbox", { name: "Dice notation" });
+    await notation.fill("d6x1>=1");
+    const other = await fillPool(guest, [8]);
+    await Promise.all([
+      notation.press("Enter"),
+      other.getByRole("button", { exact: true, name: "Roll d8" }).click(),
+    ]);
+    await expect(dice).toBeHidden();
+    for (const screen of [page, guest]) {
+      await expect(diceCanvas(screen)).toHaveCount(1);
+      await expect(resting(screen, 6)).toHaveCount(2, { timeout: 15_000 });
+      await expect(resting(screen, 8)).toHaveCount(1);
+      await expect(playerToast(screen, "Ada")).toHaveCount(1);
+      await expect(playerToast(screen, "Ada").getByRole("img", { name: /^d6:/u })).toHaveCount(2);
+    }
+    expect(await dieLabels(playerToast(guest, "Ada"))).toEqual(
+      await dieLabels(playerToast(page, "Ada")),
+    );
+    await guest.reload();
+    await expect(resting(guest, 6)).toHaveCount(2);
+  } finally {
+    await guest.context().close();
+  }
 });
 
 test("a Fate roll leaves the physical dice on the tray", async ({ page }) => {
