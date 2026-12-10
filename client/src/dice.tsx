@@ -179,15 +179,14 @@ export function DiceSheet() {
     input?.setSelectionRange(input.value.length, input.value.length);
   }
 
-  function updateGroup(
-    sides: number,
-    index = groups.findIndex((group) => group.sides === sides && !group.rule),
-    delta = 1,
-  ) {
+  function updateGroup(sides: number, remove?: (typeof groups)[number]) {
+    const index = remove
+      ? groups.indexOf(remove)
+      : groups.findIndex((group) => group.sides === sides && !group.rule);
     const next = groups.map((group) => ({ ...group }));
     const group = next[index];
     if (group) {
-      group.count += delta;
+      group.count += remove ? -1 : 1;
       if (group.rule && group.rule.count > group.count)
         group.rule = { ...group.rule, count: group.count };
     } else next.push({ count: 1, rule: null, sides });
@@ -228,7 +227,7 @@ export function DiceSheet() {
                 className="grid h-11 min-w-11 touch-manipulation place-items-center rounded-xl focus-visible:outline-2 focus-visible:outline-border-focus active:scale-95"
                 data-vaul-no-drag=""
                 key={index}
-                onClick={() => updateGroup(group.sides, groups.indexOf(group), -1)}
+                onClick={() => updateGroup(group.sides, group)}
                 type="button"
               >
                 <DieShape copy={copy} sides={group.sides} tone="soft" />

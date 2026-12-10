@@ -90,7 +90,7 @@ export async function createDiceThrow(
   let contiguous = 0;
   let disposed = false;
   let lastImpactAt = -Infinity;
-  let releaseClock = -Infinity;
+  let releaseOffset = -Infinity;
 
   function redraw() {
     renderer.draw(
@@ -120,7 +120,7 @@ export async function createDiceThrow(
     try {
       // WARNING: Leave a short delivery window so peers insert ordinary rolls on the same physics tick.
       const target = frameAt(
-        now + Math.max(history.serverTime - history.received - 120, releaseClock),
+        now + Math.max(history.serverTime - history.received - 120, releaseOffset),
       );
       const events = history.events.filter((roll) => frameAt(roll.at) <= target);
       const recover =
@@ -213,7 +213,7 @@ export async function createDiceThrow(
           input.settled(roll.id);
         }
       }
-      if (!moving && events.length === history.events.length) releaseClock = -Infinity;
+      if (!moving && events.length === history.events.length) releaseOffset = -Infinity;
       if (moving) frameRequest = requestAnimationFrame(tick);
       else if (events.length < history.events.length)
         timer = setTimeout(
@@ -238,14 +238,13 @@ export async function createDiceThrow(
   return {
     sync(next, options) {
       const latest = next.events.at(-1);
-      // A settled tray can start an accepted flick at its release tick, even if its last clock sample is old.
       if (
         latest?.phase === "rolling" &&
         latest.rerollOf &&
         sequence(latest) === world.id + 1 &&
         world.dice.every((die) => die.asleep)
       )
-        releaseClock = Math.max(releaseClock, latest.at - performance.now());
+        releaseOffset = Math.max(releaseOffset, latest.at - performance.now());
       history = next;
       input = options;
       kept.clear();
