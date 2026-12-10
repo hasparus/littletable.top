@@ -1,7 +1,7 @@
 import type { T } from "@tldraw/validate";
 
 import type { ChatMessage } from "./chat";
-import type { Roll, RollError } from "./dice-notation";
+import type { Roll, TrayEvent, RollError } from "./dice-notation";
 
 import { frontView } from "../client/src/front-page";
 import {
@@ -68,10 +68,13 @@ function answer(result: Refusal | object): Response {
     : Response.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 
-function answerRoll(result: Refusal | ChatMessage | Roll | { error: RollError }) {
-  if (typeof result !== "string" && "error" in result) {
+function answerRoll(result: Refusal | ChatMessage | TrayEvent | { error: RollError }) {
+  if (typeof result === "string") return answer(result);
+  if ("error" in result) {
     return Response.json(result, { status: result.error === "stale-roll" ? 409 : 400 });
   }
+  if ("phase" in result && result.phase === "rolling")
+    return Response.json(result, { status: 202, headers: { "Cache-Control": "no-store" } });
   return answer(result);
 }
 
@@ -458,7 +461,13 @@ async function rooms(
     if (typeof body === "object" && body !== null && "expression" in body) {
       if (typeof body.expression !== "string" || rerollOf !== undefined)
         return new Response("Bad request", { status: 400 });
-      return answerRoll(await room.roll(pass, { aspect, color, expression: body.expression }));
+      return answerRoll(
+        await room.roll(
+          pass,
+          { aspect, color, expression: body.expression },
+          request.headers.get("Prefer") === "respond-async",
+        ),
+      );
     }
     const pool = parsePool(body);
     if (pool === null) return new Response("Bad request", { status: 400 });
@@ -470,7 +479,13 @@ async function rooms(
     ) {
       return new Response("Bad request", { status: 400 });
     }
-    return answerRoll(await room.roll(pass, { aspect, color, dice: pool, launch, rerollOf }));
+    return answerRoll(
+      await room.roll(
+        pass,
+        { aspect, color, dice: pool, launch, rerollOf },
+        request.headers.get("Prefer") === "respond-async",
+      ),
+    );
   }
   return new Response("Not found", { status: 404 });
 }

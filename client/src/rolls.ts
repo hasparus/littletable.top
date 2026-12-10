@@ -3,7 +3,7 @@ import type { Editor } from "tldraw";
 import { unlock } from "cuelume";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { RollRequest } from "../../src/dice-notation";
+import type { RollRequest, TrayEvent } from "../../src/dice-notation";
 import type { PassKeeper, Roll } from "./bootstrap";
 import type { TraySnapshot } from "./dice-world";
 
@@ -12,10 +12,11 @@ import { LIVE_DICE_MS } from "../../src/limits";
 import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
 import { gizmoSoundsEnabled } from "./gizmo-feedback";
-type TrayHistory = { base: TraySnapshot; events: Roll[]; now: number };
+import { FPS } from "./table-physics";
+type TrayHistory = { base: TraySnapshot; events: TrayEvent[]; now: number };
 export type BoardTray = {
   base: TraySnapshot;
-  events: Roll[];
+  events: TrayEvent[];
   serverTime: number;
   received: number;
 };
@@ -32,10 +33,10 @@ export type Rolls = {
   settle: (id: number) => void;
 };
 
-const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" } =>
+const isRollMessage = (message: unknown): message is { roll: TrayEvent; type: "roll" | "throw" } =>
   typeof message === "object" &&
   message !== null &&
-  (message as { type?: unknown }).type === "roll" &&
+  ["roll", "throw"].includes(String((message as { type?: unknown }).type)) &&
   typeof (message as { roll?: { id?: unknown } }).roll?.id === "number";
 
 export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
@@ -47,27 +48,37 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   const latestByPlayer = useRef(new Map<string, number>());
 
   // WARNING: A roll can arrive through the response, a room message, and the log. Keep each ID only once.
-  const add = useCallback((rolls: Roll[], announce: boolean) => {
+  const add = useCallback((rolls: TrayEvent[], announce: boolean) => {
     const received = performance.now();
     const records = rolls.map((roll) => ({ ...roll, color: savedDiceColor(roll.color) }));
-    setLog((current) => {
-      const log = new Map(current.map((roll) => [roll.id, roll]));
-      for (const roll of records) log.set(roll.id, roll);
-      return [...log.values()].sort((a, b) => a.id - b.id).slice(-LOG_LENGTH);
-    });
-    if (!announce) return;
-    const fresh = records.filter((roll) => !seen.current.has(roll.id));
-    if (fresh.length === 0) return;
+    const finished = records.filter((r) => r.phase !== "rolling");
+    if (finished.length > 0)
+      setLog((current) => {
+        const log = new Map(current.map((roll) => [roll.id, roll]));
+        for (const roll of finished) log.set(roll.id, roll);
+        return [...log.values()].sort((a, b) => a.id - b.id).slice(-LOG_LENGTH);
+      });
+    if (!announce || records.length === 0) return;
+    const fresh = finished.filter((roll) => !seen.current.has(roll.id));
     for (const roll of fresh) seen.current.add(roll.id);
     setTray((previous) => {
       const current = previous ?? {
         base: { id: 0, frame: 0, dice: [] },
         events: [],
-        serverTime: fresh[0]!.at,
+        serverTime: records[0]!.at,
         received,
       };
       const events = new Map(current.events.map((roll) => [roll.id, roll]));
-      for (const roll of fresh) if (roll.id > current.base.id) events.set(roll.id, roll);
+      for (const roll of records) {
+        if (
+          roll.id <= current.base.id ||
+          (roll.phase === "rolling" &&
+            events.get(roll.id)?.phase !== "rolling" &&
+            events.has(roll.id))
+        )
+          continue;
+        events.set(roll.id, roll);
+      }
       return { ...current, events: [...events.values()].sort((a, b) => a.id - b.id) };
     });
     const arriving = new Map<string | number, Roll>();
@@ -100,33 +111,44 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
 
   const refreshTray = useCallback(async () => {
     try {
-      const response = await request("/rolls?tray=1");
+      const [response, history] = await Promise.all([request("/rolls?tray=1"), request("/rolls")]);
+      if (history.status === 403) return keeper.end("link-reset");
+      if (history.ok) add((await history.json()) as Roll[], false);
       if (!response.ok) return;
       const { base, events, now } = (await response.json()) as TrayHistory;
       const received = performance.now();
       if (!base || !Array.isArray(events) || now < lastSync.current) return;
       lastSync.current = now;
-      const last = events.at(-1)?.id ?? base.id;
       setTray((current) => {
-        const newer =
-          current?.events.filter((roll) => roll.id > last && roll.at + LIVE_DICE_MS > now) ?? [];
-        return { base, events: [...events, ...newer], serverTime: now, received };
+        const merged = new Map(events.map((r) => [r.id, r]));
+        for (const roll of current?.events ?? []) {
+          if (roll.id <= base.id || roll.at + LIVE_DICE_MS <= now) continue;
+          if (!merged.has(roll.id) || roll.phase !== "rolling") merged.set(roll.id, roll);
+        }
+        return {
+          base,
+          events: [...merged.values()].sort((a, b) => a.id - b.id),
+          serverTime: now,
+          received,
+        };
       });
     } catch (error) {
       console.error("board: dice tray did not load", error);
     }
-  }, [request]);
+  }, [add, keeper, request]);
 
   useEffect(() => {
     if (!tray) return;
     const latest = tray.events.at(-1);
-    if (!latest) return;
-    const age = tray.serverTime + performance.now() - tray.received - latest.at;
+    const newest = tray.base.dice.at(-1);
+    const at = latest?.at ?? (newest && (newest.born * 1000) / FPS);
+    if (at === undefined) return;
+    const age = tray.serverTime + performance.now() - tray.received - at;
     const timer = setTimeout(
       () => {
         setTray((current) =>
           current === tray
-            ? { ...tray, base: { id: latest.id, frame: 0, dice: [] }, events: [] }
+            ? { ...tray, base: { id: latest?.id ?? tray.base.id, frame: 0, dice: [] }, events: [] }
             : current,
         );
       },
@@ -141,31 +163,13 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
         tray.events.some(
           (r, i) =>
             (i > 0 && r.id !== tray.events[i - 1]!.id + 1) ||
-            (i === 0 && tray.base.id !== 0 && r.id !== tray.base.id + 1),
+            (i === 0 && r.id !== tray.base.id + 1),
         ))
     ) {
       const timer = setTimeout(() => void refreshTray(), 150);
       return () => clearTimeout(timer);
     }
   }, [refreshTray, tray]);
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const response = await request("/rolls");
-        if (cancelled) return;
-        if (response.status === 403) return keeper.end("link-reset");
-        if (!response.ok) throw new Error(`status ${response.status}`);
-        add((await response.json()) as Roll[], false);
-      } catch (error) {
-        console.error("board: roll log did not load", error);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [add, keeper, request]);
-
   const roll = useCallback(
     async (roll: RollRequest): Promise<RollRefusal | null> => {
       // WARNING: Mobile browsers need the gesture before the first delayed table impact.
@@ -177,7 +181,7 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
             aspect: "aspect" in roll ? roll.aspect : diceAreaAspect(),
             color: diceColor(editor),
           }),
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Prefer: "respond-async" },
           method: "POST",
         });
         if (response.status === 429) return "too-fast";
@@ -191,7 +195,7 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
           return EXPRESSION_ERRORS.find((error) => error === body?.error) ?? "failed";
         }
         if (!response.ok) throw new Error(`status ${response.status}`);
-        const accepted: Roll = await response.json();
+        const accepted: TrayEvent = await response.json();
         add([accepted], true);
         return null;
       } catch (error) {

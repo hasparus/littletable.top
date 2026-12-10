@@ -1,7 +1,8 @@
 import type { Check, Expression, Formula, Rule } from "./dice-expression";
 
 import { InvalidRoll, MAX_DRAWS, MAX_SIDES } from "./dice-expression";
-import { MAX_DICE } from "./limits";
+import { notationPool } from "./dice-notation";
+import { DIE_SIDES, MAX_DICE } from "./limits";
 
 export type DiceMark = "success" | "failure" | "critical" | "botch" | "match";
 export type Die = { sides: number; value: number; fate?: true; mark?: DiceMark };
@@ -449,4 +450,53 @@ class Evaluator {
 
 export function evaluateExpression(formula: Formula, draw: (sides: number) => number) {
   return new Evaluator(formula.dialect, draw).result(formula.root);
+}
+
+const FIXED_POOL_RULES = new Set<Rule["kind"]>([
+  "bonus",
+  "score",
+  "critical",
+  "botch",
+  "matches",
+  "tally",
+  "deduct",
+  "subtract",
+  "middle",
+]);
+
+/** These expressions have a fixed footprint and can be evaluated directly from landed faces. */
+export function physicalPool(formula: Formula) {
+  if (formula.legacy) return notationPool(formula.legacy);
+  let { root } = formula;
+  if (root.kind === "function" || root.kind === "inline") root = root.arg;
+  if (
+    root.kind === "math" &&
+    root.right.kind === "number" &&
+    Math.abs(root.right.value) <= MAX_SIDES &&
+    root.op !== "**"
+  ) {
+    if ((root.op === "/" || root.op === "%") && Math.abs(root.right.value) < 1) return null;
+    root = root.left;
+  }
+  if (
+    root.kind !== "dice" ||
+    root.count.kind !== "number" ||
+    root.faces === "fate" ||
+    root.faces === "fudge" ||
+    root.faces === "tens" ||
+    root.faces.kind !== "number"
+  )
+    return null;
+  const sides = root.faces.value;
+  if (!DIE_SIDES.some((n) => n === sides)) return null;
+  const ranked =
+    root.rules.length === 1 &&
+    (root.rules[0]?.kind === "keep" || root.rules[0]?.kind === "drop") &&
+    root.rules[0].count <= root.count.value;
+  const fixed = ranked || root.rules.every((rule) => FIXED_POOL_RULES.has(rule.kind));
+  if (!fixed) return null;
+  const count = Math.round(root.count.value);
+  const bonus = root.rules.reduce((sum, rule) => sum + (rule.kind === "bonus" ? rule.count : 0), 0);
+  const total = count + Math.abs(bonus);
+  return count > 0 && total <= MAX_DICE ? Array.from({ length: total }, () => sides) : null;
 }

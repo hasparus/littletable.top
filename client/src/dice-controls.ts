@@ -136,6 +136,7 @@ export function addDieControl(
   host.append(button);
 
   return {
+    original,
     get lifted() {
       return lifted;
     },

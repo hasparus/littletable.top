@@ -15,7 +15,7 @@ import { DurableObject } from "cloudflare:workers";
 
 import type { ThumbnailType } from "./board-thumbnail";
 import type { CommentActor, CommentRequest } from "./comment-store";
-import type { Roll, RollError, RollRequest } from "./dice-notation";
+import type { Roll, RollRequest } from "./dice-notation";
 import type { ArtifactCommit, DrawerCommit } from "./gizmo-contract";
 import type { GizmoDecision } from "./gizmo-packages";
 import type { Pass } from "./pass";
@@ -31,7 +31,6 @@ import type { SearchList } from "./search-list";
 import type { SummonRequest } from "./summon";
 import type { EngineKey, Reading, TextListing } from "./text-result";
 
-import { DiceWorld, dieOnTray, type TraySnapshot } from "../client/src/dice-world";
 import { LANDING_PAGE_NAME } from "../client/src/front-copy";
 import { AVATAR, copyAvatar, hostRule, logAvatar } from "./avatars";
 import { type BoardColor, isBoardColor } from "./board-palette";
@@ -40,9 +39,7 @@ import { boardSeat } from "./board-seat";
 import { type ChatMessage, MAX_CHAT_MESSAGES_PER_MINUTE, rollCommand } from "./chat";
 import { appendChat, openChat, recentChat } from "./chat-store";
 import { changeDeck, type DeckCommand } from "./deck";
-import { addRollColumns, drawSeed, rollDie } from "./dice";
-import { evaluateExpression } from "./dice-evaluation";
-import { InvalidRoll, parseExpression } from "./dice-expression";
+import { addRollColumns } from "./dice";
 import {
   FileLedger,
   type FileRefusal,
@@ -56,13 +53,7 @@ import { gizmoProblem, GizmoRequests } from "./gizmo-requests";
 import { evaluateRule } from "./gizmo-rule-runner";
 import { GizmoStore, readInstalledGizmo } from "./gizmo-store";
 import { FixedWindows, Spacing } from "./limiter";
-import {
-  AVATAR_RETRY_MS,
-  LIVE_DICE_MS,
-  MIN_PING_INTERVAL_MS,
-  MIN_ROLL_INTERVAL_MS,
-  ROLL_LOG_LENGTH,
-} from "./limits";
+import { AVATAR_RETRY_MS, MIN_PING_INTERVAL_MS } from "./limits";
 import { type TrackerCommand, updateTracker } from "./owlbear-installation";
 import { PINNABLE } from "./pin";
 import { activeBoardUsers, stampPresence } from "./presence";
@@ -85,6 +76,7 @@ import {
 } from "./public-signature";
 import { openRoomAllowances } from "./room-allowance";
 import { RoomAssistantGrants } from "./room-assistant-grants";
+import { RoomDice } from "./room-dice";
 import { RoomDocument } from "./room-document";
 import { type ImagePlacement, storeAndPlaceImage } from "./room-image";
 import { closeRoomSessions } from "./room-sessions";
@@ -143,11 +135,6 @@ type Person = Pick<Pass, "link" | "name" | "owner" | "sessionHash" | "sub"> & {
 type RoomSocket = SocketSnapshotState & {
   connectTimer?: ReturnType<typeof setTimeout>;
 };
-type RollCompletion =
-  | { refusal: Refusal }
-  | { error: RollError }
-  | { roll: Roll; message: ChatMessage | null };
-
 type DrawingRoom = { drawing: SQLiteSyncStorage<TLRecord>; room: TLSocketRoom<TLRecord, Person> };
 type PublicDrawing = Extract<TLRecord, { typeName: "shape" }>;
 
@@ -169,7 +156,7 @@ export class BoardRoom extends DurableObject<Env> {
   private publicSignaturePage?: TLPageId;
   private retired = false;
   private destruction?: Promise<void>;
-  private rollSpacing = new Spacing(MIN_ROLL_INTERVAL_MS);
+  private dice!: RoomDice;
   private chatWindows = new FixedWindows();
   private pingSpacing = new Spacing(MIN_PING_INTERVAL_MS);
   private files!: FileLedger;
@@ -214,6 +201,10 @@ export class BoardRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS rolls (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sub TEXT NOT NULL, name TEXT NOT NULL, dice TEXT NOT NULL, seed INTEGER, expression TEXT, outcome TEXT, chat INTEGER, color TEXT)",
     );
     addRollColumns(sql);
+    this.dice = new RoomDice(this.ctx, (event) => {
+      for (const session of this.room.getSessions())
+        this.room.sendCustomMessage(session.sessionId, event);
+    });
     this.ctx.storage.transactionSync(() => openChat(sql));
     openRoomAllowances(sql);
     sql.exec(
@@ -225,7 +216,6 @@ export class BoardRoom extends DurableObject<Env> {
     this.publicSignaturePage = this.ctx.storage.kv.get<TLPageId>(PUBLIC_SIGNATURE_PAGE);
     this.retired = this.ctx.storage.kv.get(RETIRED) === true;
     this.drawingRoom = undefined;
-    this.rollSpacing = new Spacing(MIN_ROLL_INTERVAL_MS);
     this.chatWindows = new FixedWindows();
     this.pingSpacing = new Spacing(MIN_PING_INTERVAL_MS);
     // WARNING: The image ledger queries the texts table for its quota, so initialize that table first.
@@ -523,98 +513,12 @@ export class BoardRoom extends DurableObject<Env> {
     this.webSocketClose(socket);
   }
 
-  roll(pass: Pass, request: RollRequest) {
+  async roll(pass: Pass, request: RollRequest, immediate = false) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
-    const result = this.rollWithChat(pass, request);
-    if ("refusal" in result) return result.refusal;
-    return "error" in result ? result : result.roll;
+    const result = await this.dice.roll(pass, request, { immediate });
+    return result === "too-fast" || "error" in result ? result : result.roll;
   }
-
-  // WARNING: Callers admit the pass first; this does not check it again.
-  private rollWithChat: (pass: Pass, request: RollRequest, inChat?: boolean) => RollCompletion = (
-    pass,
-    request,
-    inChat = false,
-  ) => {
-    const expression = "expression" in request ? request.expression : undefined;
-    const formula = expression === undefined ? null : parseExpression(expression);
-    if (formula !== null && "error" in formula) return formula;
-    const at = Date.now();
-    if (!this.rollSpacing.take(pass.sub, at)) return { refusal: "too-fast" };
-
-    const { storage } = this.ctx;
-    const { sql } = storage;
-    const rerollOf = "rerollOf" in request ? request.rerollOf : undefined;
-    const journal = this.trayJournal(at);
-    let { color } = request;
-    if (rerollOf !== undefined && "dice" in request) {
-      const picked = dieOnTray(journal, rerollOf, at);
-      if (!picked || request.dice.length !== 1 || picked.sides !== request.dice[0])
-        return { error: "stale-roll" };
-      color = picked.color;
-    }
-
-    let dice: Roll["dice"];
-    let outcome: Roll["outcome"];
-    try {
-      if ("dice" in request) dice = request.dice.map((sides) => ({ sides, value: rollDie(sides) }));
-      else ({ dice, outcome } = evaluateExpression(formula!, rollDie));
-    } catch (error) {
-      if (error instanceof InvalidRoll) return { error: error.reason };
-      throw error;
-    }
-
-    const seed = drawSeed();
-    const launch = "launch" in request ? request.launch : undefined;
-    const { aspect } = request;
-    const text = expression?.trim();
-    const { name, sub } = pass;
-    const { roll, message } = storage.transactionSync(() => {
-      const row = sql
-        .exec(
-          "INSERT INTO rolls (at, sub, name, dice, seed, expression, outcome, chat, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-          at,
-          sub,
-          name,
-          JSON.stringify(dice),
-          seed,
-          text ?? null,
-          outcome === undefined ? null : JSON.stringify(outcome),
-          inChat ? 1 : null,
-          color ?? null,
-        )
-        .one();
-      const roll: Roll = { at, dice, id: Number(row.id), name, seed, sub };
-      if (color !== undefined) roll.color = color;
-      if (inChat) roll.chat = true;
-      if (text !== undefined) roll.expression = text;
-      if (aspect !== undefined) roll.aspect = aspect;
-      if (launch !== undefined) roll.launch = launch;
-      if (rerollOf !== undefined) roll.rerollOf = rerollOf;
-      if (outcome !== undefined) roll.outcome = outcome;
-      if (journal.events.length >= 8) {
-        const world = new DiceWorld();
-        world.restore(journal.base);
-        world.add(journal.events.shift()!);
-        journal.base = world.snapshot();
-      }
-      journal.events.push(roll);
-      storage.kv.put("dice-tray", journal);
-      sql.exec("DELETE FROM rolls WHERE id <= ?", roll.id - ROLL_LOG_LENGTH);
-      const message =
-        inChat && text !== undefined && outcome !== undefined
-          ? appendChat(sql, { at, name, sub, text, diceTotal: outcome.total })
-          : null;
-      return { roll, message };
-    });
-    for (const session of this.room.getSessions()) {
-      this.room.sendCustomMessage(session.sessionId, { roll, type: "roll" });
-    }
-    if (message !== null) this.announceChat(message);
-    log("board.rolled", { board: pass.board, dice: dice.length, person: kind(pass.sub) });
-    return { roll, message };
-  };
 
   summon(pass: Pass, { target, ...view }: SummonRequest) {
     const refusal = this.admit(pass);
@@ -660,17 +564,10 @@ export class BoardRoom extends DurableObject<Env> {
     return null;
   }
 
-  private trayJournal(now: number) {
-    const saved = this.ctx.storage.kv.get<{ base: TraySnapshot; events: Roll[] }>("dice-tray");
-    if (saved && (saved.events.at(-1)?.at ?? 0) + LIVE_DICE_MS > now) return saved;
-    return { base: new DiceWorld().snapshot(), events: [] as Roll[] };
-  }
-
   rollTray(pass: Pass) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
-    const now = Date.now();
-    return { ...this.trayJournal(now), now };
+    return this.dice.tray(Date.now());
   }
 
   rolls(pass: Pass): Refusal | Roll[] {
@@ -678,7 +575,7 @@ export class BoardRoom extends DurableObject<Env> {
     if (refusal !== null) return refusal;
     return this.ctx.storage.sql
       .exec(
-        "SELECT id, at, sub, name, dice, seed, expression, outcome, chat, color FROM rolls ORDER BY id",
+        "SELECT id, at, sub, name, dice, seed, expression, outcome, chat, color, phase FROM rolls WHERE phase IS NOT 'rolling' ORDER BY id",
       )
       .toArray()
       .map((row) => {
@@ -690,6 +587,7 @@ export class BoardRoom extends DurableObject<Env> {
           seed: row.seed === null ? null : Number(row.seed),
           sub: String(row.sub),
         };
+        if (row.phase === "virtual") roll.phase = "virtual";
         if (row.color !== null) roll.color = String(row.color);
         if (row.chat === 1) roll.chat = true;
         if (row.expression !== null) roll.expression = String(row.expression);
@@ -704,15 +602,15 @@ export class BoardRoom extends DurableObject<Env> {
     return recentChat(this.ctx.storage.sql);
   }
 
-  sendChat(pass: Pass, text: string, appearance: Pick<RollRequest, "aspect" | "color"> = {}) {
+  async sendChat(pass: Pass, text: string, appearance: Pick<RollRequest, "aspect" | "color"> = {}) {
     const refusal = this.admit(pass);
     if (refusal !== null) return refusal;
-    if (!this.chatWindows.take(pass.sub, MAX_CHAT_MESSAGES_PER_MINUTE, 60_000)) return "too-fast";
+    if (!this.chatWindows.take(pass.sub, MAX_CHAT_MESSAGES_PER_MINUTE, 60_000))
+      return "too-fast" as const;
     const expression = rollCommand(text);
     if (expression !== null) {
-      const result = this.rollWithChat(pass, { ...appearance, expression }, true);
-      if ("refusal" in result) return result.refusal;
-      return "error" in result ? result : result.message!;
+      const result = await this.dice.roll(pass, { ...appearance, expression }, { chat: true });
+      return result === "too-fast" || "error" in result ? result : result.message!;
     }
 
     const { storage } = this.ctx;
@@ -1309,6 +1207,7 @@ export class BoardRoom extends DurableObject<Env> {
     // WARNING: Keep the document intact so deletion can be retried after a file storage error.
     let files: number;
     try {
+      await this.dice.running;
       await Promise.allSettled(this.pendingUploads);
       files = await this.files.wipe(board);
     } catch (error) {

@@ -914,7 +914,11 @@ test("late room events converge and a sleeping tray schedules no animation frame
     const room = socket.connectToServer();
     room.onMessage((message) => {
       const data = String(message);
-      if (delay && data.includes('"type":"roll"') && data.includes('"name":"Bea"')) {
+      if (
+        delay &&
+        (data.includes('"type":"throw"') || data.includes('"type":"roll"')) &&
+        data.includes('"name":"Bea"')
+      ) {
         held.push(() => socket.send(message));
         delayed.resolve(null);
       } else socket.send(message);

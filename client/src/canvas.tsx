@@ -62,7 +62,9 @@ function BoardRolls({
   return (
     <>
       {editorLayer !== null &&
-        (rolls.active.length > 0 || (rolls.tray?.events.length ?? 0) > 0) && (
+        (rolls.active.length > 0 ||
+          (rolls.tray?.events.length ?? 0) > 0 ||
+          (rolls.tray?.base.dice.length ?? 0) > 0) && (
           <Suspense fallback={null}>
             <DiceStage copy={copy} editorLayer={editorLayer} rolls={rolls} />
           </Suspense>

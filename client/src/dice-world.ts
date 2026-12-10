@@ -1,23 +1,20 @@
-import type { Quat } from "./dice-math";
-
-import { canAnimate, rollResult, type Roll, type RollSource } from "../../src/dice-notation";
-import { LIVE_DICE_MS, MAX_DICE } from "../../src/limits";
-import { createBodies, flatPose, step, trayOf, wallsOf, type Body } from "./dice-physics";
+import { canAnimate, rollResult, type TrayEvent, type RollSource } from "../../src/dice-notation";
+import { DIE_SIDES, LIVE_DICE_MS, MAX_DICE } from "../../src/limits";
+import { dot } from "./dice-math";
+import { createBodies, step, trayOf, wallsOf, type Body } from "./dice-physics";
 import { solid, type DieKind } from "./dice-solids";
-import { bodiesOf, numbering } from "./dice-throw";
 import { advancePhysicsFrame, FPS } from "./table-physics";
 
+const kindBySides = new Map<number, DieKind>(DIE_SIDES.map((sides) => [sides, `d${sides}`]));
 export const frameAt = (ms: number) => Math.floor((ms * FPS) / 1000);
 type Die = Body & {
   source: RollSource;
   born: number;
   rethrown: boolean;
   color?: string;
-  value: number;
   kept: boolean;
-  numbered?: Quat;
   settled?: number;
-  awakeFrames: number;
+  slowFrames: number;
 };
 export type TraySnapshot = {
   id: number;
@@ -30,7 +27,7 @@ const sameDie = (a: RollSource, b: RollSource) => a.id === b.id && a.index === b
 
 function applyRoll<T extends { source: RollSource }>(
   dice: T[],
-  roll: Roll,
+  roll: TrayEvent,
   make: (picked?: T) => T[],
 ) {
   if (!canAnimate(roll)) return;
@@ -46,11 +43,7 @@ function applyRoll<T extends { source: RollSource }>(
   dice.push(...added);
 }
 
-export function dieOnTray(
-  journal: { base: TraySnapshot; events: Roll[] },
-  source: RollSource,
-  at: number,
-) {
+export function diceOnTray(journal: { base: TraySnapshot; events: TrayEvent[] }, at: number) {
   const cutoff = frameAt(at) - frameAt(LIVE_DICE_MS);
   const dice = journal.base.dice.map((d) => ({
     source: d.source,
@@ -68,7 +61,7 @@ export function dieOnTray(
       })),
     );
   }
-  return dice.find((die) => die.born > cutoff && sameDie(die.source, source));
+  return dice.filter((die) => die.born > cutoff);
 }
 
 export class DiceWorld {
@@ -103,19 +96,15 @@ export class DiceWorld {
         impact = Math.max(impact, step(this.dice, this.walls));
       });
       for (const die of this.dice) {
-        die.awakeFrames = die.asleep ? 0 : die.awakeFrames + 1;
-        if (!die.asleep && die.awakeFrames < FPS * 4) continue;
-        if (!die.asleep || !die.numbered) {
-          const rest = flatPose(die);
-          die.rotation = rest.rotation;
-          die.position = rest.position;
+        const slow = dot(die.velocity, die.velocity) < 1 && dot(die.angular, die.angular) < 0.25;
+        die.slowFrames = die.asleep ? FPS / 2 : slow ? (die.slowFrames ?? 0) + 1 : 0;
+        if (die.slowFrames >= FPS / 2) {
+          die.slowFrames = FPS / 2;
           die.asleep = true;
           die.angular = [0, 0, 0];
           die.velocity = [0, 0, 0];
-          die.awakeFrames = 0;
         }
-        if (!die.numbered) {
-          die.numbered = numbering(die.solid.kind, die.rotation, die.value);
+        if (die.asleep && die.settled === undefined) {
           die.settled = this.frame;
         }
       }
@@ -128,7 +117,7 @@ export class DiceWorld {
     if (this.dice.some((die) => this.frame - die.born >= frameAt(LIVE_DICE_MS)))
       this.dice = this.dice.filter((die) => this.frame - die.born < frameAt(LIVE_DICE_MS));
   }
-  add(roll: Roll) {
+  add(roll: TrayEvent) {
     this.advance(frameAt(roll.at));
     this.id = roll.id;
     applyRoll(this.dice, roll, (picked) => {
@@ -137,25 +126,24 @@ export class DiceWorld {
         this.walls = wallsOf(trayOf(this.aspect));
       }
       const bodies = createBodies(
-        bodiesOf(roll.dice).map((d) => d.kind),
+        roll.dice.map((die) => kindBySides.get(die.sides)!),
         roll.seed ?? roll.id,
         trayOf(this.aspect),
         roll.launch,
         picked?.size,
       );
-      const { kept } = rollResult(roll);
+      const kept = roll.phase === "rolling" ? undefined : rollResult(roll).kept;
       return bodies.map((body, index) =>
         Object.assign(picked ?? body, {
           ...body,
+          rotation: picked?.rotation ?? body.rotation,
           source: { id: roll.id, index },
           rethrown: picked !== undefined,
-          numbered: undefined,
           settled: undefined,
           born: this.frame,
-          awakeFrames: 0,
+          slowFrames: 0,
           color: roll.color,
-          value: roll.dice[index]!.value,
-          kept: kept[index] !== false,
+          kept: kept?.[index] !== false,
         }),
       );
     });

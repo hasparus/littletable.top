@@ -2,8 +2,7 @@ import { type BrowserType, chromium, expect, firefox, test, webkit } from "@play
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
-import { hashThrow, simulate, trayOf } from "../../client/src/dice-physics";
-import { bodiesOf } from "../../client/src/dice-throw";
+import { hash } from "./dice-determinism-entry";
 
 const SIDES = [4, 6, 8, 10, 12, 20, 100];
 const BASE_DESKTOP_AND_PHONE_ASPECTS = [undefined, 1.87, 0.46];
@@ -13,12 +12,9 @@ const THROWS = 200;
 const seeds = Uint32Array.from({ length: THROWS }, (_, i) => Math.imul(i + 1, 2_654_435_761));
 
 const cases = Array.from(seeds, (seed, i) => ({
-  kinds: bodiesOf(
-    Array.from({ length: i % 5 === 4 ? 11 + (i % 10) : 1 + (i % 20) }, (_, k) => ({
-      sides: i % 5 === 4 && k % 4 !== i % 4 ? 100 : SIDES[(i * 7 + k * 3) % SIDES.length]!,
-      value: 1,
-    })),
-  ).map((body) => body.kind),
+  sides: Array.from({ length: i % 5 === 4 ? 11 + (i % 10) : 1 + (i % 20) }, (_, k) =>
+    i % 5 === 4 && k % 4 !== i % 4 ? 100 : SIDES[(i * 7 + k * 3) % SIDES.length]!,
+  ),
   aspect: BASE_DESKTOP_AND_PHONE_ASPECTS[i % 3],
   seed,
 }));
@@ -31,9 +27,7 @@ const ENGINES: [string, BrowserType][] = [
 
 test("every browser engine throws the same dice from the same seed", async () => {
   test.setTimeout(300_000);
-  const expected = cases.map(({ aspect, kinds, seed }) =>
-    hashThrow(simulate(kinds, seed, trayOf(aspect))),
-  );
+  const expected = cases.map(({ aspect, sides, seed }) => hash(sides, seed, aspect));
   const bundle = await build({
     build: {
       lib: {
@@ -57,7 +51,7 @@ test("every browser engine throws the same dice from the same seed", async () =>
     await page.setContent("<!doctype html><title>dice</title>");
     await page.addScriptTag({ content: code });
     const hashes = await page.evaluate(
-      (all) => all.map(({ aspect, kinds, seed }) => globalThis.dice.hash(kinds, seed, aspect)),
+      (all) => all.map(({ aspect, sides, seed }) => globalThis.dice.hash(sides, seed, aspect)),
       cases,
     );
     await browser.close();
@@ -69,5 +63,5 @@ test("every browser engine throws the same dice from the same seed", async () =>
 });
 
 declare global {
-  var dice: { hash: (kinds: string[], seed: number, aspect?: number) => string };
+  var dice: { hash: (sides: number[], seed: number, aspect?: number) => string };
 }

@@ -347,6 +347,7 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
         if (host.current !== element || !history) return;
         dice.sync(history, {
           settled: finish,
+          receipts: rolls.log,
           nameDie: (sides) => fill(copy.rollDieAgain, { die: dieLabel(copy, sides) }),
           reroll: async (source, sides, aspect, launch) => {
             setRefusal(null);
@@ -357,7 +358,7 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
         });
       })
       .catch(fail);
-  }, [copy, history, onRoll, showTray]);
+  }, [copy, history, onRoll, rolls.log, showTray]);
 
   return (
     <>

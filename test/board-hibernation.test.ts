@@ -40,10 +40,13 @@ it("restores connected board sessions after eviction and delivers rolls and link
 
   expect((await roll(board, token, [6])).status).toBe(200);
   for (const guest of [first, second]) {
-    await until(() => guest.received.some((message) => message.type === "custom"));
-    expect(guest.received.find((message) => message.type === "custom")?.data).toMatchObject({
-      type: "roll",
-    });
+    await expect
+      .poll(() =>
+        guest.received
+          .filter((message) => message.type === "custom")
+          .map((message) => message.data),
+      )
+      .toMatchObject([{ type: "throw" }, { type: "roll" }]);
     expect(guest.received.filter((message) => message.type === "connect")).toHaveLength(1);
   }
 

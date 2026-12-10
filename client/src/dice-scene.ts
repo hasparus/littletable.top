@@ -1,6 +1,6 @@
 import { play } from "cuelume";
 
-import type { DiceLaunch, RollSource } from "../../src/dice-notation";
+import type { DiceLaunch, Roll, RollSource } from "../../src/dice-notation";
 import type { DieKind } from "./dice-solids";
 import type { BoardTray } from "./rolls";
 
@@ -8,16 +8,16 @@ import { LIVE_DICE_MS } from "../../src/limits";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
 import { addDieControl } from "./dice-controls";
-import { multiply, normalize, rotationBetween, sub } from "./dice-math";
 import { meshOf } from "./dice-mesh";
 import { FPS, trayOf } from "./dice-physics";
 import { popIn } from "./dice-pop";
-import { createRenderer, eyeOf, type Model, type Pose, type Tier } from "./dice-renderer";
+import { createRenderer, type Model, type Pose, type Tier } from "./dice-renderer";
 import { solid } from "./dice-solids";
 import { DiceWorld, frameAt } from "./dice-world";
 import { gizmoSoundsEnabled } from "./gizmo-feedback";
 
 type ThrowOptions = {
+  receipts: Roll[];
   settled: (id: number) => void;
   nameDie: (sides: number) => string;
   reroll: (
@@ -83,8 +83,9 @@ export async function createDiceThrow(
   const controls = new Map<DiceWorld["dice"][number], ReturnType<typeof addDieControl>>();
   let input: ThrowOptions;
   let history: BoardTray;
+  const kept = new Map<number, boolean[]>();
   let frameRequest = 0;
-  let restoreCheckpoint = false;
+  let contiguous = 0;
   let disposed = false;
   let lastImpactAt = -Infinity;
 
@@ -118,14 +119,13 @@ export async function createDiceThrow(
       const target = frameAt(history.serverTime + now - history.received - 120);
       const events = history.events.filter((roll) => frameAt(roll.at) <= target);
       const recover =
-        restoreCheckpoint ||
-        world.id < history.base.id ||
+        contiguous < history.base.id ||
         events.some(
           (roll) => roll.id <= world.id && roll.id > history.base.id && !applied.has(roll.id),
         ) ||
         events.some((roll) => roll.id > world.id && frameAt(roll.at) < world.frame);
       if (recover) {
-        restoreCheckpoint = false;
+        contiguous = history.base.id;
         world.restore(history.base);
         applied.clear();
       }
@@ -133,6 +133,7 @@ export async function createDiceThrow(
         if (roll.id <= world.id) continue;
         world.add(roll);
         applied.add(roll.id);
+        if (roll.id === contiguous + 1) contiguous = roll.id;
       }
       const audible = target - world.frame <= FPS / 4;
       const impact = world.advance(target);
@@ -151,38 +152,35 @@ export async function createDiceThrow(
         });
       }
       const tray = trayOf(world.aspect);
-      const moving = world.dice.some(
-        (d) => !d.asleep || (d.settled !== undefined && !d.kept && target - d.settled < 15),
+      const moving = world.dice.some((die) => !die.asleep);
+      shown = world.dice.map((d) => ({
+        model: modelOf(d.solid.kind),
+        position: d.position,
+        rotation: d.rotation,
+        color: d.color ? diceRgb(d.color) : brand,
+        size: d.rethrown
+          ? d.size
+          : d.size * popIn(Math.max(0, ((target - d.born) * 1000) / FPS)).scale,
+        dimmed:
+          (kept.get(d.source.id)?.[d.source.index] ?? d.kept) || d.settled === undefined ? 0 : 1,
+      }));
+      const pending = new Set(
+        events.filter((roll) => roll.phase === "rolling").map((roll) => roll.id),
       );
-      shown = world.dice.map((d) => {
-        let rotation = d.numbered ? multiply(d.rotation, d.numbered) : d.rotation;
-        if (d.ball && d.numbered && d.asleep)
-          rotation = multiply(
-            rotationBetween([0, 1, 0], normalize(sub(eyeOf(tray), d.position))),
-            rotation,
-          );
-        return {
-          model: modelOf(d.solid.kind),
-          position: d.position,
-          rotation,
-          color: d.color ? diceRgb(d.color) : brand,
-          size: d.rethrown
-            ? d.size
-            : d.size * popIn(Math.max(0, ((target - d.born) * 1000) / FPS)).scale,
-          dimmed:
-            d.kept || d.settled === undefined
-              ? 0
-              : Math.min(1, Math.max(0, (target - d.settled) / 15)),
-        };
-      });
       const present = new Set(world.dice);
       for (const [die, control] of controls) {
-        if (die.asleep && present.has(die)) continue;
+        if (
+          die.asleep &&
+          present.has(die) &&
+          die.position === control.original.position &&
+          die.rotation === control.original.rotation
+        )
+          continue;
         control.remove();
         controls.delete(die);
       }
       for (const [i, die] of world.dice.entries()) {
-        if (!die.asleep || controls.has(die)) continue;
+        if (!die.asleep || pending.has(die.source.id) || controls.has(die)) continue;
         const sides = Number(die.solid.kind.slice(1));
         controls.set(
           die,
@@ -192,10 +190,10 @@ export async function createDiceThrow(
         );
       }
       redraw();
-      for (const roll of events) {
+      for (const roll of [...events, ...world.dice.map((die) => die.source)]) {
         if (
           !announced.has(roll.id) &&
-          !world.dice.some((d) => d.source.id === roll.id && !d.numbered)
+          !world.dice.some((d) => d.source.id === roll.id && !d.asleep)
         ) {
           announced.add(roll.id);
           input.settled(roll.id);
@@ -224,10 +222,10 @@ export async function createDiceThrow(
   }
   return {
     sync(next, options) {
-      if (next.base.id > (history?.base.id ?? 0) && !applied.has(next.base.id))
-        restoreCheckpoint = true;
       history = next;
       input = options;
+      kept.clear();
+      for (const roll of options.receipts) if (roll.outcome) kept.set(roll.id, roll.outcome.kept);
       for (const id of applied) if (id <= next.base.id) applied.delete(id);
       for (const id of announced) if (id <= next.base.id) announced.delete(id);
       requestTick();

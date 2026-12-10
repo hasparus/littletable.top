@@ -14,6 +14,7 @@ export type RollError = ExpressionError | "stale-roll";
 export type Roll = {
   /** The thrower's width-to-height ratio, which shapes the tray. It is omitted from history. */
   aspect?: number;
+  phase?: "virtual";
   color?: string;
   at: number;
   chat?: true;
@@ -30,6 +31,14 @@ export type Roll = {
   seed: number | null;
   sub: string;
 };
+
+/** No face value exists until the shared tray settles. */
+export type ThrowEvent = Omit<Roll, "dice" | "phase" | "outcome"> & {
+  dice: { sides: number }[];
+  phase: "rolling";
+  outcome?: never;
+};
+export type TrayEvent = Roll | ThrowEvent;
 
 export type RollRequest = (
   | { dice: number[]; launch?: DiceLaunch; rerollOf?: RollSource }
@@ -54,8 +63,10 @@ const GROUP = /^(\d*)[dk](\d+)(?:(kh|kl|dh|dl|k)(\d+))?\s*/iu;
 const SIGNED_NUMBER = /^([+−-])\s*(\d+)\s*$/u;
 const SIDES: readonly number[] = DIE_SIDES;
 
-export function canAnimate(roll: Roll) {
+export function canAnimate(roll: TrayEvent) {
+  if (roll.phase === "rolling") return true;
   return (
+    roll.phase !== "virtual" &&
     roll.dice.length > 0 &&
     roll.dice.length <= MAX_DICE &&
     roll.dice.every(
