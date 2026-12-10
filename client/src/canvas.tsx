@@ -238,7 +238,7 @@ export function BoardCanvas({
   }, [online, openOfflineChat, refresh]);
   const [typing, setTyping] = useState(false);
   const [naming, setNaming] = useState<BoardUi["naming"]>(null);
-  const [rollDraft, setRollDraft] = useState<BoardUi["rollDraft"]>({ expression: "", pool: [] });
+  const [rollDraft, setRollDraft] = useState("");
   const highlight = useMemo(() => makeHighlight(), []);
   const { put } = useSearchLayers();
   const search = useMemo(

@@ -12,8 +12,6 @@ import type { Rolls } from "./rolls";
 /** The search sheet is also where the board's places are listed. */
 export type Panel = "chat" | "dice" | "people" | "search" | "gizmos";
 
-type RollDraft = { expression: string; pool: number[] };
-
 /**
  * What the board's own controls share: the buttons sit inside tldraw's
  * toolbar and the sheets beside the canvas, so both read it from here.
@@ -41,10 +39,10 @@ export type BoardUi = {
   person: Person;
   /** Only on the canvas in front, and not on the secret layer, which has no chat. */
   pings?: Pings;
-  rollDraft: RollDraft;
+  rollDraft: string;
   rolls: Rolls;
   setNaming: (id: TLShapeId | null) => void;
-  setRollDraft: Dispatch<SetStateAction<RollDraft>>;
+  setRollDraft: Dispatch<SetStateAction<string>>;
   /** Pins a drawing on everyone else's screen; owners and managers only. */
   showToEveryone?: (id: string) => Promise<boolean>;
   summon?: (target: string) => Promise<boolean>;

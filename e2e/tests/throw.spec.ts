@@ -7,8 +7,8 @@ import {
   type Request,
   test,
 } from "@playwright/test";
-import { T } from "@tldraw/validate";
 
+import { legacyNotation, notationPool } from "../../src/dice-notation";
 import { MIN_ROLL_INTERVAL_MS } from "../../src/limits";
 import { HOST } from "../ports";
 import {
@@ -653,7 +653,7 @@ test("players share one tray and can reroll another player's die without cloning
       const bea = playerToast(screen, "Bea");
       await expect(ada.getByRole("img", { name: /^d20:/u })).toBeVisible();
       await expect(bea.getByRole("img", { name: /^d6:/u })).toBeVisible();
-      expect(overlap(await boxOf(ada), await boxOf(bea))).toBe(false);
+      await expect.poll(async () => overlap(await boxOf(ada), await boxOf(bea))).toBe(false);
     }
     const shots: Buffer[] = [];
     for (const [name, screen] of [
@@ -893,7 +893,8 @@ test("the toast gives its row to the dice before the roller's name", async ({ br
     });
     let id = 0;
     await screen.route("**/roll", async (route) => {
-      const dice = T.arrayOf(T.number).validate(route.request().postDataJSON().dice);
+      const notation = legacyNotation(route.request().postDataJSON().expression);
+      if (!notation) throw new Error("Expected dice notation");
       await route.fulfill({
         json: {
           id: ++id,
@@ -901,7 +902,7 @@ test("the toast gives its row to the dice before the roller's name", async ({ br
           sub: "layout-guest",
           name: "Bea",
           seed: id,
-          dice: dice.map((sides) => ({ sides, value: sides })),
+          dice: notationPool(notation).map((sides) => ({ sides, value: sides })),
         },
       });
     });
