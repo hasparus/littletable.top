@@ -5,7 +5,7 @@ import type { Rgb } from "./dice-renderer";
 export function diceColor(editor: Editor | null) {
   if (editor === null) return brandDiceColor();
   const pen = editor.getStyleForNextShape(DefaultColorStyle);
-  if (pen === "black" || pen === "white") return brandDiceColor();
+  if (["black", "white", "ink-black", "ink-white"].includes(pen)) return brandDiceColor();
   return getColorValue(editor.getCurrentTheme().colors.light, pen, "solid");
 }
 

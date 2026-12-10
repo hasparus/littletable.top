@@ -290,6 +290,24 @@
   pointer-events: all;
 }
 
+[data-testid="style.color"]
+  :is([data-id="black"], [data-id="ink-white"], [data-id="ink-black"])
+  .tlui-icon {
+  background-image:
+    radial-gradient(
+      circle closest-side,
+      transparent 75%,
+      #838383 84%,
+      #838383 90%,
+      transparent 91%
+    ),
+    var(--ink-swatch, linear-gradient(currentColor, currentColor));
+}
+
+[data-testid="style.color"] [data-id="black"] {
+  --ink-swatch: linear-gradient(135deg, #fff 49%, #1d1d1d 51%);
+}
+
 [data-board-style-toggle] + .tlui-style-panel__wrapper {
   margin: 8px var(--board-right) 0 0;
 }

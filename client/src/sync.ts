@@ -14,6 +14,7 @@ import { pinMessage } from "../../src/pin";
 import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
 import { textNotice } from "../../src/text-result";
+import { boardThemes } from "./ink";
 
 export type Refusal = "full" | "gone" | "link-reset";
 
@@ -84,6 +85,7 @@ export function useBoardStore({
         if (textNotice.isValid(message)) texts.note(message);
       },
       schema: boardSchema,
+      themes: boardThemes,
       uri: async () => keeper.socketUri(),
       users,
     };
