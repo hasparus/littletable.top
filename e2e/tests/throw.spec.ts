@@ -7,6 +7,7 @@ import {
   type Request,
   test,
 } from "@playwright/test";
+import { T } from "@tldraw/validate";
 
 import { MIN_ROLL_INTERVAL_MS } from "../../src/limits";
 import { HOST } from "../ports";
@@ -202,7 +203,7 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
 
   const centres = async (screen: Page) => {
     await expect(toast(screen)).toBeVisible();
-    const dice = screen.getByRole("button", { exact: true, name: "Roll d6 again" });
+    const dice = resting(screen, 6);
     await expect(dice).toHaveCount(12);
     const boxes = await dice.evaluateAll((all) =>
       all.map((die) => {
@@ -235,10 +236,7 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
   await phone.context().close();
 });
 
-test("an exploding roll adds its bonus die to both players’ trays and records a single total", async ({
-  page,
-  browser,
-}) => {
+test("an exploding roll lands on both players’ trays", async ({ page, browser }) => {
   const guest = await guestOn(browser, await startBoard(page));
   try {
     const dice = await openSheet(page, "Dice");
@@ -378,7 +376,7 @@ test.describe("phone touch input", () => {
   test("a downward touch drag throws a settled die on the board", async ({ page }) => {
     await startBoard(page);
     await roll(page, [6]);
-    const die = page.getByRole("button", { name: "Roll d6 again", exact: true });
+    const die = resting(page, 6);
     await expect(die).toBeVisible();
 
     const thrown = page.waitForRequest(isRollRequest, { timeout: 10_000 });
@@ -649,14 +647,10 @@ test("players share one tray and can reroll another player's die without cloning
 
     for (const screen of [page, guest]) {
       await expect(diceCanvas(screen)).toHaveCount(1);
-      await expect(
-        screen.getByRole("button", { name: "Roll d20 again", exact: true }),
-      ).toBeVisible();
-      await expect(
-        screen.getByRole("button", { name: "Roll d6 again", exact: true }),
-      ).toBeVisible();
-      const ada = toast(screen).filter({ hasText: "Ada" });
-      const bea = toast(screen).filter({ hasText: "Bea" });
+      await expect(resting(screen, 20)).toBeVisible();
+      await expect(resting(screen, 6)).toBeVisible();
+      const ada = playerToast(screen, "Ada");
+      const bea = playerToast(screen, "Bea");
       await expect(ada.getByRole("img", { name: /^d20:/u })).toBeVisible();
       await expect(bea.getByRole("img", { name: /^d6:/u })).toBeVisible();
       expect(overlap(await boxOf(ada), await boxOf(bea))).toBe(false);
@@ -674,31 +668,25 @@ test("players share one tray and can reroll another player's die without cloning
     }
     expect(shots[0]!.equals(shots[1]!), "both screens show the same tray").toBe(true);
 
-    const original = toast(guest).filter({ hasText: "Ada" });
+    const original = playerToast(guest, "Ada");
     const labels = await dieLabels(original);
-    await guest.getByRole("button", { name: "Roll d20 again", exact: true }).press("Enter");
+    await resting(guest, 20).press("Enter");
     for (const screen of [page, guest]) {
       const newResult = toast(screen).filter({
         has: screen.getByRole("img", { name: /^d20:/u }),
         hasText: "Bea",
       });
       await expect(newResult).toBeVisible();
-      expect(await dieLabels(toast(screen).filter({ hasText: "Ada" }))).toEqual(labels);
-      await expect(screen.getByRole("button", { name: "Roll d20 again", exact: true })).toHaveCount(
-        1,
-      );
-      await expect(screen.getByRole("button", { name: "Roll d8 again", exact: true })).toHaveCount(
-        1,
-      );
-      await expect(screen.getByRole("button", { name: "Roll d6 again", exact: true })).toHaveCount(
-        1,
-      );
+      expect(await dieLabels(playerToast(screen, "Ada"))).toEqual(labels);
+      await expect(resting(screen, 20)).toHaveCount(1);
+      await expect(resting(screen, 8)).toHaveCount(1);
+      await expect(resting(screen, 6)).toHaveCount(1);
       await expect(diceCanvas(screen)).toHaveCount(1);
     }
 
-    await toast(page).filter({ hasText: "Ada" }).click();
-    await expect(toast(page).filter({ hasText: "Ada" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Roll d20 again", exact: true })).toBeVisible();
+    await playerToast(page, "Ada").click();
+    await expect(playerToast(page, "Ada")).toHaveCount(0);
+    await expect(resting(page, 20)).toBeVisible();
     await expect(toast(guest)).toHaveCount(3);
     await expectNoCspViolations(page);
   } finally {
@@ -902,6 +890,20 @@ test("the toast gives its row to the dice before the roller's name", async ({ br
       deviceScaleFactor: 2,
       reducedMotion: "reduce",
       viewport: { height: 844, width },
+    });
+    let id = 0;
+    await screen.route("**/roll", async (route) => {
+      const dice = T.arrayOf(T.number).validate(route.request().postDataJSON().dice);
+      await route.fulfill({
+        json: {
+          id: ++id,
+          at: Date.now(),
+          sub: "layout-guest",
+          name: "Bea",
+          seed: id,
+          dice: dice.map((sides) => ({ sides, value: sides })),
+        },
+      });
     });
     for (const [count, pool] of Object.entries(pools)) {
       const dice = await openSheet(screen, "Dice");
