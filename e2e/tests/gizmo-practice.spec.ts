@@ -655,13 +655,26 @@ test("a participant runs a forked PsychoScript round rule and both players rejoi
   await expect(ownerButton).toHaveAttribute("data-round", "1");
   await reviewShot(page, "round-counter-placed");
 
-  const context = await browser.newContext();
+  const context = await browser.newContext({ hasTouch: true });
   try {
     const guest = await context.newPage();
     await guest.goto(board);
     await joinAs(guest, "Robin");
     const guestButton = guest.getByRole("button", { name: /^Round counter · Advance round / });
-    await guestButton.press("Space");
+    await reachEditor(guest);
+    await guest.evaluate(() => globalThis.__editor.setCurrentTool("hand"));
+    await guestButton.tap();
+    await expect
+      .poll(() =>
+        guest
+          .locator(".tl-canvas")
+          .evaluate((canvas) =>
+            canvas
+              .getAnimations()
+              .some((animation) => animation.id === "little-table:gizmo-spring"),
+          ),
+      )
+      .toBe(true);
     await expect(ownerButton).toHaveAttribute("data-round", "3");
     await expect(guestButton).toHaveAttribute("data-round", "3");
     await reviewShot(guest, "round-counter-advanced");
