@@ -36,12 +36,7 @@ describe("the board shell", () => {
 
     expect(Object.fromEntries(policy)).toEqual({
       "base-uri": ["'none'"],
-      "connect-src": [
-        "'self'",
-        "wss://board.test",
-        "http://localhost:8000",
-        "https://initiative-tracker.owlbear.rodeo",
-      ],
+      "connect-src": ["'self'", "wss://board.test", "http://localhost:8000"],
       "default-src": ["'none'"],
       "font-src": ["'self'"],
       "form-action": ["'none'"],
@@ -50,8 +45,8 @@ describe("the board shell", () => {
         "https://www.youtube.com",
         "https://www.figma.com",
         "https://embed.figma.com",
-        "https://initiative-tracker.owlbear.rodeo",
         "https://board.test/gizmo-frame",
+        "https://board.test/owlbear-frame",
       ],
       "img-src": ["'self'", "data:", "blob:"],
       "manifest-src": ["'self'"],
@@ -73,7 +68,7 @@ describe("the board shell", () => {
     expect(localLab.get("frame-src")).toEqual([extension, fixture]);
     const board = directives(await get("https://board.test/b/AbC123xyz789?owlbear"));
     expect(board.get("frame-src")).not.toContain(fixture);
-    expect(board.get("connect-src")).toContain(extension);
+    expect(board.get("connect-src")).not.toContain(extension);
   });
 
   it("opens its socket in plain text where the page is plain text", async () => {

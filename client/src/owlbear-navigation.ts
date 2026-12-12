@@ -4,6 +4,10 @@ import { z } from "./zod";
 
 const point = z.object({ x: z.number().min(-1e8).max(1e8), y: z.number().min(-1e8).max(1e8) });
 export const navigationFields = {
+  position: point.optional(),
+  scale: z.number().min(0.01).max(100).optional(),
+  replace: z.boolean().optional(),
+  bounds: z.object({ min: point, max: point }).optional(),
   items: z.array(z.string()).max(128).optional(),
   ids: z.array(z.string()).max(128).optional(),
   point: point.optional(),
@@ -19,11 +23,46 @@ export function navigateTracker(
 ) {
   const tokens = new Map(actors.map((actor) => [String(actor.id), actor.id]));
   const viewport = editor.getViewportScreenBounds();
+  const camera = editor.getCamera();
   switch (op) {
+    case "OBR_VIEWPORT_RESET":
+      editor.resetZoom();
+      return {
+        transform: {
+          scale: editor.getZoomLevel(),
+          position: { x: editor.getCamera().x, y: editor.getCamera().y },
+        },
+      };
+    case "OBR_VIEWPORT_GET_POSITION":
+      return { position: { x: camera.x * camera.z, y: camera.y * camera.z } };
+    case "OBR_VIEWPORT_SET_POSITION":
+      if (!data.position) return null;
+      editor.setCamera({
+        x: data.position.x / camera.z,
+        y: data.position.y / camera.z,
+        z: camera.z,
+      });
+      return {};
+    case "OBR_VIEWPORT_SET_SCALE":
+      if (!data.scale) return null;
+      editor.setCamera({ x: camera.x, y: camera.y, z: data.scale });
+      return {};
+    case "OBR_VIEWPORT_ANIMATE_TO_BOUNDS": {
+      if (!data.bounds) return null;
+      const { min, max } = data.bounds;
+      if (max.x <= min.x || max.y <= min.y) return null;
+      editor.zoomToBounds(new Box(min.x, min.y, max.x - min.x, max.y - min.y));
+      return {};
+    }
+    case "OBR_PLAYER_DESELECT": {
+      const ids = data.items ?? [...tokens.keys()];
+      editor.deselect(...ids.flatMap((id) => tokens.get(id) ?? []));
+      return {};
+    }
     case "OBR_PLAYER_SELECT": {
       const selected = (data.items ?? []).flatMap((id) => tokens.get(id) ?? []);
       if (selected.length === 0) return null;
-      editor.select(...selected);
+      editor.select(...(data.replace === false ? editor.getSelectedShapeIds() : []), ...selected);
       return {};
     }
     case "OBR_SCENE_ITEMS_GET_ITEM_BOUNDS": {

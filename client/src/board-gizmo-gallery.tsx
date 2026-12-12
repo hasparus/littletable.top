@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { DrawerCommit } from "../../src/gizmo-contract";
 import type { GizmoDecision, GizmoRequest, InstalledGizmo } from "../../src/gizmo-packages";
+import type { Installation, Extension } from "../../src/owlbear-installation";
 import type { PassKeeper } from "./bootstrap";
 import type { DeckActions } from "./deck";
 
@@ -18,7 +19,7 @@ import {
 import { registry } from "./gizmo-registry";
 import { GizmoRequestDialog } from "./gizmo-request-dialog";
 import { OwlbearBoard } from "./owlbear-board";
-import { trackerState, type TrackerInstallation } from "./owlbear-extension";
+import { extensionState } from "./owlbear-extension";
 import { useBoardUi } from "./ui";
 
 function useGizmoInventory(
@@ -29,7 +30,7 @@ function useGizmoInventory(
   revision: number,
   drawerRevision: number,
 ) {
-  const [tracker, setTracker] = useState<TrackerInstallation | null>(null);
+  const [extensions, setExtensions] = useState<Installation[] | null>(null);
   const [pieces, setPieces] = useState<InstalledGizmo[] | null>(null);
   const [entries, setEntries] = useState<GizmoRequest[]>([]);
   const [inventoryFailed, setInventoryFailed] = useState(false);
@@ -43,22 +44,19 @@ function useGizmoInventory(
     if (!shown) setArrival(undefined);
   }
   const loadFailed = useEffectEvent(() => setFailed(true));
-  const receive = useEffectEvent(
-    (requests: GizmoRequest[], extension: TrackerInstallation | null) => {
-      setTracker(extension);
-      if (shown && !owner) {
-        const pendingIds = new Set(
-          known.current.filter((entry) => entry.status === "pending").map((entry) => entry.id),
-        );
-        const approved = requests.find((entry) => entry.installedUrl && pendingIds.has(entry.id));
-        if (approved) setArrival(approved.installedUrl);
-      }
-      known.current = requests;
+  const receive = useEffectEvent((requests: GizmoRequest[]) => {
+    if (shown && !owner) {
+      const pendingIds = new Set(
+        known.current.filter((entry) => entry.status === "pending").map((entry) => entry.id),
+      );
+      const approved = requests.find((entry) => entry.installedUrl && pendingIds.has(entry.id));
+      if (approved) setArrival(approved.installedUrl);
+    }
+    known.current = requests;
 
-      setEntries(requests);
-      setFailed(false);
-    },
-  );
+    setEntries(requests);
+    setFailed(false);
+  });
 
   useEffect(() => {
     if (!online || !shown) return;
@@ -81,12 +79,27 @@ function useGizmoInventory(
     if (!online) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void Promise.all([
-      owner || shown ? roomGizmoRequests(keeper, signal, owner) : [],
-      trackerState(keeper, "GET", signal).catch(() => null),
-    ]).then(
-      ([requests, extension]) => {
-        if (!signal.aborted) receive(requests, extension);
+    void extensionState(keeper, { kind: "read" }, signal).then(
+      (entries) => {
+        if (!signal.aborted) setExtensions(entries);
+      },
+      () => {
+        if (!signal.aborted) {
+          setExtensions(null);
+          loadFailed();
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [keeper, online, revision, localRevision]);
+
+  useEffect(() => {
+    if (!online || (!owner && !shown)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void roomGizmoRequests(keeper, signal, owner).then(
+      (requests) => {
+        if (!signal.aborted) receive(requests);
       },
       () => {
         if (!signal.aborted) loadFailed();
@@ -95,6 +108,10 @@ function useGizmoInventory(
     return () => controller.abort();
   }, [keeper, online, owner, localRevision, revision, shown]);
 
+  async function installExtension(extension: Extension) {
+    setExtensions(await extensionState(keeper, { kind: "install", extension }));
+    setLocalRevision((value) => value + 1);
+  }
   async function install(url: string) {
     const piece = await installGizmo(keeper, url);
     setLocalRevision((value) => value + 1);
@@ -134,8 +151,9 @@ function useGizmoInventory(
     remove,
     request,
     review,
-    tracker,
-    setTracker,
+    extensions,
+    setExtensions,
+    installExtension,
   };
 }
 
@@ -187,11 +205,12 @@ export function BoardGizmoGallery({
     remove,
     request,
     review,
-    tracker,
-    setTracker,
+    extensions,
+    setExtensions,
+    installExtension,
   } = useGizmoInventory(keeper, online, person.owner, shown, revision, drawerRevision);
   const { pending, dismiss } = usePendingRequest(entries, person.owner && online, shown);
-  const actions = person.owner ? { install, remove } : { request };
+  const actions = person.owner ? { install, remove, installExtension } : { request };
   const history = person.owner ? [] : entries;
   async function saveDrawer(update: DrawerCommit) {
     const response = await fetch(keeper.room + "/gizmo-drawer-state", {
@@ -225,19 +244,21 @@ export function BoardGizmoGallery({
           requested={requestsWith(history, "pending")}
           {...(pieces && actions)}
         >
-          <div ref={setSlot} />
+          {!!extensions?.length && <div ref={setSlot} />}
         </GizmoDrawer>
       )}
-      {online && tracker && (
-        <OwlbearBoard
-          editor={editor}
-          keeper={keeper}
-          state={tracker}
-          changed={setTracker}
-          slot={slot}
-          anchor={anchor}
-        />
-      )}
+      {online &&
+        extensions?.map((entry) => (
+          <OwlbearBoard
+            key={entry.id}
+            editor={editor}
+            keeper={keeper}
+            state={entry}
+            changed={setExtensions}
+            slot={slot}
+            anchor={anchor}
+          />
+        ))}
       {pending && (
         <GizmoRequestDialog
           key={pending.id}
