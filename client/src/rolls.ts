@@ -1,48 +1,113 @@
 import type { Editor } from "tldraw";
 
+import { T } from "@tldraw/validate";
+import { unlock } from "cuelume";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { RollRequest } from "../../src/dice-notation";
 import type { PassKeeper, Roll } from "./bootstrap";
+import type { TraySnapshot } from "./dice-world";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
+import { sequence, type RollRequest, type TrayEvent } from "../../src/dice-notation";
+import { LIVE_DICE_MS } from "../../src/limits";
 import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
-
+import { gizmoSoundsEnabled } from "./gizmo-feedback";
+import { FPS } from "./table-physics";
+type TrayHistory = Pick<BoardTray, "base" | "events" | "pending"> & { now: number };
+export type BoardTray = {
+  base: TraySnapshot;
+  events: TrayEvent[];
+  pending?: number[];
+  serverTime: number;
+  received: number;
+};
+const rollError = T.object({
+  type: T.literal("roll-error"),
+  id: T.nonZeroInteger,
+  name: T.string,
+  error: T.literalEnum(...EXPRESSION_ERRORS),
+});
 const LOG_LENGTH = 50;
-
 export type RollRefusal = ExpressionError | "failed" | "too-fast";
 
 export type Rolls = {
-  arrived: Roll | null;
+  active: Roll[];
+  failure: { id: number; error: ExpressionError; name: string } | null;
+  tray: BoardTray | null;
+  refreshTray: () => void;
   log: Roll[];
   receive: (message: unknown) => void;
   roll: (roll: RollRequest) => Promise<RollRefusal | null>;
-  settle: () => void;
+  settle: (id: number) => void;
 };
 
-const isRollMessage = (message: unknown): message is { roll: Roll; type: "roll" } =>
+const isRollMessage = (message: unknown): message is { roll: TrayEvent; type: "roll" | "throw" } =>
   typeof message === "object" &&
   message !== null &&
-  (message as { type?: unknown }).type === "roll" &&
+  ["roll", "throw"].includes(String((message as { type?: unknown }).type)) &&
   typeof (message as { roll?: { id?: unknown } }).roll?.id === "number";
 
 export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
+  const [failure, setFailure] = useState<Rolls["failure"]>(null);
   const [log, setLog] = useState<Roll[]>([]);
-  const [arrived, setArrived] = useState<Roll | null>(null);
+  const [active, setActive] = useState<Roll[]>([]);
+  const [tray, setTray] = useState<BoardTray | null>(null);
+  const lastSync = useRef(-Infinity);
   const seen = useRef(new Set<number>());
+  const latestByPlayer = useRef(new Map<string, number>());
 
   // WARNING: A roll can arrive through the response, a room message, and the log. Keep each ID only once.
-  const add = useCallback((rolls: Roll[], announce: boolean) => {
-    const fresh: Roll[] = [];
-    for (const roll of rolls) {
-      if (seen.current.has(roll.id)) continue;
-      seen.current.add(roll.id);
-      fresh.push({ ...roll, color: savedDiceColor(roll.color) });
+  const add = useCallback((rolls: TrayEvent[], announce: boolean) => {
+    const received = performance.now();
+    const records = rolls.map((roll) => ({ ...roll, color: savedDiceColor(roll.color) }));
+    const finished = records.filter((r) => r.phase !== "rolling");
+    if (finished.length > 0)
+      setLog((current) => {
+        const log = new Map(current.map((roll) => [roll.id, roll]));
+        for (const roll of finished) log.set(roll.id, { ...log.get(roll.id), ...roll });
+        return [...log.values()].sort((a, b) => a.id - b.id).slice(-LOG_LENGTH);
+      });
+    if (!announce || records.length === 0) return;
+    const fresh = finished.filter((roll) => !seen.current.has(roll.id));
+    for (const roll of fresh) seen.current.add(roll.id);
+    setTray((previous) => {
+      const current = previous ?? {
+        base: { id: 0, frame: 0, dice: [] },
+        events: [],
+        serverTime: records[0]!.at,
+        received,
+      };
+      const events = new Map(current.events.map((roll) => [sequence(roll), roll]));
+      for (const roll of records) {
+        if (
+          sequence(roll) <= current.base.id ||
+          (roll.phase === "rolling" &&
+            events.get(sequence(roll))?.phase !== "rolling" &&
+            events.has(sequence(roll)))
+        )
+          continue;
+        events.set(sequence(roll), roll);
+      }
+      return { ...current, events: [...events.values()].sort((a, b) => sequence(a) - sequence(b)) };
+    });
+    const arriving = new Map<string | number, Roll>();
+    for (const roll of fresh) {
+      if (roll.rerollOf !== undefined) {
+        arriving.set(roll.id, roll);
+        continue;
+      }
+      if (roll.id <= (latestByPlayer.current.get(roll.sub) ?? 0)) continue;
+      latestByPlayer.current.set(roll.sub, roll.id);
+      arriving.set(roll.sub, roll);
     }
-    if (fresh.length === 0) return;
-    setLog((current) => [...current, ...fresh].toSorted((a, b) => a.id - b.id).slice(-LOG_LENGTH));
-    if (announce) setArrived(fresh.at(-1)!);
+    if (arriving.size === 0) return;
+    setActive((current) =>
+      [
+        ...current.filter((roll) => roll.rerollOf !== undefined || !arriving.has(roll.sub)),
+        ...arriving.values(),
+      ].sort((a, b) => b.id - a.id),
+    );
   }, []);
 
   const request = useCallback(
@@ -54,26 +119,82 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
     [keeper],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const response = await request("/rolls");
-        if (cancelled) return;
-        if (response.status === 403) return keeper.end("link-reset");
-        if (!response.ok) throw new Error(`status ${response.status}`);
-        add((await response.json()) as Roll[], false);
-      } catch (error) {
-        console.error("board: roll log did not load", error);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const refreshTray = useCallback(async () => {
+    try {
+      const [response, history] = await Promise.all([request("/rolls?tray=1"), request("/rolls")]);
+      if (history.status === 403) return keeper.end("link-reset");
+      if (history.ok) add((await history.json()) as Roll[], false);
+      if (!response.ok) return;
+      const { base, events, now, pending } = (await response.json()) as TrayHistory;
+      const received = performance.now();
+      if (!base || !Array.isArray(events) || now < lastSync.current) return;
+      lastSync.current = now;
+      setTray((current) => {
+        const merged = new Map(events.map((r) => [sequence(r), r]));
+        for (const roll of current?.events ?? []) {
+          if (sequence(roll) <= base.id || roll.at + LIVE_DICE_MS <= now) continue;
+          if (!merged.has(sequence(roll)) || roll.phase !== "rolling")
+            merged.set(sequence(roll), roll);
+        }
+        return {
+          base,
+          events: [...merged.values()].sort((a, b) => sequence(a) - sequence(b)),
+          pending,
+          serverTime: now,
+          received,
+        };
+      });
+    } catch (error) {
+      console.error("board: dice tray did not load", error);
+    }
   }, [add, keeper, request]);
 
+  useEffect(() => {
+    if (!tray) return;
+    const latest = tray.events.at(-1);
+    const newest = tray.base.dice.at(-1);
+    const at = latest?.at ?? (newest && (newest.born * 1000) / FPS);
+    if (at === undefined) return;
+    const age = tray.serverTime + performance.now() - tray.received - at;
+    const timer = setTimeout(
+      () => {
+        setTray((current) =>
+          current === tray
+            ? {
+                ...tray,
+                base: { id: latest ? sequence(latest) : tray.base.id, frame: 0, dice: [] },
+                events: [],
+              }
+            : current,
+        );
+      },
+      Math.max(100, LIVE_DICE_MS - age + 1),
+    );
+    return () => clearTimeout(timer);
+  }, [tray]);
+  useEffect(() => {
+    if (
+      tray &&
+      (tray.events.length > 32 ||
+        log.some(
+          (r) =>
+            r.lastThrow &&
+            r.lastThrow > (tray.events.length > 0 ? sequence(tray.events.at(-1)!) : tray.base.id),
+        ) ||
+        tray.events.some(
+          (r, i) =>
+            (i > 0 && sequence(r) !== sequence(tray.events[i - 1]!) + 1) ||
+            (i === 0 && sequence(r) !== tray.base.id + 1),
+        ))
+    ) {
+      const timer = setTimeout(() => void refreshTray(), 150);
+      return () => clearTimeout(timer);
+    }
+  }, [log, refreshTray, tray]);
   const roll = useCallback(
     async (roll: RollRequest): Promise<RollRefusal | null> => {
+      // WARNING: Mobile browsers need the gesture before the first delayed table impact.
+      if (navigator.maxTouchPoints > 0 && gizmoSoundsEnabled()) void unlock();
       try {
         const response = await request("/roll", {
           body: JSON.stringify({
@@ -81,10 +202,11 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
             aspect: "aspect" in roll ? roll.aspect : diceAreaAspect(),
             color: diceColor(editor),
           }),
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Prefer: "respond-async" },
           method: "POST",
         });
         if (response.status === 429) return "too-fast";
+        if (response.status === 409) return "failed";
         if (response.status === 403) {
           keeper.end("link-reset");
           return null;
@@ -94,7 +216,8 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
           return EXPRESSION_ERRORS.find((error) => error === body?.error) ?? "failed";
         }
         if (!response.ok) throw new Error(`status ${response.status}`);
-        add([(await response.json()) as Roll], true);
+        const accepted: TrayEvent = await response.json();
+        add([accepted], true);
         return null;
       } catch (error) {
         console.error("board: roll failed", error);
@@ -106,14 +229,22 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
 
   const receive = useCallback(
     (message: unknown) => {
-      if (isRollMessage(message)) add([message.roll], true);
+      if (isRollMessage(message)) {
+        if (message.type === "throw") setFailure(null);
+        add([message.roll], true);
+      } else if (rollError.isValid(message)) {
+        setFailure(message);
+        void refreshTray();
+      }
     },
-    [add],
+    [add, refreshTray],
   );
-  const settle = useCallback(() => setArrived(null), []);
+  const settle = useCallback((id: number) => {
+    setActive((current) => current.filter((roll) => roll.id !== id));
+  }, []);
 
   return useMemo(
-    () => ({ arrived, log, receive, roll, settle }),
-    [arrived, log, receive, roll, settle],
+    () => ({ active, failure, tray, refreshTray, log, receive, roll, settle }),
+    [active, failure, tray, refreshTray, log, receive, roll, settle],
   );
 }

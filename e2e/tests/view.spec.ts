@@ -24,14 +24,18 @@ test("a board reopens where this browser last looked, for a member and a guest, 
   await page.goto(`${HOST}/sign-in?name=Ada`);
   await page.getByRole("button", { name: "New board" }).click();
   await expect(zoomButton(page)).toHaveText("100%");
+  const hand = page.getByRole("button", { name: /^Hand\b/u });
+  await expect(hand).toHaveAttribute("aria-pressed", "true");
   await putNote(page, { at: { x: 320, y: 260 }, text });
   const note = onBoard(page, text);
   const before = await placeOf(note);
 
+  await hand.click();
   await page.mouse.move(650, 350);
-  await page.mouse.down({ button: "middle" });
+  await page.mouse.down();
   await page.mouse.move(850, 450, { steps: 5 });
-  await page.mouse.up({ button: "middle" });
+  await page.mouse.up();
+  await expect.poll(async () => (await placeOf(note)).x).toBeGreaterThan(before.x + 150);
   await zoomIn(page);
   await expect(zoomButton(page)).toHaveText("200%");
   const moved = await placeOf(note);

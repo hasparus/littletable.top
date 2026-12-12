@@ -122,6 +122,7 @@ export function BoardEditors({
           colorScheme="system"
           components={canvasComponents}
           hideUi={!showUi}
+          initialState="hand"
           licenseKey={licenseKey === "" ? undefined : licenseKey}
           locale={language}
           options={landing === undefined ? undefined : PUBLIC_EDITOR_OPTIONS}

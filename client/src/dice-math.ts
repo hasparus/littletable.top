@@ -45,35 +45,6 @@ export function rotationBetween(from: Vec, to: Vec): Quat {
   return normalizeQuat([c[0], c[1], c[2], 1 + dot(from, to)]);
 }
 
-export function blend(a: Quat, b: Quat, t: number): Quat {
-  const sign = quatDot(a, b) < 0 ? -1 : 1;
-  return normalizeQuat([
-    a[0] * (1 - t) + b[0] * sign * t,
-    a[1] * (1 - t) + b[1] * sign * t,
-    a[2] * (1 - t) + b[2] * sign * t,
-    a[3] * (1 - t) + b[3] * sign * t,
-  ]);
-}
-
-/** Quaternion of the basis whose columns are x, y, z. */
-export function fromBasis(x: Vec, y: Vec, z: Vec): Quat {
-  const trace = x[0] + y[1] + z[2];
-  if (trace > 0) {
-    const s = 0.5 / Math.sqrt(trace + 1);
-    return [(y[2] - z[1]) * s, (z[0] - x[2]) * s, (x[1] - y[0]) * s, 0.25 / s];
-  }
-  if (x[0] > y[1] && x[0] > z[2]) {
-    const s = 2 * Math.sqrt(1 + x[0] - y[1] - z[2]);
-    return [0.25 * s, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s];
-  }
-  if (y[1] > z[2]) {
-    const s = 2 * Math.sqrt(1 + y[1] - x[0] - z[2]);
-    return [(y[0] + x[1]) / s, 0.25 * s, (z[1] + y[2]) / s, (z[0] - x[2]) / s];
-  }
-  const s = 2 * Math.sqrt(1 + z[2] - x[0] - y[1]);
-  return [(z[0] + x[2]) / s, (z[1] + y[2]) / s, 0.25 * s, (x[1] - y[0]) / s];
-}
-
 export function generator(seed: number): () => number {
   const state = Uint32Array.of(seed);
   if (state[0] === 0) state[0] = 2_654_435_769;

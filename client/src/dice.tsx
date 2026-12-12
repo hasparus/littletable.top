@@ -4,7 +4,13 @@ import type { Roll } from "./bootstrap";
 import type { RollRefusal } from "./rolls";
 
 import { type ExpressionError, parseExpression } from "../../src/dice-expression";
-import { MAX_EXPRESSION_LENGTH, type RollRequest, rollResult } from "../../src/dice-notation";
+import {
+  legacyNotation,
+  MAX_EXPRESSION_LENGTH,
+  MAX_MODIFIER,
+  type RollRequest,
+  rollResult,
+} from "../../src/dice-notation";
 import { DIE_SIDES, MAX_DICE } from "../../src/limits";
 import { type Copy, dieLabel, fill } from "./copy";
 import {
@@ -133,20 +139,27 @@ function RollLog() {
   );
 }
 
-/** Keep the primary roll control focused while the dice are in motion. */
 export function DiceSheet() {
-  const { close, copy, person, rollDraft, rolls, setRollDraft } = useBoardUi();
-  const { expression, pool } = rollDraft;
+  const { close, copy, person, rollDraft: expression, rolls, setRollDraft } = useBoardUi();
+  const field = useRef<HTMLInputElement>(null);
   const expressionId = useId();
   const [busy, setBusy] = useState(false);
   const [notationError, setNotationError] = useState<ExpressionError | null>(null);
   const [refusal, setRefusal] = useState<RollRefusal | null>(null);
   const last = rolls.log.findLast(({ sub }) => sub === person.id);
-  const hasExpression = expression.trim() !== "";
-  const again = !hasExpression && pool.length === 0 && last !== undefined;
+  const text = expression.trim();
+  const hasExpression = text !== "";
+  const again = !hasExpression && last !== undefined;
   const nextExpression = again ? last.expression : hasExpression ? expression : undefined;
-  const nextPool = again ? last.dice.map(({ sides }) => sides) : pool;
+  const nextPool = again ? last.dice.map(({ sides }) => sides) : [];
   const notation = nextExpression === undefined ? null : parseExpression(nextExpression);
+  const constant = Number(text.replace("−", "-"));
+  const draft =
+    !text || (/^[+−-]?\d+$/u.test(text) && Math.abs(constant) <= MAX_MODIFIER)
+      ? { groups: [], modifier: text ? constant : null }
+      : legacyNotation(text.replace(/\+$/u, ""));
+  const groups = draft?.groups ?? [];
+  const pool = groups.flatMap((group) => Array.from({ length: group.count }, () => group));
   const label =
     notation === null
       ? poolLabel(copy, nextPool)
@@ -157,6 +170,32 @@ export function DiceSheet() {
           : notationLabel(copy, notation.legacy);
   const example = `3${dieLabel(copy, 6)}kh2 + 3`;
 
+  function edit(value: string) {
+    setRollDraft(value);
+    setNotationError(null);
+    setRefusal(null);
+    const input = field.current;
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function updateGroup(sides: number, remove?: (typeof groups)[number]) {
+    const index = remove
+      ? groups.indexOf(remove)
+      : groups.findIndex((group) => group.sides === sides && !group.rule);
+    const next = groups.map((group) => ({ ...group }));
+    const group = next[index];
+    if (group) {
+      group.count += remove ? -1 : 1;
+      if (group.rule && group.rule.count > group.count)
+        group.rule = { ...group.rule, count: group.count };
+    } else next.push({ count: 1, rule: null, sides });
+    const remaining = next.filter((group) => group.count > 0);
+    if (remaining.length === 0) return edit(draft?.modifier?.toString() ?? "");
+    if (remaining.every((group) => !group.rule)) remaining.sort((a, b) => a.sides - b.sides);
+    edit(notationLabel(copy, { groups: remaining, modifier: draft?.modifier ?? null }));
+  }
+
   const roll = async (request: RollRequest) => {
     setBusy(true);
     setRefusal(null);
@@ -166,7 +205,7 @@ export function DiceSheet() {
       setNotationError(answer);
     } else setRefusal(answer);
     if (answer === null) {
-      setRollDraft((current) => (current === rollDraft ? { expression: "", pool: [] } : current));
+      setRollDraft((current) => (current === expression ? "" : current));
       close("dice");
     }
   };
@@ -175,26 +214,29 @@ export function DiceSheet() {
     <Sheet panel="dice" title={copy.dice}>
       <div aria-live="polite" className="flex min-h-12 flex-wrap items-center gap-1.5">
         {pool.length === 0 ? (
-          <p className="text-sm text-foreground-muted">{copy.poolEmpty}</p>
+          <p className="text-sm text-foreground-muted">
+            {hasExpression && !draft ? copy.poolTextOnly : copy.poolEmpty}
+          </p>
         ) : (
           <>
-            {pool.map((sides, index) => (
+            {pool.map((group, index) => (
               <button
                 aria-label={fill(copy.removeDie, {
-                  die: dieLabel(copy, sides),
+                  die: dieLabel(copy, group.sides),
                 })}
                 className="grid h-11 min-w-11 touch-manipulation place-items-center rounded-xl focus-visible:outline-2 focus-visible:outline-border-focus active:scale-95"
+                data-vaul-no-drag=""
                 key={index}
-                onClick={() => setRollDraft({ expression, pool: pool.toSpliced(index, 1) })}
+                onClick={() => updateGroup(group.sides, group)}
                 type="button"
               >
-                <DieShape copy={copy} sides={sides} tone="soft" />
+                <DieShape copy={copy} sides={group.sides} tone="soft" />
               </button>
             ))}
             {pool.length > 1 && (
               <button
                 className="ml-auto h-11 rounded-full px-3 text-sm text-foreground-secondary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-border-focus"
-                onClick={() => setRollDraft({ expression, pool: [] })}
+                onClick={() => edit("")}
                 type="button"
               >
                 {copy.clearPool}
@@ -209,12 +251,10 @@ export function DiceSheet() {
           <button
             aria-label={fill(copy.addDie, { die: dieLabel(copy, sides) })}
             className={DIE_BUTTON}
-            disabled={pool.length >= MAX_DICE}
+            data-vaul-no-drag=""
+            disabled={pool.length >= MAX_DICE || draft === null}
             key={sides}
-            onClick={() => {
-              setNotationError(null);
-              setRollDraft({ expression: "", pool: [...pool, sides] });
-            }}
+            onClick={() => updateGroup(sides)}
             type="button"
           >
             <DieShape copy={copy} sides={sides} size="lg" tone="quiet" />
@@ -258,10 +298,11 @@ export function DiceSheet() {
           className="mt-1 block h-11 w-full rounded-lg border border-border bg-bg-secondary px-3 text-base focus:border-primary focus:outline-none"
           enterKeyHint="go"
           id={expressionId}
+          ref={field}
           maxLength={MAX_EXPRESSION_LENGTH}
           onChange={(event) => {
             const { value } = event.target;
-            setRollDraft({ expression: value, pool: value.trim() === "" ? pool : [] });
+            setRollDraft(value);
             setNotationError(null);
           }}
           placeholder={example}

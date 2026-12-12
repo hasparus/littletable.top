@@ -3,6 +3,7 @@ import { T } from "@tldraw/validate";
 import type { DiceLaunch } from "./dice-notation";
 import type { Json } from "./json";
 
+import { MAX_DRAWS } from "./dice-expression";
 import { DIE_SIDES, MAX_DICE, MAX_TRAY_ASPECT, MIN_TRAY_ASPECT } from "./limits";
 
 export { rollDie } from "./roll-die";
@@ -23,6 +24,14 @@ export function parseLaunch(value: unknown): DiceLaunch | null {
   return fraction(vx) && fraction(vz) && fraction(x) && fraction(z) ? { vx, vz, x, z } : null;
 }
 
+const rollSource = T.object({ id: T.nonZeroInteger, index: T.positiveInteger });
+
+export function parseRollSource(value: Json) {
+  return rollSource.isValid(value) && Number.isSafeInteger(value.id) && value.index < MAX_DRAWS
+    ? value
+    : null;
+}
+
 /**
  * Reads the thrower's width-to-height ratio, which shapes the dice tray. Returns nothing when the
  * ratio is absent and null when it is not a number within bounds.
@@ -39,7 +48,7 @@ export function parseDiceColor(value: Json | undefined) {
   return T.string.isValid(value) && /^#[0-9a-f]{6}$/iu.test(value) ? value : null;
 }
 
-/** Draws an animation seed independently of the dice values. */
+/** Draws an unpredictable seed for the shared physical throw. */
 export function drawSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]!;
 }
@@ -51,6 +60,7 @@ export function addRollColumns(sql: SqlStorage) {
       .toArray()
       .map(({ name }) => name),
   );
+  if (!columns.has("phase")) sql.exec("ALTER TABLE rolls ADD COLUMN phase TEXT");
   if (!columns.has("color")) sql.exec("ALTER TABLE rolls ADD COLUMN color TEXT");
   if (!columns.has("seed")) sql.exec("ALTER TABLE rolls ADD COLUMN seed INTEGER");
   if (!columns.has("expression")) sql.exec("ALTER TABLE rolls ADD COLUMN expression TEXT");

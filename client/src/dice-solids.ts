@@ -1,4 +1,15 @@
-import { add, cross, dot, length, normalize, scale, sub, type Vec } from "./dice-math";
+import {
+  add,
+  cross,
+  dot,
+  length,
+  normalize,
+  scale,
+  sub,
+  rotate,
+  type Quat,
+  type Vec,
+} from "./dice-math";
 
 export type DieKind = "d4" | "d6" | "d8" | "d10" | "d12" | "d20" | "d100";
 
@@ -330,4 +341,14 @@ export function solid(kind: DieKind): Solid {
   };
   solids.set(kind, made);
   return made;
+}
+
+export function landedFeature(shape: Solid, rotation: Quat) {
+  let best = shape.features[0]!;
+  let height = -2;
+  for (const feature of shape.features) {
+    const y = rotate(rotation, feature.dir)[1];
+    if (y > height) [height, best] = [y, feature];
+  }
+  return best;
 }

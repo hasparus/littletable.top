@@ -1,35 +1,39 @@
-import type { DiceLaunch } from "../../src/dice-notation";
-import type { DieKind } from "./dice-solids";
+import { play } from "cuelume";
 
+import type { DieKind } from "./dice-solids";
+import type { BoardTray } from "./rolls";
+
+import { sequence, type DiceLaunch, type Roll, type RollSource } from "../../src/dice-notation";
+import { LIVE_DICE_MS } from "../../src/limits";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
-import { addDiceControls, type DiceControls } from "./dice-controls";
-import { blend, lerp, multiply, type Quat, type Vec } from "./dice-math";
+import { addDieControl } from "./dice-controls";
 import { meshOf } from "./dice-mesh";
-import { BASE_TRAY, FPS, FRAME_STRIDE, trayOf } from "./dice-physics";
-import { POP_IN, popIn } from "./dice-pop";
-import { createRenderer, eyeOf, type Model, type Pose, type Tier } from "./dice-renderer";
+import { FPS, trayOf } from "./dice-physics";
+import { popIn } from "./dice-pop";
+import { createRenderer, type Model, type Pose, type Tier } from "./dice-renderer";
 import { solid } from "./dice-solids";
-import { bodiesOf, cameraFacingOf, type Die, type Planned, throwDice } from "./dice-throw";
+import { DiceWorld, frameAt } from "./dice-world";
+import { gizmoSoundsEnabled } from "./gizmo-feedback";
 
-type ThrowOptions = DiceControls & {
-  /** The thrower's width-to-height ratio, which shapes the tray. */
-  aspect?: number;
-  color?: string;
-  kept: readonly boolean[];
-  launch?: DiceLaunch;
-  seed: number;
+type ThrowOptions = {
+  receipts: Roll[];
+  failedId?: number;
+  settled: (id: number) => void;
+  nameDie: (sides: number) => string;
+  reroll: (
+    source: RollSource,
+    sides: number,
+    aspect?: number,
+    launch?: DiceLaunch,
+  ) => Promise<boolean>;
 };
 
 export type DiceThrow = {
   dispose: () => void;
-  /** Resolves when the dice settle or another roll replaces them. */
-  roll: (dice: Die[], options: ThrowOptions) => Promise<void>;
+  sync: (tray: BoardTray, input: ThrowOptions) => void;
 };
-
 const BALL_SMOOTH = 0.5;
-const SETTLE_FADE_FRAMES = 15;
-const SLICE_MS = 6;
 const TIER_KEY = "tabletop.dice-tier";
 
 function forcedTier(): Tier | null {
@@ -62,52 +66,6 @@ function modelOf(kind: DieKind): Model {
   return made;
 }
 
-function dimFrom({ thrown }: Planned, kept: readonly boolean[]): (number | null)[] {
-  return thrown.frames.map((frames, index) => {
-    if (kept[index] !== false) return null;
-    const last = frames.length - FRAME_STRIDE;
-    const still = (at: number) =>
-      [0, 2, 3, 4, 5, 6].every((k) => Math.abs(frames[at + k]! - frames[last + k]!) < 1e-9);
-    let from = last;
-    while (from >= FRAME_STRIDE && still(from - FRAME_STRIDE)) from -= FRAME_STRIDE;
-    return from / FRAME_STRIDE;
-  });
-}
-
-function posesAt(
-  { bodies, numbering, thrown }: Planned,
-  dimming: (number | null)[],
-  facing: (Quat | null)[],
-  frame: number,
-  grown: number,
-): Pose[] {
-  return bodies.map((body, index) => {
-    const frames = thrown.frames[index]!;
-    const last = frames.length / FRAME_STRIDE - 1;
-    const from = Math.min(Math.floor(frame), last) * FRAME_STRIDE;
-    const to = Math.min(Math.floor(frame) + 1, last) * FRAME_STRIDE;
-    const share = frame - Math.floor(frame);
-    const position = (at: number): Vec => [frames[at]!, frames[at + 1]!, frames[at + 2]!];
-    const rotation = (at: number): Quat => [
-      frames[at + 3]!,
-      frames[at + 4]!,
-      frames[at + 5]!,
-      frames[at + 6]!,
-    ];
-    const dim = dimming[index] ?? null;
-    const shareIn = dim === null ? 0 : Math.min(Math.max((frame - dim) / SETTLE_FADE_FRAMES, 0), 1);
-    const spun = multiply(blend(rotation(from), rotation(to), share), numbering[index]!);
-    const correction = facing[index];
-    return {
-      dimmed: shareIn * shareIn * (3 - 2 * shareIn),
-      model: modelOf(body.kind),
-      position: lerp(position(from), position(to), share),
-      rotation: correction == null ? spun : multiply(correction, spun),
-      size: thrown.sizes[index]! * grown,
-    };
-  });
-}
-
 /** onError receives failures during redraws outside a roll, including resizes and context restoration. */
 export async function createDiceThrow(
   host: HTMLElement,
@@ -118,114 +76,195 @@ export async function createDiceThrow(
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
   canvas.className = "pointer-events-none absolute inset-0 size-full";
+  const world = new DiceWorld();
+  const applied = new Set<number>();
+  const announced = new Set<number>();
+  const brand = diceRgb(brandDiceColor());
   let shown: Pose[] = [];
-  const brand = brandDiceColor();
-  let bodyColor = diceRgb(brand);
-  let tray = BASE_TRAY;
-  let controls: ReturnType<typeof addDiceControls> | null = null;
+  const controls = new Map<DiceWorld["dice"][number], ReturnType<typeof addDieControl>>();
+  let input: ThrowOptions;
+  let history: BoardTray;
+  const kept = new Map<number, boolean[]>();
+  const completed = new Map<number, number>();
+  let frameRequest = 0;
+  let contiguous = 0;
+  let disposed = false;
+  let lastImpactAt = -Infinity;
+  let releaseOffset = -Infinity;
+
   function redraw() {
-    renderer.draw(shown, tray, bodyColor, document.querySelector(".tl-theme__dark") !== null);
-    controls?.measure();
+    renderer.draw(
+      shown.map((pose, i) => controls.get(world.dice[i]!)?.lifted ?? pose),
+      trayOf(world.aspect),
+      brand,
+      document.querySelector(".tl-theme__dark") !== null,
+    );
+    for (const control of controls.values()) control.measure();
   }
-  const redrawSafely = () => {
+  function redrawSafely() {
     try {
       redraw();
     } catch (error) {
       onError(error);
     }
-  };
-  const renderer = createRenderer(canvas, {
-    onRestored: redrawSafely,
-    tier: forcedTier(),
-  });
+  }
+  const renderer = createRenderer(canvas, { onRestored: redrawSafely, tier: forcedTier() });
   host.append(canvas);
   host.dataset.diceTier = renderer.tier;
   const resized = new ResizeObserver(redrawSafely);
   resized.observe(host);
-  let frameRequest = 0;
-  let finish: (() => void) | null = null;
-  const stop = () => {
-    cancelAnimationFrame(frameRequest);
-    canvas.style.filter = "";
-    controls?.remove();
-    controls = null;
-    finish?.();
-    finish = null;
-  };
 
+  function tick(now: number) {
+    frameRequest = 0;
+    if (disposed) return;
+    try {
+      // WARNING: Leave a short delivery window so peers insert ordinary rolls on the same physics tick.
+      const target = frameAt(
+        now + Math.max(history.serverTime - history.received - 120, releaseOffset),
+      );
+      const events = history.events.filter((roll) => frameAt(roll.at) <= target);
+      const recover =
+        contiguous < history.base.id ||
+        events.some(
+          (roll) =>
+            sequence(roll) <= world.id &&
+            sequence(roll) > history.base.id &&
+            !applied.has(sequence(roll)),
+        ) ||
+        events.some((roll) => sequence(roll) > world.id && frameAt(roll.at) < world.frame);
+      if (recover) {
+        contiguous = history.base.id;
+        world.restore(history.base);
+        applied.clear();
+      }
+      for (const roll of events) {
+        if (sequence(roll) <= world.id) continue;
+        world.add(roll);
+        applied.add(sequence(roll));
+        if (sequence(roll) === contiguous + 1) contiguous = sequence(roll);
+      }
+      const audible = target - world.frame <= FPS / 4;
+      const impact = world.advance(target);
+      if (
+        impact > 0.6 &&
+        audible &&
+        !recover &&
+        now - lastImpactAt >= 45 &&
+        !document.hidden &&
+        gizmoSoundsEnabled()
+      ) {
+        lastImpactAt = now;
+        play("type", {
+          emphasis: impact > 4 ? "normal" : "subtle",
+          volume: 0.14 + 0.26 * Math.min(1, impact / 6),
+        });
+      }
+      const tray = trayOf(world.aspect);
+      const moving = world.dice.some((die) => !die.asleep);
+      shown = world.dice.map((d) => ({
+        model: modelOf(d.solid.kind),
+        position: d.position,
+        rotation: d.rotation,
+        color: d.color ? diceRgb(d.color) : brand,
+        size: d.rethrown
+          ? d.size
+          : d.size * popIn(Math.max(0, ((target - d.born) * 1000) / FPS)).scale,
+        dimmed:
+          (kept.get(d.source.id)?.[d.source.index] ?? d.kept) || d.settled === undefined ? 0 : 1,
+      }));
+      const pending = new Set(history.pending);
+      for (const roll of events) if (roll.phase === "rolling") pending.add(roll.id);
+      for (const [id, last] of completed) {
+        if (world.id >= last) pending.delete(id);
+        else pending.add(id);
+      }
+      if (input.failedId !== undefined) pending.delete(input.failedId);
+      const present = new Set(world.dice);
+      for (const [die, control] of controls) {
+        if (
+          die.asleep &&
+          !pending.has(die.source.id) &&
+          present.has(die) &&
+          die.position === control.original.position &&
+          die.rotation === control.original.rotation
+        )
+          continue;
+        control.remove();
+        controls.delete(die);
+      }
+      for (const [i, die] of world.dice.entries()) {
+        if (!die.asleep || pending.has(die.source.id) || controls.has(die)) continue;
+        const sides = Number(die.solid.kind.slice(1));
+        controls.set(
+          die,
+          addDieControl(host, shown[i]!, tray, redrawSafely, input.nameDie(sides), (launch) =>
+            input.reroll(die.source, sides, world.aspect, launch),
+          ),
+        );
+      }
+      redraw();
+      for (const roll of [...events, ...world.dice.map((die) => die.source)]) {
+        if (
+          !announced.has(roll.id) &&
+          (completed.get(roll.id) ?? Infinity) <= world.id &&
+          !world.dice.some((d) => d.source.id === roll.id && !d.asleep)
+        ) {
+          announced.add(roll.id);
+          input.settled(roll.id);
+        }
+      }
+      if (!moving && events.length === history.events.length) releaseOffset = -Infinity;
+      if (moving) frameRequest = requestAnimationFrame(tick);
+      else if (events.length < history.events.length)
+        timer = setTimeout(
+          requestTick,
+          Math.max(1, ((frameAt(history.events[events.length]!.at) - target) * 1000) / FPS),
+        );
+      else if (world.dice.length > 0) {
+        timer = setTimeout(
+          requestTick,
+          Math.max(1, ((world.dice[0]!.born + frameAt(LIVE_DICE_MS) - target) * 1000) / FPS),
+        );
+      }
+    } catch (error) {
+      onError(error);
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function requestTick() {
+    clearTimeout(timer);
+    if (!frameRequest && !disposed) frameRequest = requestAnimationFrame(tick);
+  }
   return {
-    dispose: () => {
-      stop();
+    sync(next, options) {
+      const latest = next.events.at(-1);
+      if (
+        latest?.phase === "rolling" &&
+        latest.rerollOf &&
+        sequence(latest) === world.id + 1 &&
+        world.dice.every((die) => die.asleep)
+      )
+        releaseOffset = Math.max(releaseOffset, latest.at - performance.now());
+      history = next;
+      input = options;
+      kept.clear();
+      completed.clear();
+      for (const roll of options.receipts) {
+        completed.set(roll.id, roll.lastThrow ?? sequence(roll));
+        if (roll.outcome) kept.set(roll.id, roll.outcome.physicalKept ?? roll.outcome.kept);
+      }
+      for (const id of applied) if (id <= next.base.id) applied.delete(id);
+      for (const id of announced) if (!completed.has(id)) announced.delete(id);
+      requestTick();
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(frameRequest);
+      clearTimeout(timer);
+      for (const control of controls.values()) control.remove();
       resized.disconnect();
       renderer.dispose();
       canvas.remove();
     },
-    roll: async (dice, { aspect, color, kept, launch, seed, ...input }) =>
-      new Promise<void>((resolve, reject) => {
-        const focus =
-          host.contains(document.activeElement) &&
-          document.activeElement?.matches(":focus-visible");
-        stop();
-        finish = resolve;
-        const thrownTray = trayOf(aspect);
-        const thrownColor = diceRgb(color ?? brand);
-        const unprepared = [...new Set(bodiesOf(dice).map(({ kind }) => kind))];
-        let run: ReturnType<typeof throwDice> | null = null;
-        let planned: Planned | null = null;
-        let dimming: (number | null)[] = [];
-        let facing: (Quat | null)[] = [];
-        let startedAt: number | null = null;
-        let length = 0;
-        const tick = (now: number) => {
-          try {
-            if (planned === null) {
-              // WARNING: Prepare dice kinds before the throw. Doing it in the first drawn frame drops frames.
-              let prepared = false;
-              while (!prepared && unprepared.length > 0) {
-                prepared = renderer.prepare(modelOf(unprepared.shift()!), thrownColor);
-              }
-              if (prepared) redraw();
-              else {
-                run ??= throwDice(dice, seed, { launch, tray: thrownTray });
-                if (run.advance(performance.now() + SLICE_MS)) {
-                  planned = run.planned();
-                  dimming = dimFrom(planned, kept);
-                  facing = cameraFacingOf(planned, eyeOf(thrownTray));
-                  length = Math.max(
-                    planned.thrown.frames[0]!.length / FRAME_STRIDE - 1,
-                    ...dimming.map((dim) => (dim === null ? 0 : dim + SETTLE_FADE_FRAMES)),
-                  );
-                }
-              }
-              frameRequest = requestAnimationFrame(tick);
-              return;
-            }
-            // WARNING: Start the clock in the first drawn frame. An earlier start makes the dice skip as they appear.
-            startedAt ??= now;
-            const elapsed = now - startedAt;
-            const frame = Math.min((elapsed / 1000) * FPS, length);
-            const pop = popIn(elapsed);
-            shown = posesAt(planned, dimming, facing, frame, pop.scale);
-            tray = thrownTray;
-            bodyColor = thrownColor;
-            // WARNING: Keep the blur off the low tier. A filter over the whole screen slows a weak GPU.
-            canvas.style.filter =
-              renderer.tier === "full" && pop.blur > 0.01 ? `blur(${pop.blur}px)` : "";
-            redraw();
-            if (frame < length || elapsed < POP_IN.ms) frameRequest = requestAnimationFrame(tick);
-            else {
-              controls = addDiceControls(host, shown, tray, redrawSafely, input);
-              controls.measure();
-              if (focus) controls.focus();
-              finish = null;
-              resolve();
-            }
-          } catch (error) {
-            finish = null;
-            reject(error instanceof Error ? error : new Error(String(error)));
-          }
-        };
-        frameRequest = requestAnimationFrame(tick);
-      }),
   };
 }

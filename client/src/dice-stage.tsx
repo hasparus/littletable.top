@@ -14,32 +14,25 @@ import type { Copy } from "./copy";
 import type { DiceThrow } from "./dice-scene";
 import type { RollRefusal, Rolls } from "./rolls";
 
-import { type RollResult, rollResult } from "../../src/dice-notation";
-import { DIE_SIDES, MAX_DICE } from "../../src/limits";
+import { canAnimate, type RollResult, rollResult } from "../../src/dice-notation";
 import { dieLabel, fill } from "./copy";
 import { DICE_AREA_CLASS } from "./dice-area";
-import { modifierLabel } from "./dice-labels";
+import { notationMessage, modifierLabel } from "./dice-labels";
 import { dropDice3d, isDice3dDown } from "./dice-stage-fallback";
 import { DieShape } from "./die-shape";
 
 // WARNING: A throw that never reports back must still reveal its result.
 const GIVE_UP_MS = 12_000;
 const GAP = 8;
+const TOAST_HEIGHT = 36;
 const ROW_MIN_WIDTH = 160;
 const WIDE_BOARD_WIDTH = 1024;
 const NAME_MIN_WIDTH = 56;
 const NAME_CLASS = "min-w-0 shrink truncate text-xs font-medium text-foreground-secondary";
 const RESTING_AFTER_MS = 4000;
 const SHOWN_FOR_MS = 60_000;
-const ANIMATED_SIDES = new Set<number>(DIE_SIDES);
 
-export type DiceStageProps = {
-  copy: Copy;
-  editorLayer: HTMLElement;
-  onRoll: Rolls["roll"];
-  onSettled: () => void;
-  roll: Roll;
-};
+type DiceStageProps = { copy: Copy; editorLayer: HTMLElement; rolls: Rolls };
 
 const prefersStill = () => globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -151,14 +144,16 @@ function ResultToast({
   onPlace,
   result,
   roll,
-  shown,
+  settled,
+  stackIndex,
 }: {
   copy: Copy;
   onClose: () => void;
   onPlace: (below: number) => void;
   result: RollResult;
   roll: Roll;
-  shown: boolean;
+  settled: boolean;
+  stackIndex: number;
 }) {
   const toast = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLSpanElement>(null);
@@ -169,9 +164,17 @@ function ResultToast({
   const [overflow, setOverflow] = useState<Overflow>("none");
   const [place, setPlace] = useState<Place | null>(null);
   const [restedRoll, setRestedRoll] = useState<Roll | null>(null);
+  const [gaveUp, setGaveUp] = useState(false);
   const placed = place !== null;
   const resting = restedRoll === roll;
+  const shown = settled || gaveUp;
   const modifier = result.notation?.modifier ?? null;
+
+  useEffect(() => {
+    if (shown) return;
+    const timer = setTimeout(() => setGaveUp(true), GIVE_UP_MS);
+    return () => clearTimeout(timer);
+  }, [shown]);
 
   useEffect(() => {
     exiting.current?.cancel();
@@ -253,7 +256,7 @@ function ResultToast({
       style={{
         left: place?.left ?? 0,
         maxWidth: place?.width,
-        top: `max(${place?.top ?? 0}px, env(safe-area-inset-top))`,
+        top: `calc(max(${place?.top ?? 0}px, env(safe-area-inset-top)) + ${stackIndex * (TOAST_HEIGHT + GAP)}px)`,
         translate: place?.alignment === "center" ? "-50%" : undefined,
         width: place?.alignment === "center" ? "max-content" : undefined,
       }}
@@ -297,8 +300,7 @@ function ResultToast({
   );
 }
 
-/** Plays the received roll and calls onSettled when its result toast is dismissed or expires. */
-export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceStageProps) {
+export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
   const host = useRef<HTMLDivElement>(null);
   const thrown = useRef<Promise<DiceThrow> | null>(null);
   const setHost = useCallback((element: HTMLDivElement | null) => {
@@ -311,73 +313,57 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
       () => null,
     );
   }, []);
-  const [settledId, setSettledId] = useState<number | null>(null);
+  const [settled, setSettled] = useState<Set<number>>(() => new Set());
   const [rowBottom, setRowBottom] = useState<number | null>(null);
-  const [refusal, setRefusal] = useState<{ id: number; reason: RollRefusal } | null>(null);
-  const [, setFailures] = useState(0);
+  const [refusal, setRefusal] = useState<RollRefusal | null>(null);
+  const [failed, setFailed] = useState(false);
   const still = useMemo(() => prefersStill(), []);
-  const result = useMemo(() => rollResult(roll), [roll]);
-  const unavailable =
-    isDice3dDown() ||
-    roll.dice.length > MAX_DICE ||
-    roll.dice.length === 0 ||
-    roll.dice.some(
-      ({ fate, sides, value }) => fate || !ANIMATED_SIDES.has(sides) || value < 1 || value > sides,
-    );
-  const showToast = still || unavailable || settledId === roll.id;
+  const history = rolls.tray;
+  const showTray =
+    !still &&
+    !failed &&
+    !isDice3dDown() &&
+    history !== null &&
+    (history.base.dice.length > 0 || history.events.some(canAnimate));
+  const { roll: onRoll } = rolls;
 
   useEffect(() => {
     const element = host.current;
-    if (still || unavailable || element === null || !editorLayer.contains(element)) return;
-    let current = true;
-    const giveUpTimer = setTimeout(() => setSettledId(roll.id), GIVE_UP_MS);
+    if (!showTray || element === null) return;
+    const fail = (error: unknown) => {
+      if (host.current !== element) return;
+      dropDice3d(error);
+      setFailed(true);
+    };
+    const finish = (id: number) => {
+      if (host.current !== element) return;
+      setSettled((previous) => new Set([...previous, id].slice(-50)));
+    };
     thrown.current ??= import("./dice-scene").then(({ createDiceThrow }) =>
-      createDiceThrow(element, (error) => {
-        if (host.current !== element) return;
-        dropDice3d(error);
-        setFailures((count) => count + 1);
-      }),
+      createDiceThrow(element, fail),
     );
-    thrown.current
-      .then(async (dice) => {
-        if (!current) return;
-        await dice.roll(roll.dice, {
-          aspect: roll.aspect,
-          kept: result.kept,
-          color: roll.color,
-          launch: roll.launch,
-          nameDie: (index) =>
-            fill(copy.rollDieAgain, { die: dieLabel(copy, roll.dice[index]!.sides) }),
-          reroll: async (index, launch) => {
+    void thrown.current
+      .then((dice) => {
+        if (host.current !== element || !history) return;
+        dice.sync(history, {
+          settled: finish,
+          receipts: rolls.log,
+          failedId: rolls.failure?.id,
+          nameDie: (sides) => fill(copy.rollDieAgain, { die: dieLabel(copy, sides) }),
+          reroll: async (source, sides, aspect, launch) => {
             setRefusal(null);
-            // WARNING: Keep a reroll on its roll's tray, or a flicked die jumps away from where it was let go.
-            const reason = await onRoll({
-              aspect: roll.aspect,
-              dice: [roll.dice[index]!.sides],
-              launch,
-            });
-            if (reason !== null && current) setRefusal({ id: roll.id, reason });
+            const reason = await onRoll({ aspect, dice: [sides], launch, rerollOf: source });
+            if (reason !== null && host.current === element) setRefusal(reason);
             return reason === null;
           },
-          seed: roll.seed ?? roll.id,
         });
       })
-      .then(() => current && setSettledId(roll.id))
-      .catch((error: unknown) => {
-        if (!current) return;
-        dropDice3d(error);
-        setSettledId(roll.id);
-      });
-    return () => {
-      current = false;
-      clearTimeout(giveUpTimer);
-    };
-  }, [copy, editorLayer, onRoll, result, roll, still, unavailable]);
+      .catch(fail);
+  }, [copy, history, onRoll, rolls.log, rolls.failure, showTray]);
 
   return (
     <>
-      {!still &&
-        !unavailable &&
+      {showTray &&
         createPortal(
           <div
             className={DICE_AREA_CLASS}
@@ -386,21 +372,31 @@ export function DiceStage({ copy, editorLayer, onRoll, onSettled, roll }: DiceSt
           />,
           editorLayer,
         )}
-      <ResultToast
-        copy={copy}
-        onClose={onSettled}
-        onPlace={setRowBottom}
-        result={result}
-        roll={roll}
-        shown={showToast}
-      />
-      {refusal?.id === roll.id && (
+      {rolls.active.map((roll, index) => (
+        <ResultToast
+          copy={copy}
+          key={roll.id}
+          onClose={() => rolls.settle(roll.id)}
+          onPlace={setRowBottom}
+          result={rollResult(roll)}
+          roll={roll}
+          settled={!showTray || !canAnimate(roll) || settled.has(roll.id)}
+          stackIndex={index}
+        />
+      ))}
+      {(refusal !== null || rolls.failure) && (
         <p
           className="pointer-events-none fixed z-60 rounded-lg bg-bg-secondary px-3 py-1.5 text-sm text-danger-text shadow-toast"
           role="status"
           style={{ left: GAP, top: (rowBottom ?? 48) + GAP }}
         >
-          {refusal.reason === "too-fast" ? copy.rollTooFast : copy.rollFailed}
+          {rolls.failure
+            ? rolls.failure.name +
+              " · " +
+              notationMessage(copy, rolls.failure.error, dieLabel(copy, 6) + "!")
+            : refusal === "too-fast"
+              ? copy.rollTooFast
+              : copy.rollFailed}
         </p>
       )}
     </>

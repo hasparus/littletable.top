@@ -71,8 +71,7 @@ export function PublicBoardIntro({ copy }: PublicLanding) {
         <p key={paragraph}>{paragraph}</p>
       ))}
       <footer>
-        {copy.publicExpiry}
-        <br />
+        {copy.publicExpiry}{" "}
         <a
           href={BOARDS_SIGN_IN}
           onPointerDown={editor.markEventAsHandled}

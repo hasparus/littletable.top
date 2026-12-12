@@ -8,6 +8,8 @@ import {
   test,
 } from "@playwright/test";
 
+import { legacyNotation, notationPool } from "../../src/dice-notation";
+import { MIN_ROLL_INTERVAL_MS } from "../../src/limits";
 import { HOST } from "../ports";
 import {
   closeSheet,
@@ -24,6 +26,9 @@ import {
 const tray = (page: Page): Locator => page.locator("[data-dice-tier]");
 const diceCanvas = (page: Page): Locator => tray(page).locator("canvas");
 const toast = (page: Page): Locator => page.getByRole("button", { exact: true, name: "Close" });
+const playerToast = (screen: Page, name: string) => toast(screen).filter({ hasText: name });
+const resting = (screen: Page, sides: number) =>
+  tray(screen).getByRole("button", { name: `Roll d${sides} again`, exact: true });
 const dieLabels = (container: Locator) =>
   container
     .getByRole("img")
@@ -33,7 +38,10 @@ const isRollRequest = (request: Request) =>
 
 // WARNING: Disable animations in tray screenshots so a fading control cannot break the pixel comparison.
 const shoot = async (target: Locator): Promise<Buffer> =>
-  target.screenshot({ animations: "disabled" });
+  target.screenshot({
+    animations: "disabled",
+    style: "[data-dice-toast] { visibility: hidden !important }",
+  });
 
 async function shows(target: Locator, expected: Buffer): Promise<boolean> {
   const shot = await shoot(target);
@@ -79,6 +87,7 @@ async function roll(page: Page, pool: number[]): Promise<void> {
 
 test("dice use light palette bodies and white numerals in both board themes", async ({ page }) => {
   await startBoard(page);
+  await page.getByRole("button", { name: /^Select\b/u }).click();
   for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const [pen, expected] of [
@@ -98,7 +107,6 @@ test("dice use light palette bodies and white numerals in both board themes", as
         await styles.click();
       }
       await roll(page, [6]);
-      await expect(page.getByRole("button", { exact: true, name: "Roll d6 again" })).toBeVisible();
       const die = toast(page).getByRole("img");
       await expect(die.locator("rect")).toHaveCSS("fill", expected);
       await expect(die.locator("text")).toHaveCSS("fill", "rgb(255, 255, 255)");
@@ -107,13 +115,14 @@ test("dice use light palette bodies and white numerals in both board themes", as
   }
 });
 
-test("a roll lands the same on two screens and leaves with its toast", async ({
+test("a roll lands the same on two screens and its toast can be dismissed", async ({
   browser,
   page,
 }, testInfo) => {
   const boardUrl = await startBoard(page);
   const guest = await guestOn(browser, boardUrl);
 
+  await page.getByRole("button", { name: /^Select\b/u }).click();
   await page.getByRole("button", { exact: true, name: "Styles" }).click();
   await page.getByRole("radio", { name: /Red/u }).click();
   await page.getByRole("button", { exact: true, name: "Styles" }).click();
@@ -156,7 +165,7 @@ test("a roll lands the same on two screens and leaves with its toast", async ({
   expect(reachesBoard).toBe(true);
 
   await toast(page).click();
-  await expect(tray(page)).toHaveCount(0);
+  await expect(tray(page)).toBeVisible();
   await expect(toast(page)).toHaveCount(0);
 
   await page.reload();
@@ -167,7 +176,7 @@ test("a roll lands the same on two screens and leaves with its toast", async ({
   await expect(log.getByRole("listitem")).toHaveCount(1);
   await closeSheet(page, "Roll log");
   await closeSheet(page, "Dice");
-  await expect(tray(page)).toHaveCount(0);
+  await expect(tray(page).locator("[data-die-object]")).toHaveCount(7);
   await expect(toast(page)).toHaveCount(0);
 
   await expectNoCspViolations(page);
@@ -194,7 +203,7 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
 
   const centres = async (screen: Page) => {
     await expect(toast(screen)).toBeVisible();
-    const dice = screen.getByRole("button", { exact: true, name: "Roll d6 again" });
+    const dice = resting(screen, 6);
     await expect(dice).toHaveCount(12);
     const boxes = await dice.evaluateAll((all) =>
       all.map((die) => {
@@ -213,19 +222,50 @@ test("a desktop throw spreads over the wide screen, and a phone watches the same
     const xs = boxes.map(({ x }) => x);
     const left = Math.min(...xs);
     const width = Math.max(...xs) - left;
-    return boxes.map(({ x, y }) => ({ x: (x - left) / width, y: (y - boxes[0]!.y) / width }));
+    const top = Math.min(...boxes.map(({ y }) => y));
+    return boxes.map(({ x, y }) => ({ x: (x - left) / width, y: (y - top) / width }));
   };
   const watched = placesWithinSpread(await centres(phone));
-  for (const [index, { x, y }] of placesWithinSpread(desktop).entries()) {
-    expect(watched[index]!.x).toBeCloseTo(x, 1);
-    expect(watched[index]!.y).toBeCloseTo(y, 1);
+  for (const { x, y } of placesWithinSpread(desktop)) {
+    const index = watched.findIndex((die) => Math.hypot(die.x - x, die.y - y) < 0.01);
+    expect(index).toBeGreaterThanOrEqual(0);
+    watched.splice(index, 1);
   }
   await expectNoCspViolations(page);
   await expectNoCspViolations(phone);
   await phone.context().close();
 });
 
-test("a standard roll restores the tray after a Fate roll", async ({ browser, page }) => {
+test("an exploding roll lands on both players’ trays", async ({ page, browser }) => {
+  const guest = await guestOn(browser, await startBoard(page));
+  try {
+    const dice = await openSheet(page, "Dice");
+    const notation = dice.getByRole("textbox", { name: "Dice notation" });
+    await notation.fill("d6x1>=1");
+    const other = await fillPool(guest, [8]);
+    await Promise.all([
+      notation.press("Enter"),
+      other.getByRole("button", { exact: true, name: "Roll d8" }).click(),
+    ]);
+    await expect(dice).toBeHidden();
+    for (const screen of [page, guest]) {
+      await expect(diceCanvas(screen)).toHaveCount(1);
+      await expect(resting(screen, 6)).toHaveCount(2, { timeout: 15_000 });
+      await expect(resting(screen, 8)).toHaveCount(1);
+      await expect(playerToast(screen, "Ada")).toHaveCount(1);
+      await expect(playerToast(screen, "Ada").getByRole("img", { name: /^d6:/u })).toHaveCount(2);
+    }
+    expect(await dieLabels(playerToast(guest, "Ada"))).toEqual(
+      await dieLabels(playerToast(page, "Ada")),
+    );
+    await guest.reload();
+    await expect(resting(guest, 6)).toHaveCount(2);
+  } finally {
+    await guest.context().close();
+  }
+});
+
+test("a Fate roll leaves the physical dice on the tray", async ({ page }) => {
   await page.route("**/assets/dice-scene-*.js", (route) =>
     route.fulfill({
       contentType: "application/javascript",
@@ -235,31 +275,29 @@ test("a standard roll restores the tray after a Fate roll", async ({ browser, pa
         "  const control = document.createElement('button');",
         "  control.dataset.dieObject = '';",
         "  control.textContent = 'Roll this die again';",
-        "  return { roll() { host.append(control); }, dispose() { control.remove(); } };",
+        "  return { sync(history, input) { host.append(control); for(const roll of history.events) input.settled(roll.id); }, dispose() { control.remove(); } };",
         "}",
       ].join("\n"),
     }),
   );
-  const board = await startBoard(page);
-  const guest = await guestOn(browser, board);
-  try {
-    await roll(page, [6]);
-    const control = tray(page).locator("[data-die-object]");
-    await expect(control).toBeVisible();
+  await startBoard(page);
+  await roll(page, [6]);
+  const control = tray(page).locator("[data-die-object]");
+  await expect(control).toBeVisible();
 
-    const dice = await openSheet(guest, "Dice");
-    const notation = dice.getByRole("textbox", { name: "Dice notation" });
-    await notation.fill("dF");
-    await notation.press("Enter");
-    await expect(dice).toBeHidden();
-    await expect(toast(page).getByRole("img", { name: /^dF:/u })).toBeVisible();
-    await expect(tray(page)).toHaveCount(0);
+  // WARNING: The stub settles instantly, before this player's next roll is allowed.
+  await page.waitForTimeout(MIN_ROLL_INTERVAL_MS);
+  const dice = await openSheet(page, "Dice");
+  const notation = dice.getByRole("textbox", { name: "Dice notation" });
+  await notation.fill("dF");
+  await notation.press("Enter");
+  await expect(dice).toBeHidden();
+  await expect(toast(page).getByRole("img", { name: /^dF:/u })).toBeVisible();
+  await expect(control).toBeVisible();
 
-    await roll(page, [6]);
-    await expect(control).toBeVisible();
-  } finally {
-    await guest.context().close();
-  }
+  await page.waitForTimeout(MIN_ROLL_INTERVAL_MS);
+  await roll(page, [6]);
+  await expect(control).toBeVisible();
 });
 
 test("a settled die can be dragged and thrown with the pointer", async ({ page }) => {
@@ -302,6 +340,52 @@ test("a settled die can be dragged and thrown with the pointer", async ({ page }
   const log = await openRollLog(await openSheet(page, "Dice"));
   await expect(log.getByRole("listitem")).toHaveCount(2);
   expect(requests).toEqual([request]);
+});
+
+async function swipeDown(page: Page, target: Locator, distance: number) {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  const start = { x: x + width / 2, y: y + height / 2 };
+  const travel = Math.min(distance, page.viewportSize()!.height - start.y - 12);
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+    for (const fraction of [0.2, 0.5, 1]) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ ...start, y: start.y + fraction * travel }],
+      });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await touch.detach();
+  }
+}
+
+test.describe("phone touch input", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: PHONE.viewport });
+
+  test("a downward swipe that starts on a die keeps the Dice sheet open", async ({ page }) => {
+    await startBoard(page);
+    const dice = await fillPool(page, [6]);
+    const die = dice.getByRole("button", { name: "Remove d6", exact: true });
+    await swipeDown(page, die, 150);
+    await expect(dice.getByRole("button", { name: "Roll d6", exact: true })).toBeVisible();
+    await expect(die).toBeVisible();
+  });
+
+  test("a downward touch drag throws a settled die on the board", async ({ page }) => {
+    await startBoard(page);
+    await roll(page, [6]);
+    const die = resting(page, 6);
+    await expect(die).toBeVisible();
+
+    const thrown = page.waitForRequest(isRollRequest, { timeout: 10_000 });
+    await swipeDown(page, die, 100);
+    expect((await thrown).postDataJSON()).toMatchObject({
+      dice: [6],
+      launch: { z: expect.any(Number), vz: expect.any(Number) },
+    });
+  });
 });
 
 test("two phones show the same kept dice, modifier and total in the tray, toast and log", async ({
@@ -545,18 +629,69 @@ test("the hamburger menu paints above the visible dice tray", async ({ page }) =
   expect(withoutDice.equals(aboveDice), "the overlapping canvas cannot cover the menu").toBe(true);
 });
 
-test("a new roll takes the tray over from the one before", async ({ browser, page }) => {
+test("players share one tray and can reroll another player's die without cloning it", async ({
+  browser,
+  page,
+}, testInfo) => {
   const boardUrl = await startBoard(page);
   const guest = await guestOn(browser, boardUrl);
-  const ready = await fillPool(guest, [6]);
+  try {
+    await guest.clock.setFixedTime(new Date(Date.now() + 120_000));
+    const [adaDice, beaDice] = await Promise.all([fillPool(page, [20, 8]), fillPool(guest, [6])]);
+    await Promise.all([
+      adaDice.getByRole("button", { name: "Roll d8 + d20", exact: true }).click(),
+      beaDice.getByRole("button", { exact: true, name: "Roll d6" }).click(),
+    ]);
+    await expect(adaDice).toBeHidden();
+    await expect(beaDice).toBeHidden();
 
-  await roll(page, [20, 20, 20]);
-  await ready.getByRole("button", { exact: true, name: "Roll d6" }).click();
+    for (const screen of [page, guest]) {
+      await expect(diceCanvas(screen)).toHaveCount(1);
+      await expect(resting(screen, 20)).toBeVisible();
+      await expect(resting(screen, 6)).toBeVisible();
+      const ada = playerToast(screen, "Ada");
+      const bea = playerToast(screen, "Bea");
+      await expect(ada.getByRole("img", { name: /^d20:/u })).toBeVisible();
+      await expect(bea.getByRole("img", { name: /^d6:/u })).toBeVisible();
+      await expect.poll(async () => overlap(await boxOf(ada), await boxOf(bea))).toBe(false);
+    }
+    const shots: Buffer[] = [];
+    for (const [name, screen] of [
+      ["Ada", page],
+      ["Bea", guest],
+    ] as const) {
+      await setVisibility(screen.locator(".tl-container"), "hidden");
+      const shot = await shoot(tray(screen));
+      await testInfo.attach(`tray-${name}.png`, { body: shot, contentType: "image/png" });
+      shots.push(shot);
+      await setVisibility(screen.locator(".tl-container"), "");
+    }
+    expect(shots[0]!.equals(shots[1]!), "both screens show the same tray").toBe(true);
 
-  await expect(toast(page)).toContainText("Bea");
-  await expect(diceCanvas(page)).toHaveCount(1);
-  await expectNoCspViolations(page);
-  await guest.context().close();
+    const original = playerToast(guest, "Ada");
+    const labels = await dieLabels(original);
+    await resting(guest, 20).press("Enter");
+    for (const screen of [page, guest]) {
+      const newResult = toast(screen).filter({
+        has: screen.getByRole("img", { name: /^d20:/u }),
+        hasText: "Bea",
+      });
+      await expect(newResult).toBeVisible();
+      expect(await dieLabels(playerToast(screen, "Ada"))).toEqual(labels);
+      await expect(resting(screen, 20)).toHaveCount(1);
+      await expect(resting(screen, 8)).toHaveCount(1);
+      await expect(resting(screen, 6)).toHaveCount(1);
+      await expect(diceCanvas(screen)).toHaveCount(1);
+    }
+
+    await playerToast(page, "Ada").click();
+    await expect(playerToast(page, "Ada")).toHaveCount(0);
+    await expect(resting(page, 20)).toBeVisible();
+    await expect(toast(guest)).toHaveCount(3);
+    await expectNoCspViolations(page);
+  } finally {
+    await guest.context().close();
+  }
 });
 
 test("a toast and its dice leave on their own a minute after the result shows", async ({
@@ -756,6 +891,21 @@ test("the toast gives its row to the dice before the roller's name", async ({ br
       reducedMotion: "reduce",
       viewport: { height: 844, width },
     });
+    let id = 0;
+    await screen.route("**/roll", async (route) => {
+      const notation = legacyNotation(route.request().postDataJSON().expression);
+      if (!notation) throw new Error("Expected dice notation");
+      await route.fulfill({
+        json: {
+          id: ++id,
+          at: Date.now(),
+          sub: "layout-guest",
+          name: "Bea",
+          seed: id,
+          dice: notationPool(notation).map((sides) => ({ sides, value: sides })),
+        },
+      });
+    });
     for (const [count, pool] of Object.entries(pools)) {
       const dice = await openSheet(screen, "Dice");
       const clear = dice.getByRole("button", { name: "Clear" });
@@ -788,5 +938,63 @@ test("the toast gives its row to the dice before the roller's name", async ({ br
       await expect(toast(screen)).toHaveCount(0);
     }
     await screen.context().close();
+  }
+});
+
+test("late room events converge and a sleeping tray schedules no animation frames", async ({
+  browser,
+  page,
+}) => {
+  const held: (() => void)[] = [];
+  const delayed = Promise.withResolvers<null>();
+  let delay = true;
+  await page.routeWebSocket(/\/connect/u, (socket) => {
+    const room = socket.connectToServer();
+    room.onMessage((message) => {
+      const data = String(message);
+      if (
+        delay &&
+        (data.includes('"type":"throw"') || data.includes('"type":"roll"')) &&
+        data.includes('"name":"Bea"')
+      ) {
+        held.push(() => socket.send(message));
+        delayed.resolve(null);
+      } else socket.send(message);
+    });
+  });
+  const url = await startBoard(page);
+  const guest = await guestOn(browser, url);
+  try {
+    await roll(guest, [6]);
+    await delayed.promise;
+    await roll(page, [20]);
+    await expect(tray(page).getByRole("button", { name: "Roll d20 again" })).toBeVisible();
+    delay = false;
+    for (const deliver of held) deliver();
+    for (const screen of [page, guest])
+      await expect(tray(screen).locator("[data-die-object]")).toHaveCount(2);
+    for (const sides of [6, 20]) {
+      const byName = { name: `Roll d${sides} again`, exact: true };
+      const ownerDie = await boxOf(tray(page).getByRole("button", byName));
+      expect(await boxOf(tray(guest).getByRole("button", byName))).toEqual(ownerDie);
+    }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+    const sceneRan = async () =>
+      (await cdp.send("Profiler.takePreciseCoverage")).result.some(
+        (script) =>
+          script.url.includes("/dice-scene-") &&
+          script.functions.some((fn) => fn.ranges.some((range) => range.count > 0)),
+      );
+    await sceneRan();
+    await page.waitForTimeout(350);
+    expect(await sceneRan()).toBe(false);
+    await roll(guest, [8]);
+    await expect(tray(page).locator("[data-die-object]")).toHaveCount(3);
+    expect(await sceneRan()).toBe(true);
+    await cdp.detach();
+  } finally {
+    await guest.context().close();
   }
 });

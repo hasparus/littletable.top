@@ -37,7 +37,7 @@ import { PeopleSheet } from "./people";
 import { pin, pinForEveryone } from "./pin-store";
 import { usePings } from "./pings";
 import { PinnedLayer } from "./pins";
-import { useRolls } from "./rolls";
+import { type Rolls, useRolls } from "./rolls";
 import { BoardSearch } from "./search-board";
 import { useSearchLayers } from "./search-layers";
 import { SEARCH_FIELD_ID, SearchSheet, useSearchJumps } from "./search-sheet";
@@ -49,6 +49,34 @@ const DiceStage = lazy(async () => {
   const { DiceStage: Stage } = await import("./dice-stage");
   return { default: Stage };
 });
+
+function BoardRolls({
+  copy,
+  editorLayer,
+  rolls,
+}: {
+  copy: Copy;
+  editorLayer: HTMLElement | null;
+  rolls: Rolls;
+}) {
+  return (
+    <>
+      {editorLayer !== null &&
+        (rolls.active.length > 0 ||
+          (rolls.tray?.events.length ?? 0) > 0 ||
+          (rolls.tray?.base.dice.length ?? 0) > 0) && (
+          <Suspense fallback={null}>
+            <DiceStage copy={copy} editorLayer={editorLayer} rolls={rolls} />
+          </Suspense>
+        )}
+      <div aria-live="polite" className="sr-only">
+        {rolls.active.map((roll) => (
+          <div key={roll.id}>{rollSentence(copy, roll)}</div>
+        ))}
+      </div>
+    </>
+  );
+}
 
 // WARNING: Avoid fetching the 3D dice scene when reduced motion is enabled.
 const loadDice = () => {
@@ -162,6 +190,10 @@ export function BoardCanvas({
   });
   const usable = active && store.status === "synced-remote";
   const online = usable && store.connectionStatus === "online";
+  const { refreshTray } = rolls;
+  useEffect(() => {
+    if (online) void refreshTray();
+  }, [online, refreshTray]);
   useEffect(() => (usable ? warmUpDice() : undefined), [usable]);
   // WARNING: Fetch the files cookie before any panel needs to display authenticated images.
   useEffect(() => {
@@ -206,7 +238,7 @@ export function BoardCanvas({
   }, [online, openOfflineChat, refresh]);
   const [typing, setTyping] = useState(false);
   const [naming, setNaming] = useState<BoardUi["naming"]>(null);
-  const [rollDraft, setRollDraft] = useState<BoardUi["rollDraft"]>({ expression: "", pool: [] });
+  const [rollDraft, setRollDraft] = useState("");
   const highlight = useMemo(() => makeHighlight(), []);
   const { put } = useSearchLayers();
   const search = useMemo(
@@ -357,17 +389,7 @@ export function BoardCanvas({
           />
         )}
         {active && canUseGizmos && <DeckAnnouncement name={deck.revealed?.name ?? ""} />}
-        {active && editorLayer !== null && rolls.arrived !== null && (
-          <Suspense fallback={null}>
-            <DiceStage
-              copy={copy}
-              editorLayer={editorLayer}
-              onRoll={rolls.roll}
-              onSettled={rolls.settle}
-              roll={rolls.arrived}
-            />
-          </Suspense>
-        )}
+        <BoardRolls copy={copy} editorLayer={active ? editorLayer : null} rolls={rolls} />
         {editor !== null && <PinnedLayer editor={editor} />}
         {pinFailed && (
           <p
@@ -377,9 +399,6 @@ export function BoardCanvas({
             {copy.showFailed}
           </p>
         )}
-        <div aria-live="polite" className="sr-only">
-          {rolls.arrived !== null && rollSentence(copy, rolls.arrived)}
-        </div>
       </div>
     </BoardUiContext.Provider>
   );

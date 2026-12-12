@@ -109,6 +109,7 @@ body:has([data-landing-preview]) {
   margin-top: 8px;
   color: var(--color-foreground-muted);
   line-height: 1.25;
+  white-space: normal;
 }
 
 :is([data-landing-preview], [data-public-board-note]) footer a {

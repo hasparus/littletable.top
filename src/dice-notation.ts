@@ -1,4 +1,5 @@
 import type { Die, Outcome } from "./dice-evaluation";
+import type { ExpressionError } from "./dice-expression";
 
 import { DIE_SIDES, MAX_DICE } from "./limits";
 
@@ -7,10 +8,18 @@ export const MAX_MODIFIER = 1000;
 
 /** Release point and velocity, each expressed relative to the tray. */
 export type DiceLaunch = { vx: number; vz: number; x: number; z: number };
+export type RollSource = { id: number; index: number };
+export type RollError = ExpressionError | "stale-roll";
 
 export type Roll = {
   /** The thrower's width-to-height ratio, which shapes the tray. It is omitted from history. */
   aspect?: number;
+  phase?: "virtual";
+  /** Position in the tray journal. Bonus throws share a roll ID and have their own journal positions. */
+  seq?: number;
+  /** Initial pool of a physical expression that can request more draws. */
+  initial?: number[];
+  lastThrow?: number;
   color?: string;
   at: number;
   chat?: true;
@@ -21,12 +30,29 @@ export type Roll = {
   /** The live throw's release state. It is omitted from history. */
   launch?: DiceLaunch;
   name: string;
+  /** The live die that this throw picked up. History retains both results. */
+  rerollOf?: RollSource;
   /** The shared animation seed. Existing rolls without a saved seed use null. */
   seed: number | null;
   sub: string;
 };
 
-export type RollRequest = ({ dice: number[]; launch?: DiceLaunch } | { expression: string }) & {
+/** No face value exists until the shared tray settles. */
+export type ThrowEvent = Omit<Roll, "dice" | "phase" | "outcome"> & {
+  dice: { sides: number }[];
+  phase: "rolling";
+  offset?: number;
+  parent?: number;
+  evict?: RollSource;
+  outcome?: never;
+};
+export type TrayEvent = Roll | ThrowEvent;
+export const sequence = (event: TrayEvent) => event.seq ?? event.id;
+
+export type RollRequest = (
+  | { dice: number[]; launch?: DiceLaunch; rerollOf?: RollSource }
+  | { expression: string }
+) & {
   aspect?: number;
   color?: string;
 };
@@ -45,6 +71,18 @@ export type RollResult = {
 const GROUP = /^(\d*)[dk](\d+)(?:(kh|kl|dh|dl|k)(\d+))?\s*/iu;
 const SIGNED_NUMBER = /^([+−-])\s*(\d+)\s*$/u;
 const SIDES: readonly number[] = DIE_SIDES;
+
+export function canAnimate(roll: TrayEvent) {
+  if (roll.phase === "rolling" || roll.initial) return true;
+  return (
+    roll.phase !== "virtual" &&
+    roll.dice.length > 0 &&
+    roll.dice.length <= MAX_DICE &&
+    roll.dice.every(
+      ({ fate, sides, value }) => !fate && SIDES.includes(sides) && value >= 1 && value <= sides,
+    )
+  );
+}
 
 export function parseNotation(expression: string): Notation | NotationError {
   if (expression.length > MAX_EXPRESSION_LENGTH) return "length";

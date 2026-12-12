@@ -27,10 +27,15 @@ import {
   takeCardGlide,
   useCardGlide,
 } from "./card-glide";
-import { DeckContext, type DeckDrop, type DeckPickup, preloadDeckFace } from "./deck";
+import {
+  DeckContext,
+  type DeckDrop,
+  type DeckPickup,
+  playCardTouch,
+  preloadDeckFace,
+} from "./deck";
 import { suggestDeckGrid } from "./deck-grid";
 import { loadedDeckArt, revealDeckCard, turnFlyingBack } from "./deck-motion";
-import { playGizmoCue } from "./gizmo-feedback";
 import { useGizmoUi } from "./gizmo-ui";
 import { landPaper, liftPaper, paperLift } from "./paper-landing";
 import { animateCardFlight, type CardFlight, trackRelease } from "./pointer-release";
@@ -572,7 +577,7 @@ function DeckDraw({
     };
     setHeld(heldAt(grip.current, event.clientX, event.clientY));
     target.setPointerCapture(event.pointerId);
-    playGizmoCue("pickup");
+    playCardTouch();
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const start = grip.current;

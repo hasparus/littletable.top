@@ -2,15 +2,145 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import type { BoardRoom } from "../src/board-room";
-import type { Roll } from "../src/dice-notation";
+import type { Roll, ThrowEvent } from "../src/dice-notation";
 
+import { landedFeature } from "../client/src/dice-solids";
+import { DiceWorld, frameAt, type TraySnapshot } from "../client/src/dice-world";
 import { addRollColumns, rollDie } from "../src/dice";
 import { ROLL_LOG_LENGTH } from "../src/limits";
-import { call, pass, roll, seat, until } from "./support";
+import { call, pass, restartRoom, roll, seat, until } from "./support";
+
+const isResult = (message: { data?: unknown }) =>
+  (message.data as { type?: string } | undefined)?.type === "roll";
 
 const boardRooms = (env as unknown as { BoardRoom: DurableObjectNamespace<BoardRoom> }).BoardRoom;
 
 describe("rolling", () => {
+  it(
+    "recovers overlapping launches and records the physical faces once after landing",
+    { timeout: 15000 },
+    async () => {
+      const board = "tray-restart";
+      const token = await pass({ board });
+      const guest = await pass({ board, sub: "g:1" });
+      const launch = async (token: string, dice: number[]) => {
+        const response = await call(`/rooms/${board}/roll`, token, {
+          method: "POST",
+          headers: { Prefer: "respond-async" },
+          body: JSON.stringify({ dice }),
+        });
+        expect(response.status).toBe(202);
+        return (await response.json()) as ThrowEvent;
+      };
+      const events = (await Promise.all([launch(token, [6, 20]), launch(guest, [8])])).sort(
+        (a, b) => a.id - b.id,
+      );
+      expect(events[0]!.dice.every((die) => !("value" in die))).toBe(true);
+      const history = async () =>
+        (await (await call(`/rooms/${board}/rolls`, token)).json()) as Roll[];
+      expect(await history()).toEqual([]);
+      await restartRoom(board);
+      await expect.poll(async () => (await history()).length, { timeout: 10000 }).toBe(2);
+      const recorded = await history();
+      const observer = new DiceWorld();
+      for (const event of events) observer.add(event);
+      const matched = new Set<number>();
+      const end = frameAt(events[1]!.at + 15000);
+      for (
+        let frame = observer.frame;
+        frame < end && observer.dice.some((d) => !d.asleep);
+        frame++
+      ) {
+        observer.advance(frame + 1);
+        for (const receipt of recorded) {
+          const bodies = observer.dice.filter((die) => die.source.id === receipt.id);
+          if (
+            bodies.every(
+              (body, index) =>
+                body.asleep &&
+                landedFeature(body.solid, body.rotation).value === receipt.dice[index]?.value,
+            )
+          )
+            matched.add(receipt.id);
+        }
+      }
+      expect(matched.size).toBe(2);
+      await expect
+        .poll(async () => {
+          const { base } = (await (await call(`/rooms/${board}/rolls?tray=1`, token)).json()) as {
+            base: TraySnapshot;
+          };
+          return base.dice.map((die) => die.rotation);
+        })
+        .toEqual(observer.dice.map((die) => die.rotation));
+    },
+  );
+
+  it(
+    "resumes a physical explosion after a room restart and scores its two landings once",
+    { timeout: 20000 },
+    async () => {
+      const board = "chain-restart";
+      const token = await pass({ board });
+      const watcher = await seat(board, token);
+      const response = await call(`/rooms/${board}/roll`, token, {
+        method: "POST",
+        headers: { Prefer: "respond-async" },
+        body: JSON.stringify({ expression: "d6x1>=1", color: "#bb3344" }),
+      });
+      expect(response.status).toBe(202);
+      const first = (await response.json()) as ThrowEvent;
+      const throws = () =>
+        watcher.received.flatMap(({ data }) => {
+          const notice = data as { type?: string; roll?: ThrowEvent } | undefined;
+          return notice?.type === "throw" && notice.roll ? [notice.roll] : [];
+        });
+      await expect.poll(() => throws().length, { timeout: 8000 }).toBe(2);
+      const bonus = throws()[1]!;
+      expect(bonus).toMatchObject({
+        id: first.id,
+        offset: 1,
+        parent: 0,
+        color: first.color,
+        dice: [{ sides: 6 }],
+      });
+      const replay = new DiceWorld();
+      replay.add(first);
+      replay.advance(frameAt(bonus.at));
+      const parent = replay.dice[0]!;
+      expect(parent.asleep).toBe(true);
+      const face = landedFeature(parent.solid, parent.rotation).value;
+      replay.add(bonus);
+      const extra = replay.dice[1]!;
+      expect(extra.position).toEqual([
+        parent.position[0],
+        parent.position[1] + parent.sphere + extra.sphere,
+        parent.position[2],
+      ]);
+      expect(extra.velocity[1]).toBeGreaterThan(0);
+      replay.advance(frameAt(bonus.at + 15000));
+      const bonusFace = landedFeature(extra.solid, extra.rotation).value;
+      await restartRoom(board);
+      const history = async () =>
+        (await (await call(`/rooms/${board}/rolls`, token)).json()) as Roll[];
+      await expect.poll(async () => (await history()).length, { timeout: 10000 }).toBe(1);
+      expect(await history()).toMatchObject([
+        {
+          id: first.id,
+          dice: [{ value: face }, { value: bonusFace }],
+          outcome: { total: face + bonusFace },
+        },
+      ]);
+      const pickup = await call(`/rooms/${board}/roll`, await pass({ board, sub: "g:1" }), {
+        method: "POST",
+        headers: { Prefer: "respond-async" },
+        body: JSON.stringify({ dice: [6], rerollOf: { id: first.id, index: 1 } }),
+      });
+      expect(pickup.status).toBe(202);
+      expect(await pickup.json()).toMatchObject({ color: first.color });
+    },
+  );
+
   it("shows every seat the same dice and keeps them in the log", async () => {
     const ania = await seat("dice", await pass({ board: "dice" }));
     const guest = await seat("dice", await pass({ board: "dice", name: "Guest", sub: "g:1" }));
@@ -21,8 +151,8 @@ describe("rolling", () => {
     expect(rolled.dice.map((die) => die.sides)).toEqual([6, 6, 20]);
     expect(rolled.name).toBe("Ania");
     for (const person of [ania, guest]) {
-      await until(() => person.received.some((message) => message.type === "custom"));
-      expect(person.received.find((message) => message.type === "custom")?.data).toEqual({
+      await until(() => person.received.some(isResult));
+      expect(person.received.find(isResult)?.data).toEqual({
         roll: rolled,
         type: "roll",
       });
@@ -46,8 +176,8 @@ describe("rolling", () => {
     expect(rolled.expression).toBe(expression);
     expect(rolled.dice.map((die) => die.sides)).toEqual([6, 6, 6, 20]);
     for (const person of [ania, guest]) {
-      await until(() => person.received.some((message) => message.type === "custom"));
-      expect(person.received.find((message) => message.type === "custom")?.data).toEqual({
+      await until(() => person.received.some(isResult));
+      expect(person.received.find(isResult)?.data).toEqual({
         roll: rolled,
         type: "roll",
       });
@@ -55,6 +185,41 @@ describe("rolling", () => {
     const log = await call(`/rooms/${board}/rolls`, token);
     expect(await log.json()).toEqual([rolled]);
   });
+
+  it.each(["2d6kh1", "d6x1>=1"])(
+    "posts one chat total for %s after landing and keeps it through a later pickup",
+    { timeout: 15000 },
+    async (expression) => {
+      const board = expression === "2d6kh1" ? "physical-chat" : "exploding-chat";
+      const owner = await pass({ board });
+      const guest = await pass({ board, sub: "g:1" });
+      const watcher = await seat(board, guest);
+      const sent = call(`/rooms/${board}/chat`, owner, {
+        method: "POST",
+        body: "/r " + expression,
+      });
+      await until(() =>
+        watcher.received.some(
+          (message) => (message.data as { type?: string } | undefined)?.type === "throw",
+        ),
+      );
+      const history = async () => await (await call(`/rooms/${board}/chat`, guest)).json();
+      expect(await history()).toEqual([]);
+      const message = await (await sent).json();
+      const [receipt] = (await (await call(`/rooms/${board}/rolls`, guest)).json()) as Roll[];
+      const values = receipt!.dice.map((die) => die.value);
+      expect(values).toHaveLength(2);
+      expect(message).toMatchObject({
+        diceTotal: expression === "2d6kh1" ? Math.max(...values) : values[0]! + values[1]!,
+      });
+      const pickup = await call(`/rooms/${board}/roll`, guest, {
+        method: "POST",
+        body: JSON.stringify({ dice: [6], rerollOf: { id: receipt!.id, index: 0 } }),
+      });
+      expect(pickup.ok).toBe(true);
+      expect(await history()).toEqual([message]);
+    },
+  );
 
   it("keeps a chat roll after the roll log reaches its retention limit", async () => {
     const board = "chat-roll-retention";
@@ -75,7 +240,7 @@ describe("rolling", () => {
     ]);
 
     for (let index = 0; index < ROLL_LOG_LENGTH; index++) {
-      const rolled = await room.roll({ ...person, sub: "u:" + index }, { dice: [6] });
+      const rolled = await room.roll({ ...person, sub: "u:" + index }, { expression: "d1" });
       expect(rolled).toHaveProperty("dice");
     }
     expect(await room.rolls(person)).not.toContainEqual(
@@ -114,8 +279,8 @@ describe("rolling", () => {
     const rolled: Roll = await response.json();
     expect(rolled.launch).toEqual(launch);
     expect(rolled.dice).toEqual([{ sides: 20, value: expect.any(Number) }]);
-    await until(() => watcher.received.some((message) => message.type === "custom"));
-    expect(watcher.received.find((message) => message.type === "custom")?.data).toEqual({
+    await until(() => watcher.received.some(isResult));
+    expect(watcher.received.find(isResult)?.data).toEqual({
       roll: rolled,
       type: "roll",
     });
@@ -139,8 +304,8 @@ describe("rolling", () => {
     const rolled: Roll = await (await post({ aspect: 1.6, color: "#4465e9", dice: [6, 8] })).json();
     expect(rolled.color).toBe("#4465e9");
     expect(rolled.aspect).toBe(1.6);
-    await until(() => watcher.received.some((message) => message.type === "custom"));
-    expect(watcher.received.find((message) => message.type === "custom")?.data).toEqual({
+    await until(() => watcher.received.some(isResult));
+    expect(watcher.received.find(isResult)?.data).toEqual({
       roll: rolled,
       type: "roll",
     });
@@ -148,6 +313,47 @@ describe("rolling", () => {
     const log = await call(`/rooms/${board}/rolls`, token);
     expect(await log.json()).toEqual([result]);
   });
+
+  it("rerolls a shared die once with its original color while leaving its past result in the log", async () => {
+    const board = "shared-reroll";
+    const owner = await pass({ board });
+    const guest = await pass({ board, sub: "g:1" });
+    const other = await pass({ board, sub: "g:2" });
+    const post = (body: unknown, token = owner) =>
+      call(`/rooms/${board}/roll`, token, { body: JSON.stringify(body), method: "POST" });
+    const original: Roll = await (await post({ dice: [20, 6], color: "#bb3344" })).json();
+    const request = { dice: [6], color: "#4444aa", rerollOf: { id: original.id, index: 1 } };
+    const results = await Promise.all([post(request, guest), post(request, other)]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const saved: Roll = await results.find((result) => result.ok)!.json();
+    expect(saved).toMatchObject({
+      rerollOf: request.rerollOf,
+      color: original.color,
+      dice: [{ sides: 6, value: expect.any(Number) }],
+    });
+    const log: Roll[] = await (await call(`/rooms/${board}/rolls`, owner)).json();
+    expect(log).toHaveLength(2);
+    expect(log[0]).toEqual(original);
+  });
+
+  it(
+    "rejects a stale pickup when the tray is full and the original die has left",
+    { timeout: 30000 },
+    async () => {
+      const board = "full-dice-tray";
+      const post = async (player: number, body: unknown) =>
+        call(`/rooms/${board}/roll`, await pass({ board, sub: "g:" + player }), {
+          body: JSON.stringify(body),
+          method: "POST",
+        });
+      const first: Roll = await (await post(1, { dice: [6] })).json();
+      for (const player of [2, 3, 4])
+        expect((await post(player, { dice: Array.from({ length: 20 }, () => 6) })).status).toBe(
+          200,
+        );
+      expect((await post(5, { rerollOf: { id: first.id, index: 0 }, dice: [6] })).status).toBe(409);
+    },
+  );
 
   it("throws a chat roll on the tray shape the sender asks for", async () => {
     const board = "chat-tray-aspect";
@@ -197,14 +403,16 @@ describe("rolling", () => {
 
   it("gives each roll its own unsigned 32-bit seed", async () => {
     const seeds: unknown[] = [];
-    for (let person = 0; person < 6; person++) {
-      const response = await roll(
-        "seeds",
-        await pass({ board: "seeds", sub: `u:${person}` }),
-        [20],
-      );
-      seeds.push(((await response.json()) as Roll).seed);
-    }
+    await Promise.all(
+      Array.from({ length: 6 }, async (_, person) => {
+        const response = await roll(
+          "seeds",
+          await pass({ board: "seeds", sub: `u:${person}` }),
+          [20],
+        );
+        seeds.push(((await response.json()) as Roll).seed);
+      }),
+    );
     for (const seed of seeds) {
       expect(Number.isInteger(seed) && (seed as number) >= 0 && (seed as number) < 2 ** 32).toBe(
         true,
@@ -247,13 +455,21 @@ describe("rolling", () => {
 
   it("refuses a second roll from the same person in the same instant", async () => {
     const token = await pass({ board: "fast" });
-    expect((await roll("fast", token, [6])).status).toBe(200);
+    const start = await call("/rooms/fast/roll", token, {
+      method: "POST",
+      headers: { Prefer: "respond-async" },
+      body: JSON.stringify({ dice: [6] }),
+    });
+    expect(start.ok).toBe(true);
     expect((await roll("fast", token, [6])).status).toBe(429);
   });
 
   it("keeps only the latest fifty rolls", async () => {
     for (let person = 0; person < 52; person++) {
-      await roll("long", await pass({ board: "long", sub: `u:${person}` }), [4]);
+      await call("/rooms/long/roll", await pass({ board: "long", sub: `u:${person}` }), {
+        method: "POST",
+        body: JSON.stringify({ expression: "d1" }),
+      });
     }
     const log = await call("/rooms/long/rolls", await pass({ board: "long" }));
     const rolls: Roll[] = await log.json();

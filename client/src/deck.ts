@@ -1,5 +1,6 @@
 import type { Editor, VecModel } from "tldraw";
 
+import { play } from "cuelume";
 import { createContext, useRef, useState } from "react";
 
 import type { InstalledGizmo } from "../../src/gizmo-packages";
@@ -14,7 +15,7 @@ import {
   deckRevealed,
   type DeckReveal,
 } from "../../src/deck-records";
-import { playGizmoCue } from "./gizmo-feedback";
+import { gizmoSoundsEnabled, playGizmoCue } from "./gizmo-feedback";
 
 type DeckResponse = ReturnType<typeof changeDeck>;
 type Transport = (
@@ -35,6 +36,12 @@ type DealOptions = {
   grid?: Deal["grid"];
   release?: { at: number; grip: CardGrip; track: (drop: DeckDrop) => void };
 };
+
+export function playCardTouch() {
+  if (document.hidden || navigator.userActivation?.hasBeenActive === false || !gizmoSoundsEnabled())
+    return;
+  play("tap", { emphasis: "subtle", volume: 0.14 });
+}
 
 export function preloadDeckFace(src: string) {
   const image = new Image();
@@ -193,7 +200,8 @@ function useDeckActions(canDeal: boolean, send: Transport) {
         setFailedDeck(deck);
         return false;
       }
-      playGizmoCue("deal");
+      if (options.faceDown) playCardTouch();
+      else playGizmoCue("deal");
       if ("name" in result) setRevealed(result);
       return true;
     };

@@ -2,7 +2,6 @@ import type { DiceLaunch } from "../../src/dice-notation";
 
 import {
   add,
-  blend,
   cross,
   dot,
   generator,
@@ -12,13 +11,12 @@ import {
   type Quat,
   randomRotation,
   rotate,
-  rotationBetween,
   scale,
   sub,
   type Vec,
 } from "./dice-math";
 import { type DieKind, solid, type Solid } from "./dice-solids";
-import { advancePhysicsFrame, DT, fallingSpeed, FPS, reboundSpeed } from "./table-physics";
+import { DT, fallingSpeed, reboundSpeed } from "./table-physics";
 
 export { FPS } from "./table-physics";
 
@@ -29,9 +27,6 @@ export const BASE_TRAY: Tray = { depth: 14, width: 10 };
 /** The space the renderer keeps around the tray, in die units. */
 export const TRAY_MARGIN = 0.4;
 export const FLICK_SPEED = 16;
-/** Numbers per frame per die in order x, y, z, qx, qy, qz, qw. */
-export const FRAME_STRIDE = 7;
-
 const ITERATIONS = 8;
 const FLOOR_FRICTION = 0.45;
 const PRESSED_FRICTION = 0.06;
@@ -46,15 +41,11 @@ const BALL_DRAG = 14;
 const SLEEP_SPEED2 = 0.04;
 const SLEEP_SPIN2 = 0.04;
 const SLEEP_SECONDS = 0.2;
-const MAX_SECONDS = 3.2;
-const CROWD_FRAMES = 4;
-const CALM_BALLS = 5;
 const CROWD = 20;
 const SMALLEST_BALL = 1;
-const SNAP_FRAMES = 12;
 const FLAT = 0.9994;
 
-type Body = {
+export type Body = {
   angular: Vec;
   asleep: boolean;
   ball: boolean;
@@ -84,22 +75,11 @@ type Pair = { a: number; b: number; depth: number; impulse: number; normal: Vec;
 type Wall = { normal: Vec; offset: number };
 const UP: Vec = [0, 1, 0];
 
-export type Throw = {
-  /** Per die, FRAME_STRIDE numbers per frame at FPS. */
-  frames: Float64Array[];
-  /** Time in seconds until every die slept, or the cap if the throw timed out. */
-  settledAt: number;
-  /** Per-die scale relative to its solid, reduced for crowded d100 rolls. */
-  sizes: number[];
-  /** Number of dice eased onto a face because they did not settle flat. */
-  snapped: number;
-};
-
 /**
  * Grows the base tray along one side until the tray and its margin have the given width-to-height
  * ratio. The thrower's screen then shows the dice at the same size as the base tray would.
  */
-export function trayOf(aspect: number | undefined) {
+export function trayOf(aspect?: number) {
   if (aspect === undefined) return BASE_TRAY;
   const across = BASE_TRAY.width + 2 * TRAY_MARGIN;
   const down = BASE_TRAY.depth + 2 * TRAY_MARGIN;
@@ -111,7 +91,7 @@ export function trayOf(aspect: number | undefined) {
 /** How far from the centre a flicked die may start, in die units. */
 export const flickReach = ({ depth, width }: Tray) => ({ x: width / 2 - 1.3, z: depth / 2 - 1.3 });
 
-function wallsOf({ depth, width }: Tray) {
+export function wallsOf({ depth, width }: Tray) {
   const walls: Wall[] = [
     { normal: [1, 0, 0], offset: -width / 2 },
     { normal: [-1, 0, 0], offset: -width / 2 },
@@ -176,27 +156,6 @@ function spawn(kinds: DieKind[], seed: number, tray: Tray): Body[] {
       velocity,
     };
   });
-}
-
-function flatPose(body: Body): { dot: number; position: Vec; rotation: Quat } {
-  if (body.ball) {
-    return {
-      dot: 1,
-      position: [body.position[0], body.sphere, body.position[2]],
-      rotation: body.rotation,
-    };
-  }
-  let best = -2;
-  let down: Vec = [0, -1, 0];
-  for (const face of body.solid.faces) {
-    const normal = rotate(body.rotation, face.normal);
-    if (-normal[1] > best) [best, down] = [-normal[1], normal];
-  }
-  return {
-    dot: best,
-    position: [body.position[0], body.solid.inradius, body.position[2]],
-    rotation: normalizeQuat(multiply(rotationBetween(down, [0, -1, 0]), body.rotation)),
-  };
 }
 
 function floorContacts(body: Body, index: number, contacts: Contact[]) {
@@ -326,11 +285,11 @@ function solvePair(pair: Pair, first: Body, second: Body) {
   second.velocity = add(second.velocity, scale(pair.normal, change));
 }
 
-function step(bodies: Body[], walls: Wall[]) {
+export function step(bodies: Body[], walls: Wall[]) {
   const contacts: Contact[] = [];
   for (const [index, body] of bodies.entries()) {
     if (body.asleep) continue;
-    body.velocity[1] = fallingSpeed(body.velocity[1]);
+    body.velocity = [body.velocity[0], fallingSpeed(body.velocity[1]), body.velocity[2]];
     wallContacts(body, index, walls, contacts);
     floorContacts(body, index, contacts);
   }
@@ -373,7 +332,8 @@ function step(bodies: Body[], walls: Wall[]) {
       dot(body.velocity, body.velocity) < SLEEP_SPEED2 &&
       dot(body.angular, body.angular) < SLEEP_SPIN2 &&
       onFloor.has(index) &&
-      flatPose(body).dot >= FLAT;
+      (body.ball ||
+        body.solid.faces.some((face) => rotate(body.rotation, face.normal)[1] <= -FLAT));
     body.still = calm ? body.still + DT : 0;
     if (body.still >= SLEEP_SECONDS) {
       body.asleep = true;
@@ -381,89 +341,31 @@ function step(bodies: Body[], walls: Wall[]) {
       body.angular = [0, 0, 0];
     }
   }
+  let impact = 0;
+  for (const contact of contacts) {
+    if (contact.floor && contact.impulse > 0) impact = Math.max(impact, contact.target);
+  }
+  return impact;
 }
 
-export type Simulation = {
-  /** Runs until the performance.now() deadline, returning true when complete. */
-  advance: (deadline: number) => boolean;
-  result: () => Throw;
-};
-
-/** Pausing at different deadlines produces the same recorded frames. */
-export function simulation(
+export function createBodies(
   kinds: DieKind[],
   seed: number,
-  { launch, tray = BASE_TRAY }: { launch?: DiceLaunch; tray?: Tray } = {},
-): Simulation {
+  tray: Tray,
+  launch?: DiceLaunch,
+  size?: number,
+) {
   const bodies = spawn(kinds, seed, tray);
-  const walls = wallsOf(tray);
-  const stepBodies = () => step(bodies, walls);
   const die = bodies[0];
-  if (launch !== undefined && bodies.length === 1 && die !== undefined) {
+  if (die && size !== undefined) {
+    die.invInertia *= (die.size / size) ** 2;
+    die.sphere *= size / die.size;
+    die.size = size;
+  }
+  if (launch && die && bodies.length === 1) {
     const reach = flickReach(tray);
     die.position = [launch.x * reach.x, die.sphere + 0.9, launch.z * reach.z];
     die.velocity = [launch.vx * FLICK_SPEED, 2, launch.vz * FLICK_SPEED];
   }
-  const frames: number[][] = bodies.map(() => []);
-  const record = () => {
-    for (const [i, body] of bodies.entries()) frames[i]!.push(...body.position, ...body.rotation);
-  };
-  record();
-  let frame = 0;
-  const balls = bodies.filter((body) => body.ball).length;
-  const cap = MAX_SECONDS * FPS + CROWD_FRAMES * Math.max(0, balls - CALM_BALLS);
-  let settledAt = cap / FPS;
-  let done = false;
-  let snapped = 0;
-
-  const finish = () => {
-    const targets = bodies.map((body) => flatPose(body));
-    snapped = targets.filter((target) => target.dot < FLAT).length;
-    const from = bodies.map((body) => ({ position: body.position, rotation: body.rotation }));
-    const easing = snapped > 0 ? SNAP_FRAMES : 1;
-    for (let k = 1; k <= easing; k += 1) {
-      const t = k / easing;
-      for (const [i, body] of bodies.entries()) {
-        body.rotation = blend(from[i]!.rotation, targets[i]!.rotation, t);
-        body.position = add(scale(from[i]!.position, 1 - t), scale(targets[i]!.position, t));
-      }
-      record();
-    }
-    done = true;
-  };
-
-  return {
-    advance(deadline) {
-      while (!done) {
-        frame += 1;
-        advancePhysicsFrame(stepBodies);
-        record();
-        if (bodies.every((body) => body.asleep)) settledAt = frame / FPS;
-        if (bodies.every((body) => body.asleep) || frame >= cap) finish();
-        else if (performance.now() >= deadline) return false;
-      }
-      return true;
-    },
-    result: () => ({
-      frames: frames.map((f) => Float64Array.from(f)),
-      settledAt,
-      sizes: bodies.map((body) => body.size),
-      snapped,
-    }),
-  };
-}
-
-export function simulate(kinds: DieKind[], seed: number, tray?: Tray): Throw {
-  const run = simulation(kinds, seed, { tray });
-  run.advance(Number.POSITIVE_INFINITY);
-  return run.result();
-}
-
-export function hashThrow(thrown: Throw): string {
-  const hash = Uint32Array.of(2_166_136_261);
-  for (const frames of thrown.frames) {
-    const words = new Uint32Array(frames.buffer, frames.byteOffset, frames.length * 2);
-    for (const word of words) hash[0] = Math.imul(hash[0]! ^ word, 16_777_619);
-  }
-  return hash[0]!.toString(16).padStart(8, "0");
+  return bodies;
 }
