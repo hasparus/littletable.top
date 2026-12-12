@@ -1,292 +1,401 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { type Editor, useValue } from "tldraw";
 
+import type { Installation, ExtensionCommand } from "../../src/owlbear-installation";
 import type { PassKeeper } from "./bootstrap";
+import type { LocalDrawing } from "./owlbear-local";
 
-import { trackerPresentation, type TrackerPresentation } from "../../src/owlbear-practice-source";
-import {
-  initiativeValue,
-  type Listing,
-  trackerKey,
-  readListing,
-  trackerState,
-  type TrackerInstallation,
-} from "./owlbear-extension";
+import { trackerPresentation } from "../../src/owlbear-practice-source";
+import { extensionState } from "./owlbear-extension";
+import { gridSettings } from "./owlbear-grid";
+import { sceneItems } from "./owlbear-items";
 import { placeTrackerWindow, removeTrackerWindow } from "./owlbear-placement";
-import { type TrackerItem, TrackerPanel } from "./owlbear-tracker";
+import { readFog } from "./owlbear-scene";
+import { useExtensionSession } from "./owlbear-session";
+import { type ExtensionPage, TrackerPanel } from "./owlbear-tracker";
 import { TrackerFloating } from "./tracker-floating";
 import { useBoardUi } from "./ui";
 
 const copy = {
   en: {
-    details: "Owlbear Initiative Tracker",
-    review:
-      "This extension can read selected pieces and change their initiative. Its publisher can update its code at any time.",
-    install: "Install for this board",
-    open: "Open tracker",
+    open: "Open",
     remove: "Uninstall",
-    add: "Add selected pieces",
-    drop: "Remove selected pieces",
-    hint: "Select shapes or images on the board to add them to the encounter.",
-    error: "Could not load the tracker. Try again.",
-    retry: "Try again",
-    presentation: "Show tracker in",
+    error: "Could not load or update this extension.",
+    presentation: "Show in",
     board: "Board piece",
     drawer: "Gizmo gallery",
     floating: "Floating window",
     close: "Close window",
+    stop: "Stop tool",
   },
   pl: {
-    details: "Inicjatywa Owlbear",
-    review:
-      "Rozszerzenie ma dostęp do wybranych elementów i ich inicjatywy. Wydawca może w każdej chwili zmienić jego kod.",
-    install: "Zainstaluj na tej planszy",
-    open: "Otwórz inicjatywę",
+    open: "Otwórz",
     remove: "Odinstaluj",
-    add: "Dodaj wybrane elementy",
-    drop: "Usuń wybrane elementy",
-    hint: "Zaznacz kształty lub obrazy na planszy, aby dodać je do spotkania.",
-    error: "Nie udało się wczytać inicjatywy. Spróbuj ponownie.",
-    retry: "Spróbuj ponownie",
+    error: "Nie udało się wczytać lub zmienić rozszerzenia.",
     presentation: "Miejsce wyświetlania",
     board: "Element planszy",
     drawer: "Galeria Gizmos",
     floating: "Osobne okno",
     close: "Zamknij okno",
+    stop: "Wyłącz narzędzie",
   },
 };
 
-function BoardEncounter({ editor, entry }: { editor: Editor; entry: Listing }) {
+function LocalLayer({ editor, items }: { editor: Editor; items: LocalDrawing[] }) {
+  const camera = useValue("Extension drawings", () => editor.getCamera(), [editor]);
+  const canvas = editor.getContainer().querySelector(".tl-canvas");
+  if (!canvas) return null;
+  return createPortal(
+    <svg
+      aria-hidden="true"
+      width="100%"
+      height="100%"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 998 }}
+    >
+      <g transform={`scale(${camera.z}) translate(${camera.x} ${camera.y})`}>
+        {items.map(
+          ({ id, visible, position, width, height, rotation, style, scale, shapeType }) => {
+            if (visible === false) return null;
+            const x = width / 2,
+              y = height / 2;
+            return (
+              <g
+                key={id}
+                transform={`translate(${position.x} ${position.y}) rotate(${rotation ?? 0}) scale(${scale?.x ?? 1} ${scale?.y ?? 1})`}
+                stroke={style?.strokeColor ?? "currentColor"}
+                strokeOpacity={style?.strokeOpacity}
+                strokeWidth={style?.strokeWidth}
+                fill={style?.fillColor ?? "none"}
+                fillOpacity={style?.fillOpacity}
+              >
+                {shapeType === "CIRCLE" ? (
+                  <ellipse rx={x} ry={y} />
+                ) : shapeType === "RECTANGLE" ? (
+                  <rect x={-x} y={-y} width={width} height={height} />
+                ) : (
+                  <polygon
+                    points={
+                      shapeType === "TRIANGLE"
+                        ? `0,${-y} ${x},${y} ${-x},${y}`
+                        : `${-x},0 ${-x / 2},${-y} ${x / 2},${-y} ${x},0 ${x / 2},${y} ${-x / 2},${y}`
+                    }
+                  />
+                )}
+              </g>
+            );
+          },
+        )}
+      </g>
+    </svg>,
+    canvas,
+  );
+}
+
+function ExtensionLayers({
+  editor,
+  state,
+  owner,
+}: {
+  editor: Editor;
+  state: Installation;
+  owner: boolean;
+}) {
+  const { id, access } = state;
+  const fog = useValue("Extension fog", () => readFog(editor, id), [editor, id]);
+  const grid = useValue("Extension grid", () => gridSettings(editor, id), [editor, id]);
+  const showGrid = access.grid && grid.style.lineOpacity > 0;
+  const camera = useValue("Grid position", () => (showGrid ? editor.getCamera() : null), [
+    editor,
+    showGrid,
+  ]);
+  const canvas = editor.getContainer().querySelector(".tl-canvas");
+  if (!canvas) return null;
+  const { lineType, lineColor, lineOpacity, lineWidth } = grid.style;
+  const size = grid.dpi * (camera?.z ?? 1);
+  const stroke =
+    lineColor === "LIGHT"
+      ? "white"
+      : lineColor === "DARK"
+        ? "black"
+        : lineColor === "HIGHLIGHT"
+          ? "#f0523c"
+          : lineColor;
+  const dash = lineType === "DASHED" ? "6 4" : lineType === "DOTTED" ? "1 3" : undefined;
+  return createPortal(
+    <>
+      {camera && size >= 3 && (
+        <svg
+          aria-hidden="true"
+          width="100%"
+          height="100%"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            zIndex: 997,
+            opacity: lineOpacity,
+          }}
+        >
+          <defs>
+            <pattern
+              id={"grid-" + id}
+              x={camera.x * camera.z}
+              y={camera.y * camera.z}
+              width={size}
+              height={size}
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d={`M${size} 0H0V${size}`}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={2 * lineWidth}
+                strokeDasharray={dash}
+              />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill={`url(#grid-${id})`} />
+        </svg>
+      )}
+      {access.fog && fog.filled && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            backgroundColor: fog.style.color,
+            opacity: owner ? 0.35 : 1,
+            zIndex: 999,
+          }}
+        />
+      )}
+    </>,
+    canvas,
+  );
+}
+
+type BoardProps = {
+  editor: Editor;
+  keeper: PassKeeper;
+  state: Installation;
+  changed: (next: Installation[]) => void;
+  slot: HTMLDivElement | null;
+  anchor: HTMLDivElement | null;
+};
+
+function ActionStatus({
+  session,
+  slot,
+  error,
+}: {
+  session: ReturnType<typeof useExtensionSession>;
+  slot: HTMLDivElement | null;
+  error: string;
+}) {
+  if (!slot) return null;
+  return createPortal(
+    <>
+      {session.failed && <p role="alert">{error}</p>}
+      {session.title && <strong>{session.title}</strong>}
+      {session.badgeText && (
+        <span data-extension-badge style={{ backgroundColor: session.badgeBackgroundColor }}>
+          {session.badgeText}
+        </span>
+      )}
+    </>,
+    slot,
+  );
+}
+
+function ExtensionRuntime({
+  editor,
+  state,
+  keeper,
+  slot,
+  anchor,
+  open,
+  toggle,
+}: BoardProps & { open: boolean; toggle: (open: boolean) => void }) {
   const { person, locale } = useBoardUi();
   const labels = copy[locale === "pl" ? "pl" : "en"];
+  const [pages, setPages] = useState<ExtensionPage[]>([]);
+  const session = useExtensionSession(keeper, editor, state);
   const { items, selected } = useValue(
-    "Initiative tokens",
-    () => {
-      const selectedIds = new Set(person.owner ? editor.getSelectedShapeIds() : []);
-      const items: TrackerItem[] = [];
-      for (const token of editor.getCurrentPageShapesSorted()) {
-        if ((token.type !== "image" && token.type !== "geo") || token.meta.owlbearInitiativePanel)
-          continue;
-        if (editor.isShapeHidden(token)) continue;
-        const value = initiativeValue.safeParse(token.meta[trackerKey]).data;
-        if (!value && !selectedIds.has(token.id)) continue;
-        const label = (
-          editor.getShapeUtil(token).getText(token)?.trim() ||
-          (token.type === "image" && token.props.altText) ||
-          token.id.slice(6)
-        ).slice(0, 100);
-        items.push({
-          id: token.id,
-          type: "IMAGE",
-          layer: "CHARACTER",
-          name: label,
-          text: { plainText: label },
-          visible: true,
-          metadata: value ? { [trackerKey]: value } : {},
-        });
-      }
-      return {
-        items,
-        selected: items
-          .filter((actor) => selectedIds.has(actor.id) && !editor.isShapeOrAncestorLocked(actor.id))
-          .slice(0, 128),
-      };
-    },
-    [editor, person.owner],
+    "Extension pieces",
+    () => sceneItems(editor, state, person.owner),
+    [editor, state, person.owner],
   );
-  return (
-    <>
-      {person.owner && selected.length === 0 && <p>{labels.hint}</p>}
+  const board = {
+    slot,
+    closeLabel: labels.stop,
+    session,
+    entry: state,
+    open,
+    toggle,
+    pages,
+    setPages,
+  };
+  function panel(url: string, hidden = false, page?: ExtensionPage) {
+    const entry = {
+      name: state.name,
+      origin: new URL(state.source).origin,
+      panel: url,
+      width: state.width,
+    };
+    return (
       <TrackerPanel
+        key={url}
         editor={editor}
         entry={entry}
+        board={board}
         items={items}
         selected={selected}
         owner={person.owner}
-        labels={{ add: labels.add, remove: labels.drop }}
-        update={(updates) => {
-          if (editor.getIsReadonly()) return;
-          editor.run(() => {
-            for (const { id, value } of updates) {
-              const token = editor.getShape(id);
-              if (!token || editor.isShapeOrAncestorLocked(token)) continue;
-              editor.updateShape({ id, type: token.type, meta: { [trackerKey]: value } });
-            }
-          });
-        }}
+        hidden={hidden}
+        page={page}
       />
+    );
+  }
+  const destination = state.presentation === "board" ? anchor : slot;
+  if (!session.ready)
+    return <ActionStatus session={session} slot={destination ?? slot} error={labels.error} />;
+  const action = open && state.panel && panel(state.panel);
+  return (
+    <>
+      <ActionStatus session={session} slot={slot} error={labels.error} />
+      {action &&
+        (state.presentation === "floating" ? (
+          <TrackerFloating
+            title={session.title ?? state.name}
+            closeLabel={labels.close}
+            close={() => toggle(false)}
+          >
+            {action}
+          </TrackerFloating>
+        ) : (
+          destination && createPortal(action, destination)
+        ))}
+      {state.access.background && state.background && panel(state.background, true)}
+      {session.drawings.length > 0 && <LocalLayer editor={editor} items={session.drawings} />}
+      {pages.map((page) =>
+        page.modal ? (
+          <TrackerFloating
+            key={page.id}
+            title={state.name}
+            closeLabel={labels.close}
+            close={() => setPages((prev) => prev.filter((p) => p.id !== page.id))}
+          >
+            {panel(page.url, false, page)}
+          </TrackerFloating>
+        ) : (
+          <div key={page.id} data-extension-popover>
+            {panel(page.url, false, page)}
+          </div>
+        ),
+      )}
     </>
   );
 }
 
-function TrackerMenu({
-  labels,
-  docked,
-  encounter,
-  state,
-  canManage,
-  error,
-  busy,
-  choose,
-  remove,
-  openButton,
-}: {
-  labels: typeof copy.en;
-  docked: boolean;
-  encounter: ReactNode;
-  state: TrackerInstallation;
-  canManage: boolean;
-  error: boolean;
-  busy: boolean;
-  choose: (value: string) => void;
-  remove: () => void;
-  openButton: ReactNode;
-}) {
+function Management({ editor, keeper, state, changed }: BoardProps) {
+  const { locale } = useBoardUi();
+  const labels = copy[locale === "pl" ? "pl" : "en"];
+  const { source, presentation } = state;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function change(command: ExtensionCommand) {
+    setBusy(true);
+    setError(false);
+    await extensionState(keeper, command)
+      .then((result) => {
+        if (command.kind === "present" && command.presentation === "board")
+          placeTrackerWindow(editor, state.name);
+        else if (presentation === "board") removeTrackerWindow(editor);
+        changed(result);
+      })
+      .catch(() => setError(true))
+      .finally(() => setBusy(false));
+  }
   return (
-    <details data-owlbear-install>
-      <summary>{labels.details}</summary>
-      {!docked && (
-        <>
-          <p>
-            {labels.review}{" "}
-            <a href={state.publisher} target="_blank" rel="noreferrer">
-              {new URL(state.publisher).host}
-            </a>
-          </p>
-          {openButton}
-        </>
+    <div data-extension-actions>
+      {state.panel && (
+        <select
+          aria-label={labels.presentation}
+          value={presentation}
+          disabled={busy}
+          onChange={(event) => {
+            const mode = trackerPresentation(event.target.value);
+            if (mode) void change({ kind: "present", source, presentation: mode });
+          }}
+        >
+          <option value="drawer">{labels.drawer}</option>
+          <option value="board">{labels.board}</option>
+          <option value="floating">{labels.floating}</option>
+        </select>
       )}
-      {docked && encounter}
-      {canManage && (
-        <>
-          <label>
-            {labels.presentation}{" "}
-            <select
-              value={state.presentation}
-              disabled={busy}
-              onChange={(e) => choose(e.currentTarget.value)}
-            >
-              <option value="drawer">{labels.drawer}</option>
-              <option value="board">{labels.board}</option>
-              <option value="floating">{labels.floating}</option>
-            </select>
-          </label>
-          <button type="button" data-gizmo-market-action disabled={busy} onClick={remove}>
-            {labels.remove}
-          </button>
-        </>
-      )}
+      <button
+        type="button"
+        data-gizmo-market-action
+        disabled={busy}
+        onClick={() => void change({ kind: "remove", source })}
+      >
+        {labels.remove}
+      </button>
       {error && <p role="alert">{labels.error}</p>}
-    </details>
+    </div>
   );
 }
-
-type BoardTrackerProps = {
-  editor: Editor;
-  keeper: PassKeeper;
-  state: TrackerInstallation;
-  changed: (next: TrackerInstallation) => void;
-  slot: HTMLDivElement | null;
-  anchor: HTMLDivElement | null;
-};
-function useBoardTracker({ editor, keeper, state, changed, anchor }: BoardTrackerProps) {
+function showPanel(state: Installation, open: boolean, mount: HTMLDivElement | null) {
+  return open && (state.presentation !== "drawer" || !!mount);
+}
+export function OwlbearBoard(props: BoardProps) {
+  const { editor, state, slot, anchor } = props;
   const { person, locale } = useBoardUi();
   const labels = copy[locale === "pl" ? "pl" : "en"];
-  const [entry, setEntry] = useState<Listing | null>(null);
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const panel = state.installed && entry?.origin === state.publisher ? entry : null;
-
-  function run(task: Promise<void>) {
-    setError(false);
-    setBusy(true);
-    void task.catch(() => setError(true)).finally(() => setBusy(false));
-  }
-  async function open() {
-    const listing = await readListing(state.publisher + "/manifest.json", [state.publisher]);
-    if (!state.installed)
-      changed(await trackerState(keeper, "PUT", AbortSignal.timeout(10_000), state.publisher));
-    if (state.presentation === "board" && !anchor && person.owner)
-      placeTrackerWindow(editor, labels.details);
-    setEntry(listing);
-  }
-  async function present(mode: TrackerPresentation) {
-    const result = await trackerState(
-      keeper,
-      "PATCH",
-      AbortSignal.timeout(10_000),
-      state.publisher,
-      mode,
-    );
-    if (mode === "board") placeTrackerWindow(editor, labels.details);
-    else removeTrackerWindow(editor);
-    changed(result);
-  }
-  async function remove() {
-    changed(await trackerState(keeper, "DELETE", AbortSignal.timeout(10_000), state.publisher));
-    removeTrackerWindow(editor);
-    setEntry(null);
-  }
-  function choose(value: string) {
-    const mode = trackerPresentation(value);
-    if (mode) run(present(mode));
-  }
-  return {
-    owner: person.owner,
-    labels,
-    panel,
-    busy,
-    error,
-    open: () => run(open()),
-    remove: () => run(remove()),
-    choose,
-    close: () => setEntry(null),
-  };
-}
-export function OwlbearBoard(props: BoardTrackerProps) {
-  const { editor, state, slot, anchor } = props;
-  const { owner, labels, panel, busy, error, open, remove, choose, close } = useBoardTracker(props);
-  const openButton = (
-    <button type="button" data-gizmo-market-action disabled={busy} onClick={open}>
-      {state.installed ? labels.open : labels.install}
+  const [mount, setMount] = useState<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const visible = showPanel(state, open, mount);
+  const { source, presentation } = state;
+  const launch = (
+    <button
+      type="button"
+      data-gizmo-market-action
+      onClick={() => {
+        if (presentation === "board" && !anchor && person.owner)
+          placeTrackerWindow(editor, state.name);
+        setOpen(true);
+      }}
+    >
+      {labels.open}
     </button>
   );
-  const encounter = panel ? <BoardEncounter editor={editor} entry={panel} /> : openButton;
-  if (!state.installed && !owner) return null;
   return (
     <>
+      <ExtensionLayers editor={editor} state={state} owner={person.owner} />
       {slot &&
         createPortal(
-          <TrackerMenu
-            labels={labels}
-            docked={!!panel && state.presentation === "drawer"}
-            encounter={encounter}
-            state={state}
-            canManage={owner && state.installed}
-            error={error}
-            busy={busy}
-            choose={choose}
-            remove={remove}
-            openButton={openButton}
-          />,
+          <details data-owlbear-install>
+            <summary>{state.name}</summary>
+            <small>{new URL(source).host}</small>
+            {state.panel && (!open || presentation !== "drawer") && launch}
+            <div ref={setMount} />
+            {person.owner && <Management {...props} />}
+          </details>,
           slot,
         )}
-      {state.installed &&
-        state.presentation === "board" &&
+      {presentation === "board" &&
         anchor &&
         createPortal(
           <div data-owlbear-install="">
-            <h2>{labels.details}</h2>
-            {encounter}
-            {error && <p role="alert">{labels.error}</p>}
+            <h2>{state.name}</h2>
+            {!open && launch}
           </div>,
           anchor,
         )}
-      {panel && state.presentation === "floating" && (
-        <TrackerFloating title={labels.details} closeLabel={labels.close} close={close}>
-          {encounter}
-        </TrackerFloating>
+      {(visible || state.access.background) && (
+        <ExtensionRuntime {...props} slot={mount} open={visible} toggle={setOpen} />
       )}
     </>
   );

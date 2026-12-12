@@ -88,6 +88,7 @@ export type Ending = "gone" | "link-reset";
  * (re)connect, and each roll request carries one.
  */
 export class PassKeeper {
+  readonly extensionEvents = new EventTarget();
   private latest: Bootstrap;
   private issuedAt = Date.now();
   private pending: Promise<Bootstrap> | null = null;

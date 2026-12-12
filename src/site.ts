@@ -8,7 +8,7 @@ import type { Board } from "./standalone/store";
 import { COPY } from "../client/src/copy";
 import { FRONT_COPY, FRONT_TITLES } from "../client/src/front-copy";
 import { ASSISTANTS_SIGN_IN, PROFILE_SIGN_IN } from "../client/src/front-page";
-import { trackerOrigin, trackerOrigins } from "./owlbear-practice-source";
+import { trackerOrigins } from "./owlbear-practice-source";
 import { renderFront } from "./render-front";
 import { composeBoardPreview } from "./share-preview";
 import { claimsOf } from "./standalone/routes";
@@ -62,9 +62,11 @@ export function contentSecurityPolicy(request: Request, config: Config, framable
     directives["frame-src"] = origins;
     connect.push(...origins);
   } else if (SHELL.test(page.pathname)) {
-    const publisher = config.trackerPublisher ?? trackerOrigin;
-    directives["frame-src"] = [...EMBED_FRAMES, publisher, page.origin + "/gizmo-frame"];
-    connect.push(publisher);
+    directives["frame-src"] = [
+      ...EMBED_FRAMES,
+      page.origin + "/gizmo-frame",
+      page.origin + "/owlbear-frame",
+    ];
   } else if (/^\/dev\/gizmos\/?$/u.test(page.pathname)) {
     directives["frame-src"] = [...EMBED_FRAMES, page.origin + "/gizmo-frame"];
   }

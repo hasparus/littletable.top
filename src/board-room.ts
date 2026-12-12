@@ -54,7 +54,15 @@ import { evaluateRule } from "./gizmo-rule-runner";
 import { GizmoStore, readInstalledGizmo } from "./gizmo-store";
 import { FixedWindows, Spacing } from "./limiter";
 import { AVATAR_RETRY_MS, MIN_PING_INTERVAL_MS } from "./limits";
-import { type TrackerCommand, updateTracker } from "./owlbear-installation";
+import {
+  type ExtensionCommand,
+  applyMetadata,
+  extensionPlayer,
+  type SdkRequest,
+  type SdkState,
+  type SdkEvent,
+} from "./owlbear-installation";
+import { updateExtensions } from "./owlbear-store";
 import { PINNABLE } from "./pin";
 import { activeBoardUsers, stampPresence } from "./presence";
 import { PrivateBoardSockets } from "./private-board-sockets";
@@ -740,15 +748,35 @@ export class BoardRoom extends DurableObject<Env> {
     return fetch(url, init);
   }
 
-  owlbearTracker(pass: Pass, publisher: string, command: TrackerCommand) {
+  owlbearExtensions(pass: Pass, publisher: string, command: ExtensionCommand) {
     if (
       this.admit(pass) !== null ||
       (command.kind !== "read" && (!pass.owner || kind(pass.sub) !== "member"))
     )
       return "forbidden" as const;
-    const result = updateTracker(this.ctx.storage.kv, publisher, command);
+    const result = updateExtensions(this.ctx.storage.kv, publisher, command);
     if (command.kind !== "read" && result !== "uninstalled") this.broadcastGizmo("gizmos-changed");
     return result;
+  }
+
+  extensionMessage(pass: Pass, publisher: string, message: SdkRequest) {
+    if (this.admit(pass) !== null) return 403;
+    const { kv } = this.ctx.storage;
+    const list = updateExtensions(kv, publisher, { kind: "read" });
+    if (list === "uninstalled" || !list.some((entry) => entry.id === message.id)) return 404;
+    if (!this.gizmoActionWindows.take("owlbear:" + pass.sub, 240, 60_000)) return 429;
+    const key = "obr:" + message.id;
+    const sender = extensionPlayer(message.id, pass.sub);
+    if (message.kind !== "broadcast") {
+      const state = kv.get<SdkState>(key) ?? {};
+      if (message.kind === "snapshot") return Response.json(state);
+      if (message.scope !== "player" && !pass.owner) return 403;
+      const next = applyMetadata(state, message, sender);
+      if (new TextEncoder().encode(JSON.stringify(next)).length > 64_000) return 413;
+      kv.put(key, next);
+    }
+    this.broadcastGizmo({ owlbear: message.id, sender, message });
+    return 204;
   }
 
   listGizmos(pass: Pass) {
@@ -756,7 +784,7 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   private broadcastGizmo(
-    message: "gizmos-changed" | "gizmo-drawer-changed" | { gizmoRemoved: string },
+    message: SdkEvent | "gizmos-changed" | "gizmo-drawer-changed" | { gizmoRemoved: string },
   ) {
     for (const session of this.room.getSessions()) {
       this.room.sendCustomMessage(session.sessionId, message);
