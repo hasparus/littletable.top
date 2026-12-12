@@ -12,6 +12,8 @@ Open `/dev/gizmos` to play with the packages in this checkout. The practice tabl
 | [Round counter](round-counter/gizmo.json)         | Press the dial to advance the round. The package supplies the PsychoScript rule.                                                                                                                                                      |
 | [Camp watch](camp-watch/gizmo.json)               | Choose the next watch on the shared clock. The package supplies the HTML, controls and state.                                                                                                                                         |
 
+The explosion button uses “Explosion FX” by DRAGON-STUDIO under the Pixabay Content License. [Sound source](https://pixabay.com/sound-effects/film-special-effects-explosion-fx-425453/) · [License](https://pixabay.com/service/license-summary/)
+
 ## Install on a shared board
 
 Open **Gizmos** from the board menu. A new board opens the marketplace. Once a piece is installed, the menu opens the drawer and **Browse marketplace** takes you back to the catalog.
@@ -30,7 +32,7 @@ A fork is a separate package. For example, copy the explosion directory to a pub
 
 ## What a package can do
 
-Version 1 reads a commit-pinned JSON manifest with package-relative raster images. For custom interactions, use an HTML artifact or a PsychoScript button. Decks, trackers and buttons also have built-in renderers. The host handles pointer and keyboard input, multiplayer state, reduced motion, and sound preferences. A button can request the bounded `shake` effect and supply a `burst` image. The image is a square five-by-five sprite sheet played across each row in order. Reduced motion shows one frame fading out. A deck supplies its card identities, names, dimensions, faces, and back. The room owns the shuffle and draw order.
+Version 1 reads a commit-pinned JSON manifest with package-relative raster images. For custom interactions, use an HTML artifact or a PsychoScript button. Decks, trackers and buttons also have built-in renderers. The host handles pointer and keyboard input, multiplayer state, reduced motion, and sound preferences. A button can supply a package-relative MP3 in `sound`, opt into Hand-mode taps with `pressWhilePanning`, and supply a `burst` image. Its `effect` can specify a shake duration (1–720 ms) and up to 16 pixel offsets (±24 per axis). The host returns the canvas to rest and respects reduced motion. The original `"shake"` preset remains available. The image is a square five-by-five sprite sheet played across each row in order. Reduced motion shows one frame fading out. A deck supplies its card identities, names, dimensions, faces, and back. The room owns the shuffle and draw order.
 
 A tracker declares its `layout` in `gizmo.json`. Choose `rail` for a brass marker and reorderable name strips, `sliders` for a vertical stack of independent horizontal sliders with stops every ten points, or `initiative` for an ordered party. Supply a package-relative `token` image to skin the marker or fader knob. For initiative, supply a `portraits` array of up to 24 raster files. Portraits are assigned in roster order and stay with the character through a reorder. The tracker starts with the names at the table. Anyone with board editing access can edit the roster. A tracker without a layout keeps the original spotlight counter behavior.
 

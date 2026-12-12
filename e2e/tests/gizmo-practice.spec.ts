@@ -1,7 +1,17 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { STANDALONE } from "../ports";
-import { browseGizmos, joinAs, openGallery, reachEditor, reviewShot, signInAs } from "./helpers";
+import {
+  browseGizmos,
+  collectCspViolations,
+  expectNoCspViolations,
+  joinAs,
+  openGallery,
+  PHONE,
+  reachEditor,
+  reviewShot,
+  signInAs,
+} from "./helpers";
 
 async function dragByTouch(page: Page, handle: Locator, target: Locator) {
   const start = (await handle.boundingBox())!;
@@ -111,10 +121,90 @@ for (const viewport of [
   });
 }
 
+test.describe("phone touch input", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: PHONE.viewport });
+
+  test("tapping Boom in Hand mode shakes the board and loads the explosion sound", async ({
+    page,
+  }) => {
+    await collectCspViolations(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(`${STANDALONE}/dev/gizmos/?lang=en`);
+
+    const boom = page.getByRole("button", { name: "Explosion button", exact: true });
+    await expect(boom).toBeInViewport({ ratio: 1, timeout: 30_000 });
+    await reachEditor(page);
+    await page.evaluate(() => {
+      globalThis.__editor.setCurrentTool("hand");
+    });
+
+    await page.evaluate(() => {
+      const { play } = HTMLMediaElement.prototype;
+      HTMLMediaElement.prototype.play = function () {
+        this.addEventListener(
+          "playing",
+          () => (document.body.dataset.soundPlayed = this.currentSrc),
+          {
+            once: true,
+          },
+        );
+        return play.call(this);
+      };
+    });
+    const sound = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith("/gizmos/explosion/explosion-fx.mp3"),
+    );
+    await boom.tap();
+
+    await expect(boom).toHaveAttribute("data-hits", "1");
+    await expect
+      .poll(() =>
+        page
+          .locator(".tl-canvas")
+          .evaluate((canvas) =>
+            canvas
+              .getAnimations()
+              .some((animation) => animation.id === "little-table:gizmo-spring"),
+          ),
+      )
+      .toBe(true);
+    const audio = await sound;
+    expect(audio.ok()).toBe(true);
+    await expect(page.locator("body")).toHaveAttribute("data-sound-played", audio.url());
+    await expectNoCspViolations(page);
+  });
+});
+
+test("a workshop button can shake without requesting an explosion sound", async ({ page }) => {
+  const audio: string[] = [];
+  page.on("request", (r) => {
+    if (r.resourceType() === "media") audio.push(r.url());
+  });
+  await page.route("**/gizmos/explosion/gizmo.json", async (route) => {
+    const file = await route.fetch();
+    const { sound: _sound, ...manifest } = await file.json();
+    await route.fulfill({ json: { ...manifest, effect: "shake" } });
+  });
+  await page.setViewportSize({ width: 650, height: 690 });
+  await page.goto(STANDALONE + "/dev/gizmos/?lang=en");
+  const button = page.getByRole("button", { name: "Explosion button", exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("data-hits", "1");
+  expect(
+    await page.locator(".tl-canvas").evaluate((canvas) => canvas.getAnimations().length),
+  ).toBeGreaterThan(0);
+  expect(audio).toEqual([]);
+});
+
 test("a workshop button without a shake capability keeps the table still", async ({ page }) => {
   await page.route("**/gizmos/explosion/gizmo.json", async (route) => {
     const packageFile = await route.fetch();
-    const { effect: _effect, ...manifest } = await packageFile.json();
+    const {
+      effect: _effect,
+      sound: _sound,
+      pressWhilePanning: _panning,
+      ...manifest
+    } = await packageFile.json();
     await route.fulfill({ json: { ...manifest, name: { en: "Bell", pl: "Dzwonek" } } });
   });
   await page.setViewportSize({ width: 650, height: 690 });
@@ -567,13 +657,26 @@ test("a participant runs a forked PsychoScript round rule and both players rejoi
   await expect(ownerButton).toHaveAttribute("data-round", "1");
   await reviewShot(page, "round-counter-placed");
 
-  const context = await browser.newContext();
+  const context = await browser.newContext({ hasTouch: true });
   try {
     const guest = await context.newPage();
     await guest.goto(board);
     await joinAs(guest, "Robin");
     const guestButton = guest.getByRole("button", { name: /^Round counter · Advance round / });
-    await guestButton.press("Space");
+    await reachEditor(guest);
+    await guest.evaluate(() => globalThis.__editor.setCurrentTool("hand"));
+    await guestButton.tap();
+    await expect
+      .poll(() =>
+        guest
+          .locator(".tl-canvas")
+          .evaluate((canvas) =>
+            canvas
+              .getAnimations()
+              .some((animation) => animation.id === "little-table:gizmo-spring"),
+          ),
+      )
+      .toBe(true);
     await expect(ownerButton).toHaveAttribute("data-round", "3");
     await expect(guestButton).toHaveAttribute("data-round", "3");
     await reviewShot(guest, "round-counter-advanced");

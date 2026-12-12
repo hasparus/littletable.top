@@ -46,6 +46,18 @@ export function fakeGizmoUpstream(request: Request): Response | undefined {
     return new Response(new Uint8Array(png));
   if (path === "bad/gizmo.json") return Response.json({ ...deck, preview: "relative.svg" });
   if (path === "large/gizmo.json") return new Response(" ".repeat(65537));
+  if (path === "button/gizmo.json")
+    return Response.json({
+      version: 1,
+      kind: "button",
+      width: 100,
+      height: 100,
+      name: deck.name,
+      preview: "cap.png",
+      sound: "click.mp3",
+    });
+  if (path === "button/click.mp3")
+    return new Response(new Uint8Array([0xff, 0xfb, 0xd4, 0x64, 0, 0, 0, 0, 0, 0]));
   if (path === "text/gizmo.json") return Response.json(deck);
   if (path === "text/back.png") return new Response("ordinary text");
   if (path === "redirect/gizmo.json")

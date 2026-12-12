@@ -15,14 +15,18 @@ function safePath(value: string) {
   );
 }
 
-export function isPackageAssetPath(path: string) {
-  return safePath(path) && RASTER.test(path);
+const MP3 = /\.mp3$/iu;
+function assetPath(extension: RegExp, hosted = false) {
+  return T.string.check((value) => {
+    const path = hosted ? (PINNED_ASSET.exec(value)?.[1] ?? LOCAL_ASSET.exec(value)?.[2]) : value;
+    if (!path || !safePath(path) || !extension.test(path) || /\s/u.test(value))
+      throw new Error("Invalid Gizmo asset");
+  });
 }
-
-const hostAsset = T.string.check((url) => {
-  const path = PINNED_ASSET.exec(url)?.[1] ?? LOCAL_ASSET.exec(url)?.[2];
-  if (!path || !isPackageAssetPath(path) || /\s/u.test(url)) throw new Error("Invalid Gizmo asset");
-});
+const hostAsset = assetPath(RASTER, true);
+export function isPackageAssetPath(path: string) {
+  return safePath(path) && (RASTER.test(path) || MP3.test(path));
+}
 export const isGizmoAssetUrl = hostAsset.isValid.bind(hostAsset);
 export type GizmoSubmission = { status: "listed" } | { status: "confirm" | "queued"; url: string };
 export const gizmoInstallRequest = T.object({ url: T.string });
@@ -82,9 +86,6 @@ const name = T.object({ en: label, pl: label });
 const dimension = T.integer.check((size) => {
   if (size < 1 || size > 4096) throw new Error("Invalid Gizmo dimensions");
 });
-const art = T.string.check((path) => {
-  if (!isPackageAssetPath(path)) throw new Error("Invalid package art path");
-});
 export const roundNumber = T.integer.check((round) => {
   if (round < 1 || round > 9999) throw new Error("Invalid round");
 });
@@ -103,7 +104,19 @@ export const artifactValue = T.string.check((value) => {
 export const trackerLayout = T.literalEnum("rail", "sliders", "initiative");
 export type TrackerLayout = T.TypeOf<typeof trackerLayout>;
 
-function manifestSchema(art: T.Validator<string>) {
+const offset = T.integer.check((n) => {
+  if (Math.abs(n) > 24) throw new Error("Shake offset too large");
+});
+const shake = T.object({
+  duration: T.integer.check((ms) => {
+    if (ms < 1 || ms > 720) throw new Error("Invalid shake duration");
+  }),
+  offsets: T.arrayOf(T.object({ x: offset, y: offset })).check((points) => {
+    if (points.length === 0 || points.length > 16) throw new Error("Invalid shake path");
+  }),
+});
+export type GizmoShake = T.TypeOf<typeof shake>;
+function manifestSchema(art: T.Validator<string>, sound: T.Validator<string>) {
   const card = T.object({
     id: T.string.check((id) => {
       if (!/^[a-zA-Z0-9][\w-]{0,47}$/u.test(id) || /\s/u.test(id))
@@ -157,13 +170,15 @@ function manifestSchema(art: T.Validator<string>) {
       kind: T.literal("button"),
       burst: art.optional(),
       rule: rule.optional(),
-      effect: T.literalEnum("shake", "none").optional(),
+      effect: T.or(T.literalEnum("shake", "none"), shake).optional(),
+      sound: sound.optional(),
+      pressWhilePanning: T.boolean.optional(),
     }),
   });
 }
 
-const packageSchema = manifestSchema(art);
-export const installedManifestSchema = manifestSchema(hostAsset);
+const packageSchema = manifestSchema(assetPath(RASTER), assetPath(MP3));
+export const installedManifestSchema = manifestSchema(hostAsset, assetPath(MP3, true));
 
 export type GizmoName = T.TypeOf<typeof name>;
 export type GizmoManifest = T.TypeOf<typeof packageSchema>;
@@ -185,8 +200,13 @@ export function normalizeManifest(
       ...(manifest.token && { token: resolveAsset(manifest.token) }),
       ...(manifest.portraits && { portraits: manifest.portraits.map(resolveAsset) }),
     };
-  if (manifest.kind === "button" && manifest.burst)
-    return { ...manifest, preview, burst: resolveAsset(manifest.burst) };
+  if (manifest.kind === "button")
+    return {
+      ...manifest,
+      preview,
+      ...(manifest.burst && { burst: resolveAsset(manifest.burst) }),
+      ...(manifest.sound && { sound: resolveAsset(manifest.sound) }),
+    };
   if (manifest.kind !== "deck") return { ...manifest, preview };
   return {
     ...manifest,

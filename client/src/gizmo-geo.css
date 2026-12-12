@@ -94,7 +94,7 @@
   pointer-events: auto;
 }
 
-/* Drawing tools need the whole prop as a tldraw hit target, including its controls. */
+/* Drawing tools need the whole prop as a hit target. Packages can opt a button into Hand-mode presses. */
 .tl-container[data-state]:not([data-state^="select."])
   :is(
     [data-table-tracker],
@@ -103,7 +103,9 @@
     [data-deck-stack],
     [data-deck-card]
   )
-  :is(button, input, select, [data-portrait], [data-tracker-scroll]) {
+  :is(button, input, select, [data-portrait], [data-tracker-scroll]):not(
+    .tl-container[data-state^="hand."] [data-press-while-panning]
+  ) {
   pointer-events: none;
 }
 
