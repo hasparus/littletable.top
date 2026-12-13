@@ -149,7 +149,9 @@ function shuffledCards(size: number) {
   const deck = Array.from({ length: size }, (_, index) => index);
   for (let end = deck.length - 1; end > 0; end--) {
     const index = rollDie(end + 1) - 1;
-    [deck[end], deck[index]] = [deck[index]!, deck[end]!];
+    const drawn = deck[index]!;
+    deck[index] = deck[end]!;
+    deck[end] = drawn;
   }
   return deck;
 }

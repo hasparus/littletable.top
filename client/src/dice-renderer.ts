@@ -470,10 +470,10 @@ export function createRenderer(
     const height = canvas.clientHeight;
     if (width === 0 || height === 0) return;
     const ratio = full ? Math.min(globalThis.devicePixelRatio, MAX_PIXEL_RATIO) : 1;
-    const pixels = [Math.round(width * ratio), Math.round(height * ratio)] as const;
-    if (canvas.width !== pixels[0] || canvas.height !== pixels[1]) {
-      [canvas.width, canvas.height] = pixels;
-    }
+    const pixelWidth = Math.round(width * ratio);
+    const pixelHeight = Math.round(height * ratio);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     gl.activeTexture(gl.TEXTURE0);
 
     gl.viewport(0, 0, canvas.width, canvas.height);

@@ -185,7 +185,9 @@ function faceLabels(kind: DieKind, faces: Face[]): Label[] {
     if (taken.has(i)) continue;
     const j = faces.findIndex((other) => dot(other.normal, face.normal) < -1 + EPSILON);
     taken.add(i).add(j);
-    [labels[i], labels[j]] = label(next);
+    const [front, opposite] = label(next);
+    labels[i] = front;
+    labels[j] = opposite;
     next += 1;
   }
   return labels;
