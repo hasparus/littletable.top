@@ -102,11 +102,6 @@ export async function createDiceThrow(
     return Math.max(history.serverTime - history.received - 120, releaseOffset);
   }
 
-  function alignRelease(at: number, released: number) {
-    const firstStep = ((frameAt(at) + 1) * 1000) / FPS;
-    releaseOffset = Math.max(releaseOffset, firstStep - released);
-  }
-
   async function reroll(die: DiceWorld["dice"][number], sides: number, launch?: DiceLaunch) {
     const { source, color, flickSeed } = die;
     if (!launch) return input.reroll(source, sides, world.aspect);
@@ -124,7 +119,6 @@ export async function createDiceThrow(
       name: "",
       sub: "",
     };
-    if (world.dice.every((d) => d.asleep)) alignRelease(flick.at, released);
     flicks.add(flick);
     requestTick();
     const accepted = await input.reroll(source, sides, world.aspect, launch).catch(() => false);
@@ -166,6 +160,15 @@ export async function createDiceThrow(
     frameRequest = 0;
     if (disposed) return;
     try {
+      for (const flick of flicks) {
+        // WARNING: The first animation frame can have a timestamp just before pointerup.
+        flick.released = Math.min(flick.released, now);
+        const receipt = history.events.find(
+          (roll) => roll.rerollOf && sameDie(roll.rerollOf, flick.rerollOf),
+        );
+        const firstStep = Math.ceil(((frameAt(receipt?.at ?? flick.at) + 1) * 1000) / FPS);
+        releaseOffset = Math.max(releaseOffset, firstStep - flick.released);
+      }
       const target = frameAt(now + offset());
       const events = history.events.filter((roll) => frameAt(roll.at) <= target);
       const arriving = before && events.find((roll) => sequence(roll) > world.id);
@@ -308,12 +311,6 @@ export async function createDiceThrow(
   }
   return {
     sync(next, options) {
-      for (const flick of flicks) {
-        const receipt = next.events.find(
-          (roll) => roll.rerollOf && sameDie(roll.rerollOf, flick.rerollOf),
-        );
-        if (receipt) alignRelease(receipt.at, flick.released);
-      }
       const latest = next.events.at(-1);
       if (
         latest?.phase === "rolling" &&
