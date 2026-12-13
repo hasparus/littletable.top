@@ -55,6 +55,7 @@ describe("the board shell", () => {
       ],
       "img-src": ["'self'", "data:", "blob:"],
       "manifest-src": ["'self'"],
+      "media-src": ["'self'"],
       "object-src": ["'none'"],
       "script-src": ["'self'", "'wasm-unsafe-eval'"],
       "style-src": ["'self'", "'unsafe-inline'"],

@@ -356,6 +356,7 @@ function practicePackages(): Plugin {
   const types: Record<string, string> = {
     json: "application/json",
     webp: "image/webp",
+    mp3: "audio/mpeg",
     png: "image/png",
     jpg: "image/jpeg",
     jpeg: "image/jpeg",

@@ -1,7 +1,10 @@
 import { play, setEnabled, type SoundName } from "cuelume";
 
+import type { GizmoShake } from "../../src/gizmo-packages";
+
 const SOUND_KEY = "little-table:gizmo-sounds";
 let enabledInMemory = true;
+let buttonSound: HTMLAudioElement | undefined;
 
 export function gizmoSoundsEnabled() {
   try {
@@ -16,6 +19,7 @@ export function gizmoSoundsEnabled() {
 export function setGizmoSoundsEnabled(enabled: boolean) {
   enabledInMemory = enabled;
   setEnabled(enabled);
+  if (!enabled) buttonSound?.pause();
   try {
     localStorage.setItem(SOUND_KEY, enabled ? "on" : "off");
   } catch {
@@ -38,6 +42,15 @@ export function playGizmoCue(cue: keyof typeof cues) {
   play(sound, { volume });
 }
 
+export function playButtonSound(url: string) {
+  if (document.hidden || !gizmoSoundsEnabled()) return;
+  buttonSound ??= new Audio();
+  if (buttonSound.getAttribute("src") !== url) buttonSound.src = url;
+  if (buttonSound.currentTime !== 0) buttonSound.currentTime = 0;
+  // WARNING: Start playback inside the button gesture so mobile browsers can allow it.
+  void buttonSound.play().catch(() => null);
+}
+
 const SETTLE_MS = 720;
 const DECAY = 10;
 const FREQUENCY = 16;
@@ -58,14 +71,27 @@ export function springGizmo(
   transform: (displacement: number) => string,
   initialVelocity = 0,
 ) {
+  return animateGizmo(element, springFrames(transform, initialVelocity), SETTLE_MS);
+}
+
+export function shakeGizmoCanvas(canvas: Element, shake: GizmoShake) {
+  const rest = { transform: "translate(0,0)" };
+  return animateGizmo(
+    canvas,
+    [rest, ...shake.offsets.map(({ x, y }) => ({ transform: `translate(${x}px,${y}px)` })), rest],
+    shake.duration,
+  );
+}
+
+function animateGizmo(element: Element, frames: Keyframe[], duration: number) {
   for (const previous of element.getAnimations()) {
     if (previous.id === SPRING_ID) previous.cancel();
   }
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const animation = motion.matches
     ? null
-    : element.animate(springFrames(transform, initialVelocity), {
-        duration: SETTLE_MS,
+    : element.animate(frames, {
+        duration,
         id: SPRING_ID,
       });
   const cancel = () => animation?.cancel();

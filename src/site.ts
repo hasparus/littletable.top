@@ -50,6 +50,7 @@ export function contentSecurityPolicy(request: Request, config: Config, framable
     // WARNING: Blocking blob: images breaks tldraw's preview while the upload is in flight.
     "img-src": ["'self'", "data:", "blob:"],
     "manifest-src": ["'self'"],
+    "media-src": ["'self'"],
     "object-src": ["'none'"],
     "script-src": SCRIPT_SRC,
     // WARNING: Blocking inline style attributes breaks positioning of tldraw shapes.

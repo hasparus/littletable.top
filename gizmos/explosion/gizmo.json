@@ -2,9 +2,42 @@
   "version": 1,
   "kind": "button",
   "burst": "burst.webp",
-  "effect": "shake",
-  "name": { "en": "Explosion button", "pl": "Przycisk wybuchu" },
+  "effect": {
+    "duration": 360,
+    "offsets": [
+      {
+        "x": 22,
+        "y": -13
+      },
+      {
+        "x": -17,
+        "y": 10
+      },
+      {
+        "x": 11,
+        "y": 6
+      },
+      {
+        "x": -7,
+        "y": -5
+      },
+      {
+        "x": 4,
+        "y": 3
+      },
+      {
+        "x": -2,
+        "y": 1
+      }
+    ]
+  },
+  "name": {
+    "en": "Explosion button",
+    "pl": "Przycisk wybuchu"
+  },
   "preview": "button.webp",
   "width": 126,
-  "height": 126
+  "height": 126,
+  "sound": "explosion-fx.mp3",
+  "pressWhilePanning": true
 }

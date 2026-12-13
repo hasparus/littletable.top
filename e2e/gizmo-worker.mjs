@@ -30,6 +30,8 @@ export class BoardRoom extends Room {
       const manifest = await response.json();
       return Response.json({
         ...manifest,
+        effect: "shake",
+        pressWhilePanning: true,
         rule: {
           ...manifest.rule,
           source: "const { round } = await read(); return { round: round + 2 };",
