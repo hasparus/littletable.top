@@ -8,8 +8,9 @@ import { LIVE_DICE_MS } from "../../src/limits";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
 import { addDieControl } from "./dice-controls";
+import { add, scale, sub, type Vec } from "./dice-math";
 import { meshOf } from "./dice-mesh";
-import { FPS, trayOf } from "./dice-physics";
+import { flickPosition, FLICK_SPEED, FPS, trayOf, type Tray } from "./dice-physics";
 import { popIn } from "./dice-pop";
 import { createRenderer, type Model, type Pose, type Tier } from "./dice-renderer";
 import { solid } from "./dice-solids";
@@ -33,8 +34,41 @@ export type DiceThrow = {
   dispose: () => void;
   sync: (tray: BoardTray, input: ThrowOptions) => void;
 };
-const BALL_SMOOTH = 0.5;
 const TIER_KEY = "tabletop.dice-tier";
+const BALL_SMOOTH = 0.5;
+const RELEASE_MS = 100;
+const CATCH_UP_FRAMES = 8;
+type Die = DiceWorld["dice"][number];
+
+// WARNING: Move only the held pose until the room supplies the shared throw. Advancing the world here would move other players’ dice.
+function previewFlick(die: Die, tray: Tray, launch: DiceLaunch, held: Pose) {
+  const at = performance.now();
+  const { source } = die;
+  const from = held.position;
+  const origin = flickPosition(launch, tray, die.sphere);
+  const limit = (value: number, span: number) => {
+    const edge = span / 2 - die.sphere;
+    return Math.max(-edge, Math.min(edge, value));
+  };
+  return (time: number, frame: number) => {
+    if (source === die.source) {
+      if (!die.asleep) return;
+      const t = Math.min(1, (time - at) / RELEASE_MS);
+      const travel = FLICK_SPEED * (RELEASE_MS / 1000) * t * (1 - t / 2);
+      held.position = [
+        limit(origin[0] + launch.vx * travel, tray.width),
+        from[1] + (origin[1] - from[1]) * t,
+        limit(origin[2] + launch.vz * travel, tray.depth),
+      ];
+      return { position: die.position, moving: t < 1 };
+    }
+    const remaining = 1 - (frame - die.born) / CATCH_UP_FRAMES;
+    if (remaining <= 0 || die.asleep) return;
+    const [x, y, z] = add(die.position, scale(sub(held.position, origin), remaining));
+    const position: Vec = [limit(x, tray.width), y, limit(z, tray.depth)];
+    return { position, moving: true };
+  };
+}
 
 function forcedTier(): Tier | null {
   try {
@@ -81,7 +115,8 @@ export async function createDiceThrow(
   const announced = new Set<number>();
   const brand = diceRgb(brandDiceColor());
   let shown: Pose[] = [];
-  const controls = new Map<DiceWorld["dice"][number], ReturnType<typeof addDieControl>>();
+  const controls = new Map<Die, ReturnType<typeof addDieControl>>();
+  const releases = new WeakMap<Die, ReturnType<typeof previewFlick>>();
   let input: ThrowOptions;
   let history: BoardTray;
   const kept = new Map<number, boolean[]>();
@@ -160,10 +195,19 @@ export async function createDiceThrow(
         });
       }
       const tray = trayOf(world.aspect);
-      const moving = world.dice.some((die) => !die.asleep);
+      let moving = world.dice.some((die) => !die.asleep);
+      const time = performance.now();
+      function position(die: Die) {
+        const preview = releases.get(die);
+        if (!preview) return die.position;
+        const pose = preview(time, world.frame);
+        if (!pose) releases.delete(die);
+        if (pose?.moving) moving = true;
+        return pose?.position ?? die.position;
+      }
       shown = world.dice.map((d) => ({
         model: modelOf(d.solid.kind),
-        position: d.position,
+        position: position(d),
         rotation: d.rotation,
         color: d.color ? diceRgb(d.color) : brand,
         size: d.rethrown
@@ -197,8 +241,23 @@ export async function createDiceThrow(
         const sides = Number(die.solid.kind.slice(1));
         controls.set(
           die,
-          addDieControl(host, shown[i]!, tray, redrawSafely, input.nameDie(sides), (launch) =>
-            input.reroll(die.source, sides, world.aspect, launch),
+          addDieControl(
+            host,
+            shown[i]!,
+            tray,
+            redrawSafely,
+            input.nameDie(sides),
+            async (launch, held) => {
+              if (launch && held) {
+                releases.set(die, previewFlick(die, tray, launch, held));
+                requestTick();
+              }
+              const accepted = await input
+                .reroll(die.source, sides, world.aspect, launch)
+                .catch(() => false);
+              if (!accepted) releases.delete(die);
+              return accepted;
+            },
           ),
         );
       }

@@ -348,6 +348,11 @@ export function step(bodies: Body[], walls: Wall[]) {
   return impact;
 }
 
+export function flickPosition(launch: DiceLaunch, tray: Tray, sphere: number): Vec {
+  const reach = flickReach(tray);
+  return [launch.x * reach.x, sphere + 0.9, launch.z * reach.z];
+}
+
 export function createBodies(
   kinds: DieKind[],
   seed: number,
@@ -363,8 +368,7 @@ export function createBodies(
     die.size = size;
   }
   if (launch && die && bodies.length === 1) {
-    const reach = flickReach(tray);
-    die.position = [launch.x * reach.x, die.sphere + 0.9, launch.z * reach.z];
+    die.position = flickPosition(launch, tray, die.sphere);
     die.velocity = [launch.vx * FLICK_SPEED, 2, launch.vz * FLICK_SPEED];
   }
   return bodies;

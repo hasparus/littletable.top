@@ -28,7 +28,7 @@ export function addDieControl(
   tray: Tray,
   redraw: () => void,
   label: string,
-  reroll: (launch?: DiceLaunch) => Promise<boolean>,
+  reroll: (launch?: DiceLaunch, held?: Pose) => Promise<boolean>,
 ) {
   const screen = () => diceScreen(host.clientWidth, host.clientHeight, tray);
   const reach = flickReach(tray);
@@ -41,11 +41,11 @@ export function addDieControl(
     if (pending || removed) return;
     pending = true;
     button.setAttribute("aria-disabled", "true");
-    const accepted = await reroll(launch).catch(() => false);
-    pending = false;
-    if (!removed) {
+    const accepted = await reroll(launch, lifted);
+    if (!removed && !accepted) {
+      pending = false;
       button.removeAttribute("aria-disabled");
-      if (!accepted && lifted) {
+      if (lifted) {
         lifted = undefined;
         redraw();
       }
@@ -75,7 +75,6 @@ export function addDieControl(
     };
     held.samples = held.samples.filter(({ at }) => at >= event.timeStamp - SPEED_SAMPLE_MS);
     held.samples.push({ at: event.timeStamp, position: pointer });
-    redraw();
   }
 
   function finish(event: PointerEvent, held: Grip) {
@@ -119,7 +118,9 @@ export function addDieControl(
     button.setPointerCapture(event.pointerId);
   });
   button.addEventListener("pointermove", (event) => {
-    if (grip?.pointer === event.pointerId) move(event, grip);
+    if (grip?.pointer !== event.pointerId) return;
+    move(event, grip);
+    if (grip.moved) redraw();
   });
   button.addEventListener("pointerup", (event) => {
     if (grip?.pointer === event.pointerId) finish(event, grip);
