@@ -7,10 +7,12 @@ import {
   generator,
   length,
   multiply,
+  normalize,
   normalizeQuat,
   type Quat,
   randomRotation,
   rotate,
+  rotationBetween,
   scale,
   sub,
   type Vec,
@@ -348,23 +350,34 @@ export function step(bodies: Body[], walls: Wall[]) {
   return impact;
 }
 
+export const flickHeight = (sphere: number) => sphere + 0.9;
+
+export function liftedRotation(original: Pick<Body, "position" | "rotation">, position: Vec) {
+  const [x, , z] = sub(position, original.position);
+  const tilt = rotationBetween(UP, normalize([-x * 0.09, 1, -z * 0.09]));
+  return multiply(tilt, original.rotation);
+}
+
 export function createBodies(
   kinds: DieKind[],
   seed: number,
   tray: Tray,
   launch?: DiceLaunch,
-  size?: number,
+  picked?: Body,
 ) {
   const bodies = spawn(kinds, seed, tray);
   const die = bodies[0];
-  if (die && size !== undefined) {
+  if (die && picked) {
+    const { size } = picked;
+    die.rotation = picked.rotation;
     die.invInertia *= (die.size / size) ** 2;
     die.sphere *= size / die.size;
     die.size = size;
   }
   if (launch && die && bodies.length === 1) {
     const reach = flickReach(tray);
-    die.position = [launch.x * reach.x, die.sphere + 0.9, launch.z * reach.z];
+    die.position = [launch.x * reach.x, flickHeight(die.sphere), launch.z * reach.z];
+    if (picked) die.rotation = liftedRotation(picked, die.position);
     die.velocity = [launch.vx * FLICK_SPEED, 2, launch.vz * FLICK_SPEED];
   }
   return bodies;

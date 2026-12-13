@@ -322,12 +322,20 @@ describe("rolling", () => {
     const post = (body: unknown, token = owner) =>
       call(`/rooms/${board}/roll`, token, { body: JSON.stringify(body), method: "POST" });
     const original: Roll = await (await post({ dice: [20, 6], color: "#bb3344" })).json();
-    const request = { dice: [6], color: "#4444aa", rerollOf: { id: original.id, index: 1 } };
+    const local = new DiceWorld();
+    local.add(original);
+    const request = {
+      dice: [6],
+      color: "#4444aa",
+      rerollOf: { id: original.id, index: 1 },
+      launch: { x: 0.4, z: 0.2, vx: -1, vz: 0.3 },
+    };
     const results = await Promise.all([post(request, guest), post(request, other)]);
     expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
     const saved: Roll = await results.find((result) => result.ok)!.json();
     expect(saved).toMatchObject({
       rerollOf: request.rerollOf,
+      seed: local.dice[1]!.flickSeed,
       color: original.color,
       dice: [{ sides: 6, value: expect.any(Number) }],
     });

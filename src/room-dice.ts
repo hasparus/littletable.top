@@ -86,6 +86,7 @@ export class RoomDice {
     const rerollOf = "rerollOf" in request ? request.rerollOf : undefined;
     const tray = diceOnTray(this.journal, at);
     let { color } = request;
+    let flickSeed: number | undefined;
     if (rerollOf) {
       const index = tray.findIndex(
         (die) => die.source.id === rerollOf.id && die.source.index === rerollOf.index,
@@ -100,6 +101,7 @@ export class RoomDice {
       )
         return { error: "stale-roll" } as const;
       color = picked.color;
+      if ("launch" in request && request.launch) flickSeed = picked.flickSeed;
     }
     // WARNING: Evicting a moving die would lose its pending result.
     const displaced = Math.max(0, tray.length + (physical?.length ?? 0) - MAX_DICE * 3);
@@ -116,7 +118,7 @@ export class RoomDice {
     }
     const { storage } = this.ctx;
     const { sql } = storage;
-    const seed = drawSeed();
+    const seed = flickSeed ?? drawSeed();
     const { sub, name } = pass;
     const accepted = storage.transactionSync(() => {
       const outcome = "outcome" in pool ? pool.outcome : undefined;

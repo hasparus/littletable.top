@@ -5,7 +5,7 @@ import { unlock } from "cuelume";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PassKeeper, Roll } from "./bootstrap";
-import type { TraySnapshot } from "./dice-world";
+import type { BoardTray } from "./dice-playback";
 
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { sequence, type RollRequest, type TrayEvent } from "../../src/dice-notation";
@@ -15,13 +15,6 @@ import { diceColor, savedDiceColor } from "./dice-color";
 import { gizmoSoundsEnabled } from "./gizmo-feedback";
 import { FPS } from "./table-physics";
 type TrayHistory = Pick<BoardTray, "base" | "events" | "pending"> & { now: number };
-export type BoardTray = {
-  base: TraySnapshot;
-  events: TrayEvent[];
-  pending?: number[];
-  serverTime: number;
-  received: number;
-};
 const rollError = T.object({
   type: T.literal("roll-error"),
   id: T.nonZeroInteger,

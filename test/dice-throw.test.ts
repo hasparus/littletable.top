@@ -225,6 +225,45 @@ describe("a running tray", () => {
     expect(world.dice).toHaveLength(2);
     expect(world.dice[1]).toBe(die);
   });
+  it("keeps a local flick and its collisions when the room confirms it later", () => {
+    const local = new DiceWorld();
+    local.add(first);
+    local.add(second);
+    local.advance(frameAt(6000));
+    const before = local.snapshot();
+    const [target, picked] = local.dice;
+    const [x, , z] = target!.position;
+    const reach = flickReach(BASE_TRAY);
+    const flick = {
+      phase: "rolling" as const,
+      name: first.name,
+      sub: first.sub,
+      dice: [{ sides: 6 }],
+      released: 0,
+      id: -1,
+      seq: local.id,
+      at: 6000,
+      seed: picked!.flickSeed!,
+      rerollOf: picked!.source,
+      launch: { x: x / reach.x - 0.18, z: z / reach.z, vx: 1, vz: 0 },
+    };
+    local.add(flick);
+    local.advance(frameAt(6200));
+    expect(target!.position[0]).toBeGreaterThan(x);
+    const rotation = picked!.rotation;
+    const receipt = { ...flick, id: 12, seq: 12, at: 6250 };
+    expect(local.confirmFlick(before, flick, { ...receipt, seed: flick.seed + 1 })).toBe(false);
+    expect(local.confirmFlick(before, flick, receipt)).toBe(true);
+    expect(local.dice[1]).toBe(picked);
+    expect(picked!.rotation).toBe(rotation);
+    const remote = new DiceWorld();
+    remote.restore(before);
+    remote.add(receipt);
+    remote.advance(local.frame);
+    expect(local.snapshot()).toEqual(remote.snapshot());
+    for (const world of [local, remote]) world.advance(frameAt(12000));
+    expect(local.snapshot()).toEqual(remote.snapshot());
+  });
   it("recovers a moving tray from its checkpoint with identical collisions and expiry", () => {
     const live = new DiceWorld();
     live.add(first);
