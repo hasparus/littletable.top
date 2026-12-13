@@ -2,6 +2,8 @@ import {
   canAnimate,
   rollResult,
   sequence,
+  type DiceLaunch,
+  type ThrowEvent,
   type TrayEvent,
   type RollSource,
 } from "../../src/dice-notation";
@@ -13,8 +15,10 @@ import { advancePhysicsFrame, FPS } from "./table-physics";
 
 const kindBySides = new Map<number, DieKind>(DIE_SIDES.map((sides) => [sides, `d${sides}`]));
 export const frameAt = (ms: number) => Math.floor((ms * FPS) / 1000);
+export type Flick = ThrowEvent & { launch: DiceLaunch; rerollOf: RollSource; released: number };
 type Die = Body & {
   source: RollSource;
+  flickSeed?: number;
   born: number;
   rethrown: boolean;
   color?: string;
@@ -29,7 +33,7 @@ export type TraySnapshot = {
   dice: (Omit<Die, "solid"> & { kind: DieKind })[];
 };
 
-const sameDie = (a: RollSource, b: RollSource) => a.id === b.id && a.index === b.index;
+export const sameDie = (a: RollSource, b: RollSource) => a.id === b.id && a.index === b.index;
 
 function applyRoll<T extends { source: RollSource }>(
   dice: T[],
@@ -58,10 +62,20 @@ const thrownSides = (roll: TrayEvent) =>
   roll.phase !== "rolling" && roll.initial ? roll.initial : roll.dice.map((d) => d.sides);
 const firstIndex = (roll: TrayEvent) => (roll.phase === "rolling" ? (roll.offset ?? 0) : 0);
 
+function identity(roll: TrayEvent, index: number) {
+  const offset = firstIndex(roll) + index;
+  return {
+    source: { id: roll.id, index: offset },
+    flickSeed: Math.imul((roll.seed ?? roll.id) + offset + 1, 2_654_435_761) >>> 0,
+    color: roll.color,
+  };
+}
+
 export function diceOnTray(journal: { base: TraySnapshot; events: TrayEvent[] }, at: number) {
   const cutoff = frameAt(at) - frameAt(LIVE_DICE_MS);
   const dice = journal.base.dice.map((d) => ({
     source: d.source,
+    flickSeed: d.flickSeed,
     born: d.born,
     sides: Number(d.kind.slice(1)),
     color: d.color,
@@ -69,10 +83,9 @@ export function diceOnTray(journal: { base: TraySnapshot; events: TrayEvent[] },
   for (const roll of journal.events) {
     applyRoll(dice, roll, () =>
       thrownSides(roll).map((sides, index) => ({
-        source: { id: roll.id, index: firstIndex(roll) + index },
+        ...identity(roll, index),
         born: frameAt(roll.at),
         sides,
-        color: roll.color,
       })),
     );
   }
@@ -132,6 +145,39 @@ export class DiceWorld {
     if (this.dice.some((die) => this.frame - die.born >= frameAt(LIVE_DICE_MS)))
       this.dice = this.dice.filter((die) => this.frame - die.born < frameAt(LIVE_DICE_MS));
   }
+  // WARNING: Shifting the start time on a moving tray can change collisions. Replay it in room order.
+  confirmFlick(before: TraySnapshot, flick: Flick, receipt: TrayEvent) {
+    const die = this.dice.at(-1);
+    const { launch } = receipt;
+    if (
+      !die ||
+      die.source.id !== flick.id ||
+      sequence(receipt) !== this.id + 1 ||
+      !receipt.rerollOf ||
+      !sameDie(receipt.rerollOf, flick.rerollOf) ||
+      receipt.seed !== flick.seed ||
+      !launch ||
+      launch.x !== flick.launch.x ||
+      launch.z !== flick.launch.z ||
+      launch.vx !== flick.launch.vx ||
+      launch.vz !== flick.launch.vz
+    )
+      return false;
+    const shift = frameAt(receipt.at) - die.born;
+    if (
+      shift &&
+      before.dice.some(
+        (d) => !d.asleep || d.born + frameAt(LIVE_DICE_MS) <= this.frame + Math.max(0, shift),
+      )
+    )
+      return false;
+    this.frame += shift;
+    this.id = sequence(receipt);
+    die.source = { id: receipt.id, index: 0 };
+    die.born += shift;
+    if (die.settled !== undefined) die.settled += shift;
+    return true;
+  }
   add(roll: TrayEvent) {
     this.advance(frameAt(roll.at));
     this.id = sequence(roll);
@@ -165,12 +211,11 @@ export class DiceWorld {
         Object.assign(picked ?? body, {
           ...body,
           rotation: picked?.rotation ?? body.rotation,
-          source: { id: roll.id, index: firstIndex(roll) + index },
+          ...identity(roll, index),
           rethrown: picked !== undefined,
           settled: undefined,
           born: this.frame,
           slowFrames: 0,
-          color: roll.color,
           kept: kept?.[index] !== false,
         }),
       );

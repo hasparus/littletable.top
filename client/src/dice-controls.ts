@@ -28,7 +28,7 @@ export function addDieControl(
   tray: Tray,
   redraw: () => void,
   label: string,
-  reroll: (launch?: DiceLaunch, held?: Pose) => Promise<boolean>,
+  reroll: (launch?: DiceLaunch) => Promise<boolean>,
 ) {
   const screen = () => diceScreen(host.clientWidth, host.clientHeight, tray);
   const reach = flickReach(tray);
@@ -41,7 +41,7 @@ export function addDieControl(
     if (pending || removed) return;
     pending = true;
     button.setAttribute("aria-disabled", "true");
-    const accepted = await reroll(launch, lifted);
+    const accepted = await reroll(launch).catch(() => false);
     if (!removed && !accepted) {
       pending = false;
       button.removeAttribute("aria-disabled");

@@ -8,13 +8,12 @@ import { LIVE_DICE_MS } from "../../src/limits";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
 import { addDieControl } from "./dice-controls";
-import { add, scale, sub, type Vec } from "./dice-math";
 import { meshOf } from "./dice-mesh";
-import { flickPosition, FLICK_SPEED, FPS, trayOf, type Tray } from "./dice-physics";
+import { FPS, trayOf } from "./dice-physics";
 import { popIn } from "./dice-pop";
 import { createRenderer, type Model, type Pose, type Tier } from "./dice-renderer";
 import { solid } from "./dice-solids";
-import { DiceWorld, frameAt } from "./dice-world";
+import { DiceWorld, frameAt, sameDie, type Flick, type TraySnapshot } from "./dice-world";
 import { gizmoSoundsEnabled } from "./gizmo-feedback";
 
 type ThrowOptions = {
@@ -34,41 +33,8 @@ export type DiceThrow = {
   dispose: () => void;
   sync: (tray: BoardTray, input: ThrowOptions) => void;
 };
-const TIER_KEY = "tabletop.dice-tier";
 const BALL_SMOOTH = 0.5;
-const RELEASE_MS = 100;
-const CATCH_UP_FRAMES = 8;
-type Die = DiceWorld["dice"][number];
-
-// WARNING: Move only the held pose until the room supplies the shared throw. Advancing the world here would move other players’ dice.
-function previewFlick(die: Die, tray: Tray, launch: DiceLaunch, held: Pose) {
-  const at = performance.now();
-  const { source } = die;
-  const from = held.position;
-  const origin = flickPosition(launch, tray, die.sphere);
-  const limit = (value: number, span: number) => {
-    const edge = span / 2 - die.sphere;
-    return Math.max(-edge, Math.min(edge, value));
-  };
-  return (time: number, frame: number) => {
-    if (source === die.source) {
-      if (!die.asleep) return;
-      const t = Math.min(1, (time - at) / RELEASE_MS);
-      const travel = FLICK_SPEED * (RELEASE_MS / 1000) * t * (1 - t / 2);
-      held.position = [
-        limit(origin[0] + launch.vx * travel, tray.width),
-        from[1] + (origin[1] - from[1]) * t,
-        limit(origin[2] + launch.vz * travel, tray.depth),
-      ];
-      return { position: die.position, moving: t < 1 };
-    }
-    const remaining = 1 - (frame - die.born) / CATCH_UP_FRAMES;
-    if (remaining <= 0 || die.asleep) return;
-    const [x, y, z] = add(die.position, scale(sub(held.position, origin), remaining));
-    const position: Vec = [limit(x, tray.width), y, limit(z, tray.depth)];
-    return { position, moving: true };
-  };
-}
+const TIER_KEY = "tabletop.dice-tier";
 
 function forcedTier(): Tier | null {
   try {
@@ -115,8 +81,7 @@ export async function createDiceThrow(
   const announced = new Set<number>();
   const brand = diceRgb(brandDiceColor());
   let shown: Pose[] = [];
-  const controls = new Map<Die, ReturnType<typeof addDieControl>>();
-  const releases = new WeakMap<Die, ReturnType<typeof previewFlick>>();
+  const controls = new Map<DiceWorld["dice"][number], ReturnType<typeof addDieControl>>();
   let input: ThrowOptions;
   let history: BoardTray;
   const kept = new Map<number, boolean[]>();
@@ -126,6 +91,49 @@ export async function createDiceThrow(
   let disposed = false;
   let lastImpactAt = -Infinity;
   let releaseOffset = -Infinity;
+
+  const flicks = new Set<Flick>();
+  let localId = 0;
+  let before: TraySnapshot | undefined;
+  let rejected = false;
+
+  function offset() {
+    // WARNING: Leave a short delivery window so peers insert ordinary rolls on the same physics tick.
+    return Math.max(history.serverTime - history.received - 120, releaseOffset);
+  }
+
+  function alignRelease(at: number, released: number) {
+    const firstStep = ((frameAt(at) + 1) * 1000) / FPS;
+    releaseOffset = Math.max(releaseOffset, firstStep - released);
+  }
+
+  async function reroll(die: DiceWorld["dice"][number], sides: number, launch?: DiceLaunch) {
+    const { source, color, flickSeed } = die;
+    if (!launch) return input.reroll(source, sides, world.aspect);
+    const released = performance.now();
+    const flick: Flick = {
+      id: --localId,
+      phase: "rolling",
+      dice: [{ sides }],
+      launch,
+      rerollOf: source,
+      released,
+      at: Math.max(released + offset(), Math.ceil((world.frame * 1000) / FPS)),
+      seed: flickSeed ?? source.id,
+      color,
+      name: "",
+      sub: "",
+    };
+    if (world.dice.every((d) => d.asleep)) alignRelease(flick.at, released);
+    flicks.add(flick);
+    requestTick();
+    const accepted = await input.reroll(source, sides, world.aspect, launch).catch(() => false);
+    if (!accepted && flicks.delete(flick)) {
+      rejected = true;
+      requestTick();
+    }
+    return accepted;
+  }
 
   function redraw() {
     renderer.draw(
@@ -149,15 +157,32 @@ export async function createDiceThrow(
   const resized = new ResizeObserver(redrawSafely);
   resized.observe(host);
 
+  function remember(id: number) {
+    applied.add(id);
+    if (id === contiguous + 1) contiguous = id;
+  }
+
   function tick(now: number) {
     frameRequest = 0;
     if (disposed) return;
     try {
-      // WARNING: Leave a short delivery window so peers insert ordinary rolls on the same physics tick.
-      const target = frameAt(
-        now + Math.max(history.serverTime - history.received - 120, releaseOffset),
-      );
+      const target = frameAt(now + offset());
       const events = history.events.filter((roll) => frameAt(roll.at) <= target);
+      const arriving = before && events.find((roll) => sequence(roll) > world.id);
+      if (before && (rejected || arriving)) {
+        const [flick] = flicks;
+        if (
+          !rejected &&
+          arriving &&
+          flick &&
+          flicks.size === 1 &&
+          world.confirmFlick(before, flick, arriving)
+        ) {
+          remember(world.id);
+        } else world.restore(before);
+        before = undefined;
+      }
+      rejected = false;
       const recover =
         contiguous < history.base.id ||
         events.some(
@@ -168,6 +193,7 @@ export async function createDiceThrow(
         ) ||
         events.some((roll) => sequence(roll) > world.id && frameAt(roll.at) < world.frame);
       if (recover) {
+        before = undefined;
         contiguous = history.base.id;
         world.restore(history.base);
         applied.clear();
@@ -175,8 +201,17 @@ export async function createDiceThrow(
       for (const roll of events) {
         if (sequence(roll) <= world.id) continue;
         world.add(roll);
-        applied.add(sequence(roll));
-        if (sequence(roll) === contiguous + 1) contiguous = sequence(roll);
+        remember(world.id);
+      }
+      for (const flick of flicks) {
+        if (world.dice.some((d) => d.source.id === flick.id)) continue;
+        if (!world.dice.some((d) => sameDie(d.source, flick.rerollOf))) {
+          flicks.delete(flick);
+          continue;
+        }
+        before ??= world.snapshot();
+        // WARNING: Keep the journal cursor on the last confirmed throw.
+        world.add({ ...flick, seq: world.id });
       }
       const audible = target - world.frame <= FPS / 4;
       const impact = world.advance(target);
@@ -195,19 +230,10 @@ export async function createDiceThrow(
         });
       }
       const tray = trayOf(world.aspect);
-      let moving = world.dice.some((die) => !die.asleep);
-      const time = performance.now();
-      function position(die: Die) {
-        const preview = releases.get(die);
-        if (!preview) return die.position;
-        const pose = preview(time, world.frame);
-        if (!pose) releases.delete(die);
-        if (pose?.moving) moving = true;
-        return pose?.position ?? die.position;
-      }
+      const moving = world.dice.some((die) => !die.asleep);
       shown = world.dice.map((d) => ({
         model: modelOf(d.solid.kind),
-        position: position(d),
+        position: d.position,
         rotation: d.rotation,
         color: d.color ? diceRgb(d.color) : brand,
         size: d.rethrown
@@ -217,6 +243,7 @@ export async function createDiceThrow(
           (kept.get(d.source.id)?.[d.source.index] ?? d.kept) || d.settled === undefined ? 0 : 1,
       }));
       const pending = new Set(history.pending);
+      for (const flick of flicks) pending.add(flick.id);
       for (const roll of events) if (roll.phase === "rolling") pending.add(roll.id);
       for (const [id, last] of completed) {
         if (world.id >= last) pending.delete(id);
@@ -241,23 +268,8 @@ export async function createDiceThrow(
         const sides = Number(die.solid.kind.slice(1));
         controls.set(
           die,
-          addDieControl(
-            host,
-            shown[i]!,
-            tray,
-            redrawSafely,
-            input.nameDie(sides),
-            async (launch, held) => {
-              if (launch && held) {
-                releases.set(die, previewFlick(die, tray, launch, held));
-                requestTick();
-              }
-              const accepted = await input
-                .reroll(die.source, sides, world.aspect, launch)
-                .catch(() => false);
-              if (!accepted) releases.delete(die);
-              return accepted;
-            },
+          addDieControl(host, shown[i]!, tray, redrawSafely, input.nameDie(sides), (launch) =>
+            reroll(die, sides, launch),
           ),
         );
       }
@@ -296,6 +308,12 @@ export async function createDiceThrow(
   }
   return {
     sync(next, options) {
+      for (const flick of flicks) {
+        const receipt = next.events.find(
+          (roll) => roll.rerollOf && sameDie(roll.rerollOf, flick.rerollOf),
+        );
+        if (receipt) alignRelease(receipt.at, flick.released);
+      }
       const latest = next.events.at(-1);
       if (
         latest?.phase === "rolling" &&
