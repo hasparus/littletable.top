@@ -2,13 +2,11 @@ import type { DiceLaunch } from "../../src/dice-notation";
 import type { Vec } from "./dice-math";
 import type { Pose } from "./dice-renderer";
 
-import { multiply, normalize, rotationBetween } from "./dice-math";
-import { flickReach, FLICK_SPEED, type Tray } from "./dice-physics";
+import { flickReach, FLICK_SPEED, liftedRotation, type Tray } from "./dice-physics";
 import { diceScreen } from "./dice-renderer";
 
 const DRAG_THRESHOLD = 4;
 const SPEED_SAMPLE_MS = 100;
-const LIFT = 0.7;
 const clamp = (value: number, reach = 1) => Math.max(-reach, Math.min(value, reach));
 
 type Sample = { at: number; position: Vec };
@@ -26,6 +24,7 @@ export function addDieControl(
   host: HTMLElement,
   original: Pose,
   tray: Tray,
+  height: number,
   redraw: () => void,
   label: string,
   reroll: (launch?: DiceLaunch) => Promise<boolean>,
@@ -61,17 +60,13 @@ export function addDieControl(
     const view = screen();
     const from = held.original.position;
     const origin = view.project(from);
-    const pointer = view.atHeight({ x: origin.x + dx, y: origin.y + dy }, from[1] + LIFT);
+    const pointer = view.atHeight({ x: origin.x + dx, y: origin.y + dy }, height);
     const [x, y, z] = pointer;
     const position: Vec = [clamp(x, reach.x), y, clamp(z, reach.z)];
-    const tilt = rotationBetween(
-      [0, 1, 0],
-      normalize([-(position[0] - from[0]) * 0.09, 1, -(position[2] - from[2]) * 0.09]),
-    );
     lifted = {
       ...held.original,
       position,
-      rotation: multiply(tilt, held.original.rotation),
+      rotation: liftedRotation(held.original, position),
     };
     held.samples = held.samples.filter(({ at }) => at >= event.timeStamp - SPEED_SAMPLE_MS);
     held.samples.push({ at: event.timeStamp, position: pointer });
@@ -80,8 +75,8 @@ export function addDieControl(
   function finish(event: PointerEvent, held: Grip) {
     move(event, held);
     grip = null;
-    if (!held.moved) return;
-    const [x, , z] = (lifted ?? original).position;
+    if (!held.moved || !lifted) return;
+    const [x, , z] = lifted.position;
     const recent = held.samples[0];
     const [pointerX, , pointerZ] = held.samples.at(-1)!.position;
     const seconds =
@@ -106,7 +101,7 @@ export function addDieControl(
     if (pending || grip !== null || event.button !== 0) return;
     event.preventDefault();
     const view = screen();
-    const pointer = view.atHeight(view.project(original.position), original.position[1] + LIFT);
+    const pointer = view.atHeight(view.project(original.position), height);
     grip = {
       moved: false,
       original,

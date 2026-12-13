@@ -256,8 +256,8 @@ test("landing header controls fit narrow phones before and after sign-in", async
 });
 
 async function rightOf(control: Locator) {
-  const box = (await control.boundingBox())!;
-  return box.x + box.width;
+  const box = await control.boundingBox();
+  return box ? box.x + box.width : Number.NaN;
 }
 
 test("the board menu and right-hand controls share guides on public and private boards", async ({

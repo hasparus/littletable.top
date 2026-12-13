@@ -238,9 +238,21 @@ embedded as `data:` URLs, so it opens in any tldraw app. Importing one:
 
 ## Dice
 
-The server draws every value (`src/dice.ts`) and gives each roll a 32-bit
-`seed`. The seed shapes only the animation: every client simulates the same
-throw and then turns each die so the server's value is on top.
+The room gives each new physical roll a random 32-bit seed. The room and
+clients simulate the same bodies in one tray. The room records the faces
+when the dice stop. Later collisions can move those dice without changing
+the recorded result.
+
+A flick starts locally on release. The die's prior seed and index determine
+its next spin, so another player's throw cannot consume it. This makes
+flicks predictable. Only the room can confirm a pickup and publish a result.
+
+`client/src/dice-playback.ts` orders pending flicks alongside room events.
+If a matching flick started on a resting tray, confirmation keeps the bodies
+in place and updates their timing. When order or timing changes a collision,
+the client replays the affected events from a checkpoint. Only the displayed
+position and rotation ease into a correction. The simulation always uses the
+room's event order.
 
 Enter an expression in the dice tray. Join groups with `+` and put an optional
 integer bonus or penalty at the end, as in `2d6 + d20 + 3`. A die uses `d` or
@@ -288,12 +300,11 @@ also need a wider Content-Security-Policy.
 
 - `test/dice-exact.test.ts` runs a throw with every other `Math` function
   stubbed to throw.
-- `e2e/tests/dice-determinism.spec.ts` compares 200 seeded throws in
-  Chromium, Firefox and WebKit with Node's, frame by frame.
-- `test/dice-throw.test.ts` pins the hashes of two throws. After a
-  deliberate change, run the cross-engine spec first, then paste the hashes
-  the failing test prints. Clients on old and new builds see different
-  throws until they reload.
+- `e2e/tests/dice-determinism.spec.ts` compares 200 seeded throws and
+  subsequent flicks in Chromium, Firefox, WebKit and Node.
+- `test/dice-playback.test.ts` covers confirmations, competing pickups,
+  missing events and reconnects. Players on an older physics build may need
+  to reload after a deployment.
 
 The rule does not bind the renderer: nothing it computes feeds the frames.
 Numerals are centred by their ink, from `client/src/dice-numeral-centres.ts`;

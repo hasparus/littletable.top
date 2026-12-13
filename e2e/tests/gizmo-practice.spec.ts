@@ -664,7 +664,9 @@ test("a participant runs a forked PsychoScript round rule and both players rejoi
     await joinAs(guest, "Robin");
     const guestButton = guest.getByRole("button", { name: /^Round counter · Advance round / });
     await reachEditor(guest);
-    await guest.evaluate(() => globalThis.__editor.setCurrentTool("hand"));
+    await guest.evaluate(() => {
+      globalThis.__editor.setCurrentTool("hand");
+    });
     await guestButton.tap();
     await expect
       .poll(() =>

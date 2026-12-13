@@ -15,7 +15,12 @@ import { advancePhysicsFrame, FPS } from "./table-physics";
 
 const kindBySides = new Map<number, DieKind>(DIE_SIDES.map((sides) => [sides, `d${sides}`]));
 export const frameAt = (ms: number) => Math.floor((ms * FPS) / 1000);
-export type Flick = ThrowEvent & { launch: DiceLaunch; rerollOf: RollSource; released: number };
+export type Flick = ThrowEvent & {
+  launch: DiceLaunch;
+  rerollOf: RollSource;
+  released: number;
+  refused?: boolean;
+};
 type Die = Body & {
   source: RollSource;
   flickSeed?: number;
@@ -153,6 +158,7 @@ export class DiceWorld {
       !die ||
       die.source.id !== flick.id ||
       sequence(receipt) !== this.id + 1 ||
+      frameAt(receipt.at) < before.frame ||
       !receipt.rerollOf ||
       !sameDie(receipt.rerollOf, flick.rerollOf) ||
       receipt.seed !== flick.seed ||
@@ -195,7 +201,7 @@ export class DiceWorld {
         roll.seed ?? roll.id,
         trayOf(this.aspect),
         roll.launch,
-        picked?.size,
+        picked,
       );
       const bonus = bodies[0];
       if (parent && bonus) {
@@ -210,7 +216,6 @@ export class DiceWorld {
       return bodies.map((body, index) =>
         Object.assign(picked ?? body, {
           ...body,
-          rotation: picked?.rotation ?? body.rotation,
           ...identity(roll, index),
           rethrown: picked !== undefined,
           settled: undefined,
