@@ -55,6 +55,7 @@ const extension = T.object({
 export type Extension = T.TypeOf<typeof extension>;
 export const extensionChange = T.union("kind", {
   install: T.object({ kind: T.literal("install"), extension }),
+  approve: T.object({ kind: T.literal("approve"), source }),
   remove: T.object({ kind: T.literal("remove"), source }),
   present: T.object({
     kind: T.literal("present"),
@@ -65,6 +66,7 @@ export const extensionChange = T.union("kind", {
 export type ExtensionCommand = T.TypeOf<typeof extensionChange> | { kind: "read" };
 export const installation = T.object({
   ...extension.config,
+  approved: T.boolean,
   presentation: T.literalEnum(...trackerPresentations),
   id: T.string,
 });

@@ -13,6 +13,7 @@ export function updateExtensions(
     kv.get("owlbear-initiative-installed") === publisher
       ? [
           {
+            approved: false,
             id: "initiative",
             source: publisher + "/manifest.json",
             name: "Initiative Tracker",
@@ -29,14 +30,22 @@ export function updateExtensions(
   if (command.kind === "install") {
     if (list.length >= 16 || list.some((item) => item.source === command.extension.source))
       return "uninstalled" as const;
-    list.push({ ...command.extension, id: crypto.randomUUID(), presentation: "drawer" });
+    list.push({
+      ...command.extension,
+      approved: true,
+      id: crypto.randomUUID(),
+      presentation: "drawer",
+    });
   } else {
     const current = list.find((entry) => entry.source === command.source);
     if (!current) return "uninstalled" as const;
     if (command.kind === "remove") {
       kv.delete("obr:" + current.id);
       list = list.filter((entry) => entry !== current);
+    } else if (command.kind === "approve") {
+      current.approved = true;
     } else {
+      if (!current.approved) return "uninstalled" as const;
       if (
         command.presentation === "board" &&
         list.some((entry) => entry !== current && entry.presentation === "board")

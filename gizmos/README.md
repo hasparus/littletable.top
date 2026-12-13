@@ -54,6 +54,8 @@ Fork the [round counter](round-counter/gizmo.json) and edit `rule.source`. The `
 
 On a shared board, the owner can paste an HTTPS link to an Owlbear v1 `manifest.json` in **Gizmo marketplace → Install from a link**. For example, try `https://initiative-tracker.owlbear.rodeo/manifest.json`. Choose **Review**, check the publisher and access, then **Install**. Participants can open the installed extension from the gallery. The owner can move an action to a floating window or a shared board piece. One shared board piece is available at a time.
 
+If the board already had the old Initiative Tracker, its placement and initiative data carry over. The board owner must approve access to player names in the gallery before anyone can open it again.
+
 The review reads the manifest without credentials. Panel and background pages must use the same origin as the manifest. The publisher must permit framing and anonymous CORS for the manifest and module assets. Only install extensions from publishers you trust. They can update their hosted code, communicate with their own servers and see player names, selected pieces and initiative data. Uninstalling removes the installation, its permissions and its saved SDK state. Edits to board pieces remain.
 
 The owner grants extra access separately for each installation. Background code can run on participants’ devices when the gallery is closed. Separate controls allow reading visible shapes and images, creating or editing pieces, deleting pieces, adding raster images, changing the square grid, filling the page with fog, and using board undo/redo. History access can reverse your earlier edits, including deletions. Fog is a visual overlay. Use the secret layer for private information.

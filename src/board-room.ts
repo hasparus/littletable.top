@@ -755,6 +755,7 @@ export class BoardRoom extends DurableObject<Env> {
     )
       return "forbidden" as const;
     const result = updateExtensions(this.ctx.storage.kv, publisher, command);
+    if (!pass.owner && Array.isArray(result)) return result.filter((entry) => entry.approved);
     if (command.kind !== "read" && result !== "uninstalled") this.broadcastGizmo("gizmos-changed");
     return result;
   }
@@ -763,7 +764,8 @@ export class BoardRoom extends DurableObject<Env> {
     if (this.admit(pass) !== null) return 403;
     const { kv } = this.ctx.storage;
     const list = updateExtensions(kv, publisher, { kind: "read" });
-    if (list === "uninstalled" || !list.some((entry) => entry.id === message.id)) return 404;
+    if (list === "uninstalled" || !list.some((entry) => entry.approved && entry.id === message.id))
+      return 404;
     if (!this.gizmoActionWindows.take("owlbear:" + pass.sub, 240, 60_000)) return 429;
     const key = "obr:" + message.id;
     const sender = extensionPlayer(message.id, pass.sub);

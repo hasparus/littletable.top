@@ -207,7 +207,7 @@ const EN = {
   extensionReview: "Review",
   extensionError: "Couldn’t load this extension. Check the Owlbear manifest link and try again.",
   extensionTrust:
-    "The publisher can change this code at any time. It can see players, selected pieces and initiative, and update initiative.",
+    "The publisher can change this code at any time. It can see player names, selected pieces and initiative, and update initiative.",
   extensionScene: "Read all visible pieces",
   extensionEdit: "Create and edit pieces",
   extensionDelete: "Delete pieces",
@@ -452,7 +452,7 @@ const PL: Copy = {
   extensionError:
     "Nie udało się wczytać rozszerzenia. Sprawdź link do manifestu Owlbear i spróbuj ponownie.",
   extensionTrust:
-    "Wydawca może w każdej chwili zmienić kod. Rozszerzenie widzi graczy, zaznaczone elementy i inicjatywę oraz może zmieniać inicjatywę.",
+    "Wydawca może w każdej chwili zmienić kod. Rozszerzenie widzi nazwy graczy, zaznaczone elementy i inicjatywę oraz może zmieniać inicjatywę.",
   extensionScene: "Odczyt wszystkich widocznych elementów",
   extensionEdit: "Tworzenie i edycja elementów",
   extensionDelete: "Usuwanie elementów",

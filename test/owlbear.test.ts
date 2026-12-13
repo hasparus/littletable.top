@@ -1,7 +1,10 @@
+import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
+import type { Env } from "../src/index";
 import type { Installation } from "../src/owlbear-installation";
 
+import { trackerOrigin } from "../src/owlbear-practice-source";
 import { call, linkReset, pass } from "./support";
 
 const entry = {
@@ -24,6 +27,29 @@ const entry = {
 const post = (path: string, token: string, body: unknown) =>
   call(path, token, { method: "POST", body: JSON.stringify(body) });
 describe("board extensions", () => {
+  it("requires the owner to approve broader SDK access on migrated boards", async () => {
+    const board = "obr-migration";
+    const namespace = (env as unknown as Env).BoardRoom;
+    await runInDurableObject(namespace.get(namespace.idFromName(board)), (_, { storage }) => {
+      storage.kv.put("owlbear-initiative-installed", trackerOrigin);
+      storage.kv.put("owlbear-initiative-presentation", "board");
+    });
+    const owner = await pass({ board, owner: true });
+    const guest = await pass({ board, sub: "g:participant" });
+    const route = "/rooms/" + board + "/owlbear";
+    const list = async (token: string) => (await call(route, token)).json<Installation[]>();
+    const [pending] = await list(owner);
+    expect(pending).toMatchObject({ approved: false, presentation: "board" });
+    expect(await list(guest)).toEqual([]);
+    const snapshot = { kind: "snapshot", id: pending!.id };
+    const approve = { kind: "approve", source: pending!.source };
+    expect((await post(route + "?sdk", owner, snapshot)).status).toBe(404);
+    expect((await post(route, guest, approve)).status).toBe(403);
+    expect((await post(route, owner, approve)).status).toBe(200);
+    expect(await list(guest)).toEqual([{ ...pending, approved: true }]);
+    expect((await post(route + "?sdk", guest, snapshot)).status).toBe(200);
+  });
+
   it("binds grants to one installation and the active board link", async () => {
     const board = "obr-install";
     const owner = await pass({ board, owner: true });

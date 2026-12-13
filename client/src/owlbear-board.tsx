@@ -20,6 +20,7 @@ import { useBoardUi } from "./ui";
 const copy = {
   en: {
     open: "Open",
+    approve: "Approve access",
     remove: "Uninstall",
     error: "Could not load or update this extension.",
     presentation: "Show in",
@@ -31,6 +32,7 @@ const copy = {
   },
   pl: {
     open: "Otwórz",
+    approve: "Zezwól na dostęp",
     remove: "Odinstaluj",
     error: "Nie udało się wczytać lub zmienić rozszerzenia.",
     presentation: "Miejsce wyświetlania",
@@ -300,7 +302,7 @@ function ExtensionRuntime({
 }
 
 function Management({ editor, keeper, state, changed }: BoardProps) {
-  const { locale } = useBoardUi();
+  const { locale, copy: boardCopy } = useBoardUi();
   const labels = copy[locale === "pl" ? "pl" : "en"];
   const { source, presentation } = state;
   const [busy, setBusy] = useState(false);
@@ -312,7 +314,8 @@ function Management({ editor, keeper, state, changed }: BoardProps) {
       .then((result) => {
         if (command.kind === "present" && command.presentation === "board")
           placeTrackerWindow(editor, state.name);
-        else if (presentation === "board") removeTrackerWindow(editor);
+        else if (command.kind !== "approve" && presentation === "board")
+          removeTrackerWindow(editor);
         changed(result);
       })
       .catch(() => setError(true))
@@ -320,7 +323,20 @@ function Management({ editor, keeper, state, changed }: BoardProps) {
   }
   return (
     <div data-extension-actions>
-      {state.panel && (
+      {!state.approved && (
+        <>
+          <p>{boardCopy.extensionTrust}</p>
+          <button
+            type="button"
+            data-gizmo-market-action
+            disabled={busy}
+            onClick={() => void change({ kind: "approve", source })}
+          >
+            {labels.approve}
+          </button>
+        </>
+      )}
+      {state.approved && state.panel && (
         <select
           aria-label={labels.presentation}
           value={presentation}
@@ -358,7 +374,7 @@ export function OwlbearBoard(props: BoardProps) {
   const [open, setOpen] = useState(false);
   const visible = showPanel(state, open, mount);
   const { source, presentation } = state;
-  const launch = (
+  const launch = state.approved && (
     <button
       type="button"
       data-gizmo-market-action
@@ -394,7 +410,7 @@ export function OwlbearBoard(props: BoardProps) {
           </div>,
           anchor,
         )}
-      {(visible || state.access.background) && (
+      {state.approved && (visible || state.access.background) && (
         <ExtensionRuntime {...props} slot={mount} open={visible} toggle={setOpen} />
       )}
     </>
