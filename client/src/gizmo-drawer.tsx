@@ -12,11 +12,13 @@ import {
   useState,
 } from "react";
 
+import type { DrawerCommit } from "../../src/gizmo-contract";
+
 import "./gizmo-drawer.css";
 
-import type { DrawerCommit } from "../../src/gizmo-contract";
 import type { GizmoRequest, InstalledGizmo } from "../../src/gizmo-packages";
 import type { DeckActions } from "./deck";
+import type { InstallExtension } from "./owlbear-extension";
 
 import { DrawerArtifact } from "./drawer-artifacts";
 import {
@@ -75,6 +77,7 @@ function CarriedPiece({ drag }: { drag: Drag }) {
 }
 
 function Marketplace({
+  installExtension,
   entries,
   installed,
   requested,
@@ -85,6 +88,7 @@ function Marketplace({
   custom,
   online,
 }: {
+  installExtension?: InstallExtension;
   entries: readonly GizmoListing[];
   installed: readonly Piece[];
   requested: readonly string[];
@@ -172,6 +176,7 @@ function Marketplace({
         </div>
       )}
       <GizmoSubmit
+        installExtension={installExtension}
         board={custom && (canInstall || canRequest)}
         action={action}
         online={online}
@@ -511,9 +516,11 @@ export function GizmoDrawer({
   status,
   seats,
   children,
+  installExtension,
   saveDrawer,
 }: {
   children?: ReactNode;
+  installExtension?: InstallExtension;
   saveDrawer?: (update: DrawerCommit) => Promise<boolean>;
   seats?: string[];
   editor: Editor;
@@ -551,7 +558,7 @@ export function GizmoDrawer({
       arrival,
       status,
       custom,
-      empty: pieces.length === 0,
+      empty: pieces.length === 0 && !children,
       hasListings: marketplace.length > 0,
     });
   const { shelf, close, arrivalTile, marketBack, marketLink } = useDrawerFocus(
@@ -597,9 +604,16 @@ export function GizmoDrawer({
           back={back}
           dismiss={dismiss}
         />
-        {children}
+        {!marketplaceOpen && children}
         {marketplaceOpen ? (
           <Marketplace
+            installExtension={
+              installExtension &&
+              (async (extension) => {
+                await installExtension(extension);
+                back();
+              })
+            }
             entries={marketplace}
             installed={pieces}
             requested={requested}
@@ -651,7 +665,7 @@ export function GizmoDrawer({
                 ))}
               </div>
             )}
-            {(placeable.length > 0 || tools.length === 0) && (
+            {(placeable.length > 0 || (!children && tools.length === 0)) && (
               <DrawerStatus
                 failed={failed}
                 status={status}

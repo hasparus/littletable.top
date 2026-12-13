@@ -305,13 +305,14 @@ dialog[data-gizmo-marketplace] {
 }
 
 [data-gizmo-install] {
-  margin: 15px 0 0;
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
 }
 
 [data-gizmo-install] label {
   display: block;
-  margin-bottom: 5px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -329,8 +330,50 @@ dialog[data-gizmo-marketplace] {
 
 [data-gizmo-source-input] {
   width: 100%;
+  background: var(--color-background);
+  font-size: 16px;
+  padding-inline: 12px;
 }
-
+[data-gizmo-install] p {
+  margin: 0;
+  color: var(--color-foreground-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+[data-gizmo-install] > label + p {
+  margin-top: -5px;
+}
+[data-gizmo-install] :is(input, select, button):focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+[data-extension-review] {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+[data-extension-review] legend {
+  font-weight: 650;
+}
+[data-extension-review] p {
+  margin: 4px 0 8px;
+}
+[data-extension-review] label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+}
+[data-extension-review] input {
+  width: 17px;
+  height: 17px;
+  appearance: auto;
+}
 [data-gizmo-source-input]::placeholder {
   color: var(--color-foreground-secondary);
 }
@@ -343,10 +386,24 @@ dialog[data-gizmo-marketplace] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 8px;
   font-size: 13px;
+}
+[data-gizmo-submit-actions] :is(select, span) {
+  flex: 2 1 125px;
+}
+[data-gizmo-submit-actions] button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  font-size: 14px;
+  background: var(--color-foreground);
+  color: var(--color-background);
+  border: 0;
+  padding-inline: 14px;
+}
+[data-gizmo-submit-actions] button:enabled:hover {
+  background: var(--color-foreground);
+  opacity: 0.85;
 }
 
 @media (max-width: 600px), (max-height: 590px) {
@@ -551,4 +608,73 @@ p[data-gizmo-review-source] {
 [data-tracker-floating] header button {
   min-width: 36px;
   min-height: 36px;
+}
+[data-owlbear-install] {
+  overflow-wrap: anywhere;
+}
+[data-owlbear-install] small {
+  display: block;
+  color: var(--color-foreground-secondary);
+  font-size: 12px;
+}
+[data-extension-actions] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+[data-extension-actions] select {
+  flex: 1;
+  min-width: 0;
+  background: var(--color-bg-secondary);
+  color: var(--color-foreground);
+  font-size: 13px;
+  min-height: 44px;
+}
+[data-extension-popover],
+[data-extension-notice] {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  max-width: calc(100vw - 24px);
+  max-height: 70dvh;
+  overflow: auto;
+  z-index: 34;
+}
+[data-extension-notice] {
+  background: var(--color-bg-secondary);
+  padding: 10px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+[data-extension-review] summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 8px;
+}
+
+[data-extension-stop] {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 8px 14px;
+  min-height: 44px;
+  z-index: 52;
+  background: var(--color-foreground);
+  color: var(--color-background);
+  font-size: 14px;
+  border-radius: 12px;
+}
+[data-owlbear-install] button[aria-pressed="true"] {
+  background: var(--color-bg-tertiary);
+}
+
+[data-extension-badge] {
+  display: inline-block;
+  padding: 2px 6px;
+  margin-inline: 4px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: white;
 }

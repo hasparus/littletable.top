@@ -42,11 +42,11 @@ describe("a configuration", () => {
     expect((await withEnv({})).status).toBe(200);
   });
 
-  it("limits the board policy to its configured tracker publisher", async () => {
+  it("keeps legacy tracker publishers out of the main board policy", async () => {
     const mirror = "https://extensions.test";
     const response = await withEnv({ OWLBEAR_TRACKER_ORIGIN: mirror });
     const policy = response.headers.get("Content-Security-Policy");
-    expect(policy).toContain(mirror);
+    expect(policy).not.toContain(mirror);
     expect(policy).not.toContain("initiative-tracker.owlbear.rodeo");
   });
 

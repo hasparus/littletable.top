@@ -18,7 +18,6 @@ function PracticePanel({ entry, editor }: { entry: Listing; editor: Editor }) {
       items={items}
       selected={items}
       owner
-      labels={{ add: "Add party to initiative", remove: "Remove party from initiative" }}
       update={(updates) =>
         editor.run(() => {
           for (const { id, value } of updates) practiceInitiative(editor, id, value);

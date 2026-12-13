@@ -10,6 +10,7 @@ import type { StoredText } from "./stored-text";
 
 import { boardSchema } from "../../src/board-schema";
 import { gizmoRemoval } from "../../src/gizmo-contract";
+import { sdkEvent } from "../../src/owlbear-installation";
 import { pinMessage } from "../../src/pin";
 import { type PingLine, pingMessage } from "../../src/ping";
 import { type BoardView, summonMessage } from "../../src/summon";
@@ -77,6 +78,10 @@ export function useBoardStore({
         if (gizmoRemoval.isValid(message)) removeGizmo(message.gizmoRemoved);
         if (message === "gizmos-changed" || gizmoRemoval.isValid(message))
           setGizmoRevision((value) => value + 1);
+        if (sdkEvent.isValid(message))
+          keeper.extensionEvents.dispatchEvent(
+            new CustomEvent(message.owlbear, { detail: message }),
+          );
         receive(message);
         receiveChat(message);
         if (pingMessage.isValid(message)) receivePing(message.message);

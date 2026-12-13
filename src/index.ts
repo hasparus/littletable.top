@@ -27,8 +27,9 @@ import { submitGizmo } from "./gizmo-submissions";
 import { fieldOf, type Json } from "./json";
 import { addressKey } from "./limiter";
 import { MAX_PINGS_PER_MINUTE } from "./limits";
-import { trackerCommand } from "./owlbear-installation";
-import { trackerOrigin, trackerPresentation } from "./owlbear-practice-source";
+import { owlbearFrame } from "./owlbear-frame";
+import { extensionChange, validExtension, sdkRequest } from "./owlbear-installation";
+import { trackerOrigin } from "./owlbear-practice-source";
 import {
   type Pass,
   publicKeyFrom,
@@ -302,29 +303,34 @@ async function rooms(
     );
   }
   if (action === "owlbear") {
-    if (
-      secret ||
-      board === PUBLIC_BOARD ||
-      !["GET", "PUT", "PATCH", "DELETE"].includes(request.method)
-    )
+    if (secret || board === PUBLIC_BOARD || !["GET", "POST"].includes(request.method))
       return new Response(null, { status: 404 });
     const pass = await passOf(bearer(request));
     if (pass === null) return new Response(null, { status: 403 });
-    const publisher = config.trackerPublisher ?? trackerOrigin;
-    if (
-      ["PUT", "PATCH"].includes(request.method) &&
-      request.headers.get("X-Tracker-Publisher") !== publisher
-    )
-      return new Response(null, { status: 409 });
-    if (publisher === url.origin) return new Response(null, { status: 503 });
-    const presentation = trackerPresentation(request.headers.get("X-Tracker-Presentation"));
-    const command = trackerCommand(request.method, presentation);
-    if (!command) return new Response(null, { status: 400 });
-    const state = await room.owlbearTracker(pass, publisher, command);
+    if (url.searchParams.has("sdk")) {
+      const message = await readJson(request, sdkRequest, 16_384);
+      if (message instanceof Response) return message;
+      const result = await room.extensionMessage(
+        pass,
+        config.trackerPublisher ?? trackerOrigin,
+        message,
+      );
+      return result instanceof Response ? result : new Response(null, { status: result });
+    }
+    const command =
+      request.method === "GET"
+        ? ({ kind: "read" } as const)
+        : await readJson(request, extensionChange, 8192);
+    if (command instanceof Response) return command;
+    if (command.kind === "install" && !validExtension(command.extension, url.origin))
+      return new Response(null, { status: 400 });
+    const state = await room.owlbearExtensions(
+      pass,
+      config.trackerPublisher ?? trackerOrigin,
+      command,
+    );
     if (state === "uninstalled") return new Response(null, { status: 409 });
-    return state === "forbidden"
-      ? new Response(null, { status: 403 })
-      : answer({ ...state, publisher });
+    return state === "forbidden" ? new Response(null, { status: 403 }) : answer(state);
   }
   if (action === "gizmos" || action === "gizmo-requests") {
     const remove = action === "gizmos" && request.method === "DELETE";
@@ -504,6 +510,7 @@ async function routeRequest(request: Request, env: Env, ctx?: ExecutionContext):
   const moved = aliasRedirect(request, config.hosts);
   if (moved !== null) return moved;
   const { pathname } = new URL(request.url);
+  if (pathname === "/owlbear-frame") return owlbearFrame(request);
   if (pathname === "/gizmo-frame" || pathname === "/gizmo-render")
     return gizmoFrame(request, pathname === "/gizmo-render");
   if (ROOMS.test(pathname)) return rooms(request, env, config, verifiers, ctx);
