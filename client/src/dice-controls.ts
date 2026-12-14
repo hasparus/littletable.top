@@ -5,6 +5,7 @@ import type { Pose } from "./dice-renderer";
 import { flickReach, FLICK_SPEED, liftedRotation, type Tray } from "./dice-physics";
 import { diceScreen } from "./dice-renderer";
 
+const SHORT_PRESS_MS = 300;
 const DRAG_THRESHOLD = 4;
 const SPEED_SAMPLE_MS = 100;
 const clamp = (value: number, reach = 1) => Math.max(-reach, Math.min(value, reach));
@@ -15,6 +16,7 @@ type Grip = {
   original: Pose;
   pointer: number;
   samples: Sample[];
+  started: number;
   x: number;
   y: number;
 };
@@ -27,6 +29,7 @@ export function addDieControl(
   height: number,
   redraw: () => void,
   label: string,
+  dismiss: () => void,
   reroll: (launch?: DiceLaunch) => Promise<boolean>,
 ) {
   const screen = () => diceScreen(host.clientWidth, host.clientHeight, tray);
@@ -75,7 +78,11 @@ export function addDieControl(
   function finish(event: PointerEvent, held: Grip) {
     move(event, held);
     grip = null;
-    if (!held.moved || !lifted) return;
+    if (!held.moved) {
+      if (event.timeStamp - held.started <= SHORT_PRESS_MS) dismiss();
+      return;
+    }
+    if (!lifted) return;
     const [x, , z] = lifted.position;
     const recent = held.samples[0];
     const [pointerX, , pointerZ] = held.samples.at(-1)!.position;
@@ -107,6 +114,7 @@ export function addDieControl(
       original,
       pointer: event.pointerId,
       samples: [{ at: event.timeStamp, position: pointer }],
+      started: event.timeStamp,
       x: event.clientX,
       y: event.clientY,
     };

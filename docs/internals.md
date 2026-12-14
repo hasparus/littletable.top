@@ -240,6 +240,13 @@ clients simulate the same bodies in one tray. The room records the faces
 when the dice stop. Later collisions can move those dice without changing
 the recorded result.
 
+Each die leaves the tray one minute after its throw. Later throws do not
+extend that minute for other dice. A short press on a resting die hides it
+for that viewer until reload or expiry. The die still participates in shared
+collisions. Moving at least 4 CSS pixels starts a drag, even if the pointer
+returns to its starting point. A stationary hold longer than 300 ms does
+nothing. Keyboard activation still rerolls the die.
+
 A flick starts locally on release. The die's prior seed and index determine
 its next spin, so another player's throw cannot consume it. This makes
 flicks predictable. Only the room can confirm a pickup and publish a result.
