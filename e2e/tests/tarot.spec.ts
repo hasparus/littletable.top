@@ -38,6 +38,24 @@ async function deckFace(page: Page, action: "prepare" | "warm", previousFace?: s
   return deckPrepared.validate(await reply.json()).face;
 }
 
+async function interruptPickup(page: Page, center: { x: number; y: number }, warmed: string) {
+  const interrupted = deckFace(page, "prepare");
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  expect(await interrupted).toBe(warmed);
+  await page.route("**/deck", (route) =>
+    route.request().postDataJSON().action === "cancel" ? route.abort() : route.continue(),
+  );
+  const lost = page.waitForEvent(
+    "requestfailed",
+    (request) => request.url().endsWith("/deck") && request.postDataJSON().action === "cancel",
+  );
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await lost;
+  await page.unroute("**/deck");
+}
+
 function faceLoaded(page: Page, face: string) {
   return page.evaluate(
     (src) =>
@@ -303,6 +321,8 @@ test("the owner warms each top card and a loose back reveals the same face after
     const warmed = await firstWarm;
     await expect.poll(() => faceLoaded(page, warmed)).toBe(true);
     await expect(stack.locator("[data-deck-base]")).toHaveText("78");
+    await interruptPickup(page, center, warmed);
+
     const prepared = deckFace(page, "prepare");
     const nextWarm = deckFace(page, "warm", warmed);
     await dragCard(

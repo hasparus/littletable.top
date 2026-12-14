@@ -26,7 +26,7 @@ type Drawing = {
   set: (id: TLRecord["id"], record: TLRecord) => void;
   values: () => Iterable<TLRecord>;
 };
-type Reservation = { id: string; page: TLPageId; until: number };
+type Reservation = { player?: string; id: string; page: TLPageId; until: number };
 type StackState = {
   install: string;
   remaining: number[];
@@ -400,11 +400,38 @@ function closedPickup(state: StackState, id: string) {
   return [...(state.closed ?? []).filter((closed) => closed !== id), id].slice(-RECENT_DRAWS);
 }
 
+function nextPickup(
+  state: StackState,
+  command: DeckPrepare | DeckDeal | DeckCancel,
+  player: string,
+) {
+  const { id, page } = command;
+  const held = state.reservation;
+  const same = held?.id === id;
+  if (same && (held.page !== page || (held.player !== undefined && held.player !== player)))
+    return null;
+
+  if (command.action === "cancel")
+    return { closed: closedPickup(state, id), reservation: same ? undefined : held };
+
+  if (state.closed?.includes(id)) return null;
+  if (command.action === "draw" && command.prepared && !same) return null;
+  const now = Date.now();
+  if (held && !same && held.player !== player && held.until > now) return null;
+
+  return {
+    closed: held && !same ? closedPickup(state, held.id) : state.closed,
+    reservation:
+      command.action === "prepare" ? { id, page, player, until: now + PICKUP_TIMEOUT } : undefined,
+  };
+}
+
 function prepareDeck(
   drawing: Drawing,
   storage: Decks,
   resolve: ResolvePackage,
   command: DeckPrepare | T.TypeOf<typeof deckWarm>,
+  player: string,
 ) {
   const { deck, page } = command;
   const state = stackState(storage, deck);
@@ -436,36 +463,29 @@ function prepareDeck(
     return card ? { face: card.src } : null;
   }
 
-  if (state.closed?.includes(id)) return null;
-  const at = Date.now();
-  const previous = state.reservation;
-  if (previous && previous.until > at && (previous.id !== id || previous.page !== page))
-    return null;
+  const pickup = nextPickup(state, command, player);
+  if (!pickup) return null;
   const remaining =
     state.remaining.length === 0 ? shuffledCards(manifest.cards.length) : state.remaining;
   const card = manifest.cards[remaining.at(-1)!];
   if (!card) return null;
-  storage.set(deckKey(deck), {
-    ...state,
-    closed: previous && previous.id !== id ? closedPickup(state, previous.id) : state.closed,
-    remaining,
-    reservation: { id, page, until: at + PICKUP_TIMEOUT },
-  });
+  storage.set(deckKey(deck), { ...state, ...pickup, remaining });
   return { face: card.src };
 }
 
-function cancelPickup(storage: Decks, resolve: ResolvePackage, command: DeckCancel) {
-  const { deck, id, page } = command;
+function cancelPickup(
+  storage: Decks,
+  resolve: ResolvePackage,
+  command: DeckCancel,
+  player: string,
+) {
+  const { deck, id } = command;
   const state = stackState(storage, deck);
   if (!state || !resolve(state.install)) return null;
-  const { reservation } = state;
-  if (reservation?.id === id && reservation.page !== page) return null;
   if (state.recent.some((entry) => entry.id === id)) return { cancelled: true as const };
-  storage.set(deckKey(deck), {
-    ...state,
-    closed: closedPickup(state, id),
-    reservation: reservation?.id === id ? undefined : reservation,
-  });
+  const pickup = nextPickup(state, command, player);
+  if (!pickup) return null;
+  storage.set(deckKey(deck), { ...state, ...pickup });
   return { cancelled: true as const };
 }
 
@@ -639,7 +659,13 @@ function flipDeck(drawing: Drawing, storage: Decks, resolve: ResolvePackage, com
   return response;
 }
 
-function drawDeck(drawing: Drawing, storage: Decks, resolve: ResolvePackage, command: DeckDeal) {
+function drawDeck(
+  drawing: Drawing,
+  storage: Decks,
+  resolve: ResolvePackage,
+  command: DeckDeal,
+  player: string,
+) {
   const { deck, id, language, page } = command;
   const state = stackState(storage, deck);
   if (!state) return null;
@@ -647,11 +673,8 @@ function drawDeck(drawing: Drawing, storage: Decks, resolve: ResolvePackage, com
   if (found?.manifest.kind !== "deck") return null;
   const previous = priorDeal(drawing, storage, resolve, state, deck, id);
   if (previous) return previous;
-  const { reservation } = state;
-  const live = reservation !== undefined && reservation.until > Date.now();
-  const reserved = reservation?.id === id && reservation.page === page;
-  if ((live && !reserved) || (command.prepared && !reserved) || state.closed?.includes(id))
-    return null;
+  const pickup = nextPickup(state, command, player);
+  if (!pickup) return null;
   const game = playableDeck(drawing, found, deck, page);
   if (!game) return null;
   const { stack, placement, manifest } = game;
@@ -720,16 +743,7 @@ function drawDeck(drawing: Drawing, storage: Decks, resolve: ResolvePackage, com
     : { card: card.id, name, width: card.width };
   const recent = [...state.recent, { id, reveal }].slice(-RECENT_DRAWS);
   const grids = grid === undefined ? state.grids : { ...state.grids, [page]: grid };
-  const closed =
-    reservation && reservation.id !== id ? closedPickup(state, reservation.id) : state.closed;
-  storage.set(deckKey(deck), {
-    ...state,
-    closed,
-    grids,
-    recent,
-    remaining,
-    reservation: undefined,
-  });
+  storage.set(deckKey(deck), { ...state, ...pickup, grids, recent, remaining });
   return reveal;
 }
 
@@ -738,17 +752,18 @@ export function changeDeck(
   storage: Decks,
   resolve: ResolvePackage,
   command: DeckCommand,
+  player: string,
 ) {
   switch (command.action) {
     case "place":
       return placeDeck(drawing, storage, resolve, command);
     case "draw":
-      return drawDeck(drawing, storage, resolve, command);
+      return drawDeck(drawing, storage, resolve, command, player);
     case "warm":
     case "prepare":
-      return prepareDeck(drawing, storage, resolve, command);
+      return prepareDeck(drawing, storage, resolve, command, player);
     case "cancel":
-      return cancelPickup(storage, resolve, command);
+      return cancelPickup(storage, resolve, command, player);
     case "flip":
       return flipDeck(drawing, storage, resolve, command);
   }
