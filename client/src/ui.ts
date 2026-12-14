@@ -49,6 +49,9 @@ export type BoardUi = {
   typing: boolean;
 };
 
+/** Paint the shared page color below both editors, even when their order changes. */
+export const BackgroundSlot = createContext<HTMLElement | null>(null);
+
 export const BoardUiContext = createContext<BoardUi | null>(null);
 
 export function useBoardUi(): BoardUi {

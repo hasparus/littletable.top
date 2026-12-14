@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   type Editor,
@@ -13,15 +13,12 @@ import {
 
 import { isBoardColor, PALETTE } from "../../src/board-palette";
 import { isSecretLayer } from "../../src/secret-layer";
-import { useBoardUi } from "./ui";
+import { BackgroundSlot, useBoardUi } from "./ui";
 
 function boardColor(editor: Editor) {
   const color = editor.getDocumentSettings().meta.backgroundColor;
   return isBoardColor(color) ? color : "default";
 }
-
-/** Paint the shared page color below both editors, even when their order changes. */
-export const BackgroundSlot = createContext<HTMLElement | null>(null);
 
 export function BoardBackground() {
   const slot = useContext(BackgroundSlot);

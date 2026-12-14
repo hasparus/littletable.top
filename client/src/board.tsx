@@ -5,10 +5,8 @@ import { atom, type Editor, useValue } from "tldraw";
 import type { Language } from "../settings";
 import type { PublicLanding } from "./public-landing";
 import type { Jump } from "./search-layer";
-import type { Panel } from "./ui";
 
 import { KEY_OF } from "../../src/text-result";
-import { BackgroundSlot } from "./board-background";
 import { BoardLoading } from "./board-loading";
 import { BoardNameProvider } from "./board-name";
 import { BoardShare } from "./board-share";
@@ -34,6 +32,7 @@ import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 import { StoredText } from "./stored-text";
 import { textEngines } from "./text-support";
+import { BackgroundSlot, type Panel } from "./ui";
 
 type Stage =
   | { ending: Ending; exit: Exit; kind: "ended" }
