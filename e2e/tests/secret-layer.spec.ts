@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 
 import { boardAt, STANDALONE } from "../ports";
 import {
-  closeSheet,
   joinAs,
   onBoard,
   openSheet,
@@ -66,24 +65,18 @@ test("the owner can write over the shared board without sharing the note, and se
   await expect(onBoard(guest, privateText)).toHaveCount(0);
 
   const secondTab = await owner.context().newPage();
-  const secretSockets: string[] = [];
-  secondTab.on("websocket", (socket) => {
-    if (socket.url().includes("/secret/connect")) secretSockets.push(socket.url());
-  });
   await secondTab.goto(owner.url());
   const secondToggle = secondTab.getByRole("button", { name: "Secret layer" });
+  await expect(onBoard(secondTab, privateText)).toBeVisible();
+  await expect(secondToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    secondTab.locator("[inert]").getByText(privateText, { exact: true }).first(),
+  ).toBeVisible();
   const field = secondTab.getByRole("combobox", { name: "Search the board" });
   const options = secondTab.getByRole("listbox", { name: "Results" }).getByRole("option");
-  // WARNING: The list is read when search opens, so reopen it until the other tab's note is saved.
-  await expect(async () => {
-    if (await sheet(secondTab, "Search").isVisible()) await closeSheet(secondTab, "Search");
-    await openSheet(secondTab, "Search");
-    await field.fill("ambush");
-    await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u], {
-      timeout: 2000,
-    });
-  }).toPass();
-  expect(secretSockets).toHaveLength(0);
+  await openSheet(secondTab, "Search");
+  await field.fill("ambush");
+  await expect(options).toHaveText([/^An ambush just past the bridge\s*Secret layer$/u]);
   await options.first().click();
   await expect(sheet(secondTab, "Search")).toBeHidden();
   await expect(secondToggle).toHaveAttribute("aria-pressed", "true");
@@ -97,7 +90,7 @@ test("the owner can write over the shared board without sharing the note, and se
   await expect(secondToggle).toHaveAttribute("aria-pressed", "false");
   await expect(secondTab.getByRole("img", { name: `Found: ${sharedText}` })).toBeVisible();
   await expect(secondTab.getByRole("button", { exact: true, name: "Search" })).toBeFocused();
-  await expect(onBoard(secondTab, privateText)).not.toBeVisible();
+  await expect(onBoard(secondTab, privateText)).toBeVisible();
 
   const hand = owner.getByTestId("tools.hand");
   await hand.click();
@@ -106,7 +99,7 @@ test("the owner can write over the shared board without sharing the note, and se
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect.poll(canUndo).toBe(true);
   await expect(onBoard(owner, sharedText)).toBeVisible();
-  await expect(onBoard(owner, privateText)).not.toBeVisible();
+  await expect(onBoard(owner, privateText)).toBeVisible();
   await guest.reload();
   await expect(onBoard(guest, sharedText)).toBeVisible();
   await expect(onBoard(guest, privateText)).toHaveCount(0);
@@ -131,6 +124,7 @@ test("the owner can write over the shared board without sharing the note, and se
     editor.setCurrentPage(editor.getPages().find((page) => page.name === name)!.id);
   });
   await toggle.click();
+  await expect(onBoard(owner, privateText)).not.toBeVisible();
   await expect(owner.getByText("The secret layer has reached its page limit.")).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await owner.getByRole("button", { name: "Open private pages" }).click();
@@ -183,4 +177,33 @@ test("switching layers stops the rest of an in-progress file drop", async ({ pag
     return { pages: editor.getPages().length, shapes: editor.getCurrentPageShapes().length };
   });
   expect(shared).toEqual({ pages: 1, shapes: 0 });
+});
+
+test("switching layers preserves the chat draft and immediately accepts trackpad pans", async ({
+  page,
+}) => {
+  await page.goto(`${STANDALONE}/boards`);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await signInAs(page, "Storyteller");
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page).toHaveURL(boardAt(STANDALONE));
+  const toggle = page.getByRole("button", { name: "Secret layer" });
+  const button = page.getByRole("button", { name: "Chat", exact: true });
+  const chat = await openSheet(page, "Chat");
+  const input = chat.getByRole("textbox", { name: "Message" });
+  await input.fill("Ready to cross?");
+  const position = await button.boundingBox();
+  for (const pressed of ["true", "false"]) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", pressed);
+    await expect(input).toHaveValue("Ready to cross?");
+    await expect(input).toBeVisible();
+    expect(await button.boundingBox()).toEqual(position);
+    await reachEditor(page);
+    const cameraX = () => page.evaluate(() => globalThis.__editor.getCamera().x);
+    const before = await cameraX();
+    await page.mouse.move(300, 250);
+    await page.mouse.wheel(90, 0);
+    await expect.poll(cameraX).not.toBe(before);
+  }
 });

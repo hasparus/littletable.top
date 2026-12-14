@@ -11,6 +11,8 @@ export function carryTool(from: Editor, to: Editor) {
     stylesForNextShape: state.stylesForNextShape,
   });
   to.setCurrentTool(tool);
+  // WARNING: Wheel gestures need editor focus even while the layer button owns DOM focus.
+  to.focus({ focusContainer: false });
 }
 
 export function openOverlay(shared: Editor, secret: Editor) {
@@ -25,17 +27,17 @@ export function openOverlay(shared: Editor, secret: Editor) {
   return true;
 }
 
-export function alignLayers(shared: Editor, secret: Editor) {
-  const container = shared.getContainer();
-  const stop = react("align shared canvas", () => {
-    const page = secret.getCurrentPageId();
-    const visible = shared.getPage(page) !== undefined;
+export function alignLayers(front: Editor, backdrop: Editor) {
+  const container = backdrop.getContainer();
+  const stop = react("align backdrop canvas", () => {
+    const page = front.getCurrentPageId();
+    const visible = backdrop.getPage(page) !== undefined;
     container.style.visibility = visible ? "" : "hidden";
     if (!visible) return;
-    if (page !== shared.getCurrentPageId()) {
-      shared.run(() => shared.setCurrentPage(page), { history: "ignore" });
+    if (page !== backdrop.getCurrentPageId()) {
+      backdrop.run(() => backdrop.setCurrentPage(page), { history: "ignore" });
     }
-    shared.setCamera(secret.getCamera(), { immediate: true });
+    backdrop.setCamera(front.getCamera(), { immediate: true });
   });
   return () => {
     stop();

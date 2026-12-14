@@ -170,7 +170,7 @@ body:has([data-landing-preview]) {
     animation: surface-enter 150ms var(--surface-ease);
   }
 
-  [data-board-shell] [role="dialog"][data-entering] {
+  [data-board-layout] [role="dialog"][data-entering] {
     transform-origin: center bottom;
     animation: surface-enter 180ms var(--surface-ease);
   }

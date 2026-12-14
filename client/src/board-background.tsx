@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   type Editor,
   react,
@@ -19,7 +20,11 @@ function boardColor(editor: Editor) {
   return isBoardColor(color) ? color : "default";
 }
 
+/** Paint the shared page color below both editors, even when their order changes. */
+export const BackgroundSlot = createContext<HTMLElement | null>(null);
+
 export function BoardBackground() {
+  const slot = useContext(BackgroundSlot);
   const mode = useColorMode();
   const editor = useEditor();
   const color = useValue("board background", () => boardColor(editor), [editor]);
@@ -41,13 +46,14 @@ export function BoardBackground() {
       });
     });
   }, [editor]);
-  return (
+  const background = (
     <div
       className="size-full"
       data-board-background={color}
       style={{ backgroundColor: PALETTE[color][mode] }}
     />
   );
+  return slot ? createPortal(background, slot) : background;
 }
 
 export function BoardBackgroundMenu() {

@@ -43,6 +43,21 @@
   touch-action: pan-x pan-y;
 }
 
+[data-board-shell][data-foreground] {
+  z-index: 1;
+}
+
+[data-frosted] {
+  pointer-events: none;
+  filter: blur(7px);
+  opacity: 0.4;
+}
+
+/* Leave out the inactive editor's grid, selection and handles. */
+[data-frosted] .tl-canvas > :not(.tl-shapes, .tl-svg-context) {
+  display: none;
+}
+
 [data-board-import-track]:not([aria-valuenow]) > div {
   margin-inline-start: 35%;
 }
@@ -91,6 +106,7 @@
 }
 
 [data-board-layout] {
+  --tl-color-background: var(--color-background);
   --board-left: max(var(--board-gutter), env(safe-area-inset-left));
   --board-right: max(var(--board-gutter), env(safe-area-inset-right));
   --board-bottom-gap: 8px;
@@ -393,7 +409,7 @@
   display: flex;
   gap: 4px;
   position: fixed;
-  z-index: 20;
+  z-index: 45;
   inset: var(--board-top) var(--board-right) auto auto;
 }
 

@@ -21,7 +21,7 @@ async function newBoard(page: Page, owner: string) {
 }
 
 async function pasteLink(page: Page, link: string) {
-  await page.getByTestId("canvas").focus();
+  await page.locator("[data-board-editor]:not([inert])").getByTestId("canvas").focus();
   // WARNING: Headless Chromium does not paste from its clipboard on Ctrl+V. Dispatch the paste event with the link.
   await page.evaluate((text) => {
     const data = new DataTransfer();
