@@ -1,5 +1,6 @@
 import {
   type Dispatch,
+  Fragment,
   type RefObject,
   type SetStateAction,
   useEffect,
@@ -15,6 +16,7 @@ import type { ExtensionSession } from "./owlbear-session";
 
 import { fieldOf, type Json } from "../../src/json";
 import { type Installation, extensionUrl, sdkEvent } from "../../src/owlbear-installation";
+import { Icon } from "./icons";
 import {
   sdkPayload,
   type SdkPayload,
@@ -58,6 +60,12 @@ const iconFilter = z.object({
 const menuEntry = z.object({
   id: z.string().max(160),
   icons: z.array(z.object({ label: z.string().max(100), filter: iconFilter.optional() })).max(32),
+  embed: z
+    .object({
+      url: z.string().min(1).max(2048),
+      height: z.number().positive().max(10_000).optional(),
+    })
+    .optional(),
 });
 
 function matches(item: TrackerItem, filters: z.infer<typeof keyFilter>[]) {
@@ -114,6 +122,11 @@ type BoardPanel = {
   pages: ExtensionPage[];
   setPages: Dispatch<SetStateAction<ExtensionPage[]>>;
 };
+function pageUrl(board: BoardPanel, path: string) {
+  const source = new URL(board.entry.source);
+  const url = extensionUrl(new URL(path, source).href, location.origin);
+  return url?.origin === source.origin ? url.href : null;
+}
 function pageCommand(board: BoardPanel, op: string, data: SdkPayload) {
   const { id } = identity.parse(data);
   const { pages, setPages } = board;
@@ -122,10 +135,9 @@ function pageCommand(board: BoardPanel, op: string, data: SdkPayload) {
     case "OBR_MODAL_OPEN":
     case "OBR_POPOVER_OPEN": {
       const request = requestPage.parse(data);
-      const url = extensionUrl(new URL(request.url, board.entry.source).href, location.origin);
-      if (!url || url.origin !== new URL(board.entry.source).origin || pages.length >= 4)
-        return null;
-      const next = { ...request, url: url.href, modal: op === "OBR_MODAL_OPEN" };
+      const url = pageUrl(board, request.url);
+      if (!url || pages.length >= 4) return null;
+      const next = { ...request, url, modal: op === "OBR_MODAL_OPEN" };
       setPages((prev) => [...prev.filter((p) => p.id !== id), next].slice(0, 4));
       break;
     }
@@ -214,7 +226,7 @@ function useSessionEvents(
     [editor, sessionId],
   );
   const player = { ...session?.player, selection: selected.map((item) => itemId(item, sessionId)) };
-  useSdkEvent(port, "OBR_SCENE_LOCAL_EVENT_CHANGE", "items", session?.drawings);
+  useSdkEvent(port, "OBR_SCENE_LOCAL_EVENT_CHANGE", "items", session?.localItems);
   const grid = useValue(
     "Extension grid settings",
     () => (sessionId ? gridSettings(editor, sessionId) : null),
@@ -237,9 +249,19 @@ type PanelProps = {
   owner: boolean;
   board?: BoardPanel;
   hidden?: boolean;
+  embedded?: boolean;
   page?: ExtensionPage;
 };
-function usePanelBridge({ editor, entry, items, selected, update, owner, board }: PanelProps) {
+function usePanelBridge({
+  editor,
+  entry,
+  items,
+  selected,
+  update,
+  owner,
+  board,
+  embedded,
+}: PanelProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [port, setPort] = useState<MessagePort>();
   const ref = useId();
@@ -316,6 +338,12 @@ function usePanelBridge({ editor, entry, items, selected, update, owner, board }
         return {};
       case "OBR_CONTEXT_MENU_CREATE": {
         const menu = menuEntry.parse(data);
+        if (menu.embed) {
+          if (!board || embedded) return null;
+          const url = pageUrl(board, menu.embed.url);
+          if (!url) return null;
+          menu.embed.url = url;
+        }
         setMenus((prev) => [...prev.filter((m) => m.id !== menu.id), menu].slice(0, 16));
         return {};
       }
@@ -404,6 +432,8 @@ export function TrackerPanel(props: PanelProps) {
     usePanelBridge(props);
   const controls = (
     <PanelControls
+      key={JSON.stringify(selected.map((item) => item.id))}
+      board={board}
       tools={tools}
       menus={menus}
       selected={selected}
@@ -435,7 +465,7 @@ export function TrackerPanel(props: PanelProps) {
             ready();
             return;
           }
-          setPort(connectRelay(event.currentTarget, target.href));
+          setPort(connectRelay(event.currentTarget, target.href, board.entry.source));
         }}
       />
       {notice && <output data-extension-notice>{notice.message}</output>}
@@ -453,6 +483,7 @@ export function TrackerPanel(props: PanelProps) {
 }
 
 function PanelControls({
+  board,
   tools,
   menus,
   selected,
@@ -462,6 +493,7 @@ function PanelControls({
   post,
   external,
 }: {
+  board?: BoardPanel;
   tools: ReturnType<typeof useExtensionTools>;
   menus: z.infer<typeof menuEntry>[];
   selected: TrackerItem[];
@@ -471,6 +503,9 @@ function PanelControls({
   post: (id: string, data: SdkPayload) => void;
   external: (item: TrackerItem) => Omit<TrackerItem, "id"> & { id: string };
 }) {
+  const [expanded, setExpanded] = useState<z.infer<typeof menuEntry>>();
+  if (expanded && (!menus.includes(expanded) || !menuLabel(expanded, selected, owner)))
+    setExpanded(undefined);
   return (
     <>
       {tools.buttons.map(({ button, label, pressed }) => (
@@ -487,25 +522,54 @@ function PanelControls({
       {menus.map((menu) => {
         const label = menuLabel(menu, selected, owner);
         if (!label) return null;
+        const { embed } = menu;
         return (
-          <button
-            key={menu.id}
-            type="button"
-            data-gizmo-market-action
-            disabled={selected.length === 0}
-            onClick={() =>
-              post("OBR_CONTEXT_MENU_EVENT_CLICK", {
-                id: menu.id,
-                elementId: "party",
-                context: {
-                  items: selected.map(external),
-                  selectionBounds: selectionBounds(editor, selected, items),
-                },
-              })
-            }
-          >
-            {label}
-          </button>
+          <Fragment key={menu.id}>
+            <button
+              type="button"
+              data-gizmo-market-action
+              aria-expanded={embed && expanded === menu}
+              disabled={selected.length === 0}
+              onClick={() => {
+                if (embed) setExpanded(expanded === menu ? undefined : menu);
+                post("OBR_CONTEXT_MENU_EVENT_CLICK", {
+                  id: menu.id,
+                  elementId: "party",
+                  context: {
+                    items: selected.map(external),
+                    selectionBounds: selectionBounds(editor, selected, items),
+                  },
+                });
+              }}
+            >
+              {label}
+              {embed && <Icon name="ChevronDown" className="size-4" />}
+            </button>
+            {board && embed && expanded === menu && (
+              <TrackerPanel
+                key={embed.url}
+                embedded
+                entry={{
+                  name: label,
+                  origin: new URL(embed.url).origin,
+                  panel: embed.url,
+                  width: 300,
+                }}
+                page={{
+                  id: menu.id,
+                  url: embed.url,
+                  modal: false,
+                  width: 300,
+                  height: Math.min(700, embed.height ?? 320),
+                }}
+                board={board}
+                editor={editor}
+                owner={owner}
+                items={items}
+                selected={selected}
+              />
+            )}
+          </Fragment>
         );
       })}
     </>

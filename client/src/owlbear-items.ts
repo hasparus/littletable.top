@@ -1,4 +1,12 @@
-import { createShapeId, type Editor, type TLGeoShape, type TLShapeId, toRichText } from "tldraw";
+import {
+  createShapeId,
+  type Editor,
+  type TLGeoShape,
+  type TLImageShape,
+  type TLShape,
+  type TLShapeId,
+  toRichText,
+} from "tldraw";
 
 import type { Installation } from "../../src/owlbear-installation";
 import type { SdkPayload } from "./owlbear-extension";
@@ -60,18 +68,21 @@ export function itemId(item: TrackerItem, id?: string) {
   return prefix && item.id.startsWith(prefix) ? item.id.slice(prefix.length) : item.id;
 }
 
+export function isScenePiece(editor: Editor, token: TLShape): token is TLGeoShape | TLImageShape {
+  return (
+    (token.type === "geo" || token.type === "image") &&
+    !token.meta.owlbearInitiativePanel &&
+    !token.meta.gizmo &&
+    !token.meta.deckId &&
+    !editor.isShapeHidden(token)
+  );
+}
+
 export function sceneItems(editor: Editor, entry: Installation, owner: boolean) {
   const selectedIds = new Set(owner || entry.access.scene ? editor.getSelectedShapeIds() : []);
   const items: TrackerItem[] = [];
   for (const token of editor.getCurrentPageShapesSorted()) {
-    if (
-      (token.type !== "geo" && token.type !== "image") ||
-      token.meta.owlbearInitiativePanel ||
-      token.meta.gizmo ||
-      token.meta.deckId ||
-      editor.isShapeHidden(token)
-    )
-      continue;
+    if (!isScenePiece(editor, token)) continue;
     const value = initiativeValue.safeParse(token.meta[trackerKey]).data;
     if (!entry.access.scene && !value && !selectedIds.has(token.id)) continue;
     const name = (
@@ -84,7 +95,7 @@ export function sceneItems(editor: Editor, entry: Installation, owner: boolean) 
     const actor = {
       id: token.id,
       type: created ? "SHAPE" : "IMAGE",
-      layer: created ? "DRAWING" : "CHARACTER",
+      layer: token.meta.owlbearMap === true ? "MAP" : created ? "DRAWING" : "CHARACTER",
       shapeType: created
         ? Object.entries(shapes).find(([, geo]) => geo === token.props.geo)?.[0]
         : undefined,
@@ -104,7 +115,12 @@ export function sceneItems(editor: Editor, entry: Installation, owner: boolean) 
   return {
     items,
     selected: items
-      .filter((actor) => selectedIds.has(actor.id) && !editor.isShapeOrAncestorLocked(actor.id))
+      .filter(
+        (actor) =>
+          selectedIds.has(actor.id) &&
+          (!editor.isShapeOrAncestorLocked(actor.id) ||
+            (owner && entry.access.edit && actor.layer === "MAP")),
+      )
       .slice(0, 128),
   };
 }
@@ -124,22 +140,20 @@ export function changeItems(
   const actors = new Map(items.map((item) => [itemId(item, entry?.id), item]));
   const editable = owner && entry?.access.edit;
   if (editor.getIsReadonly()) return null;
-  function find(id: string) {
+  function find(id: string, metadataOnly = false) {
     const actor = actors.get(id);
     const token = actor && editor.getShape(actor.id);
     if (
       !actor ||
       !token ||
-      editor.isShapeOrAncestorLocked(token) ||
-      editor.isShapeHidden(token) ||
-      token.meta.gizmo ||
-      token.meta.deckId ||
-      token.meta.owlbearInitiativePanel ||
-      editor.getAncestorPageId(token) !== editor.getCurrentPageId() ||
-      (token.type !== "image" && token.type !== "geo")
+      !isScenePiece(editor, token) ||
+      editor.getAncestorPageId(token) !== editor.getCurrentPageId()
     )
       throw new Error("Piece unavailable");
-    return { actor, token };
+    const locked = editor.isShapeOrAncestorLocked(token);
+    if (locked && !(metadataOnly && editable && token.meta.owlbearMap === true))
+      throw new Error("Piece locked");
+    return { actor, token, locked };
   }
   if (op === "OBR_SCENE_ITEMS_DELETE_ITEMS") {
     if (!owner || !entry?.access.delete) return null;
@@ -175,7 +189,7 @@ export function changeItems(
     const changes = updates
       .filter((item) => Object.keys(item).some((key) => key !== "id" && key !== "type"))
       .map(({ id, type, metadata: meta, ...props }) => {
-        const { actor, token } = find(id);
+        const { actor, token, locked } = find(id, !!meta && Object.keys(props).length === 0);
         const value = initiativeValue.optional().parse(meta?.[trackerKey]);
         const extra = Object.fromEntries(
           Object.entries(meta ?? {}).filter(([key]) => key !== trackerKey),
@@ -190,6 +204,7 @@ export function changeItems(
         return {
           id: token.id,
           value,
+          locked,
           shape: {
             id: token.id,
             type: token.type,
@@ -201,12 +216,24 @@ export function changeItems(
               ...(name !== undefined &&
                 (token.type === "geo" ? { richText: toRichText(name) } : { altText: name })),
             },
-            meta: meta && { [trackerKey]: value, ...(editable && { ["obr:" + entry.id]: extra }) },
+            meta: meta && {
+              ...(!locked &&
+                (value || actor.metadata[trackerKey]) && { [trackerKey]: value ?? null }),
+              ...(editable && { ["obr:" + entry.id]: extra }),
+            },
           },
         };
       });
     if (practice) practice(changes);
-    else editor.updateShapes(changes.map((change) => change.shape));
+    else {
+      const lockedMetadata = changes
+        .filter((change) => change.locked)
+        .map(({ shape: { id, type, meta } }) => ({ id, type, meta }));
+      editor.updateShapes(changes.filter((change) => !change.locked).map((change) => change.shape));
+      // WARNING: Only scoped extension metadata may bypass a map lock.
+      if (lockedMetadata.length > 0)
+        editor.run(() => editor.updateShapes(lockedMetadata), { ignoreShapeLock: true });
+    }
   } else return null;
   return {};
 }

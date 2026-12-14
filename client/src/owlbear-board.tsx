@@ -7,9 +7,12 @@ import type { PassKeeper } from "./bootstrap";
 import type { LocalDrawing } from "./owlbear-local";
 
 import { trackerPresentation } from "../../src/owlbear-practice-source";
+import { Icon } from "./icons";
+import { EffectLayer } from "./owlbear-effects";
 import { extensionState } from "./owlbear-extension";
 import { gridSettings } from "./owlbear-grid";
 import { sceneItems } from "./owlbear-items";
+import { MapControls } from "./owlbear-maps";
 import { placeTrackerWindow, removeTrackerWindow } from "./owlbear-placement";
 import { readFog } from "./owlbear-scene";
 import { useExtensionSession } from "./owlbear-session";
@@ -260,6 +263,8 @@ function ExtensionRuntime({
       />
     );
   }
+  const drawings = session.localItems.filter((item) => item.type === "SHAPE");
+  const effects = session.localItems.filter((item) => item.type === "EFFECT");
   const destination = state.presentation === "board" ? anchor : slot;
   if (!session.ready)
     return <ActionStatus session={session} slot={destination ?? slot} error={labels.error} />;
@@ -280,7 +285,10 @@ function ExtensionRuntime({
           destination && createPortal(action, destination)
         ))}
       {state.access.background && state.background && panel(state.background, true)}
-      {session.drawings.length > 0 && <LocalLayer editor={editor} items={session.drawings} />}
+      {drawings.length > 0 && <LocalLayer editor={editor} items={drawings} />}
+      {effects.length > 0 && (
+        <EffectLayer editor={editor} items={items} effects={effects} id={state.id} />
+      )}
       {pages.map((page) =>
         page.modal ? (
           <TrackerFloating
@@ -351,17 +359,22 @@ function Management({ editor, keeper, state, changed }: BoardProps) {
           <option value="floating">{labels.floating}</option>
         </select>
       )}
+      <small>{new URL(source).host}</small>
       <button
         type="button"
-        data-gizmo-market-action
+        data-extension-remove
         disabled={busy}
         onClick={() => void change({ kind: "remove", source })}
       >
+        <Icon name="Trash" className="size-4" />
         {labels.remove}
       </button>
       {error && <p role="alert">{labels.error}</p>}
     </div>
   );
+}
+function canManageMaps(state: Installation, owner: boolean) {
+  return owner && state.approved && state.access.scene;
 }
 function showPanel(state: Installation, open: boolean, mount: HTMLDivElement | null) {
   return open && (state.presentation !== "drawer" || !!mount);
@@ -393,11 +406,14 @@ export function OwlbearBoard(props: BoardProps) {
       {slot &&
         createPortal(
           <details data-owlbear-install>
-            <summary>{state.name}</summary>
-            <small>{new URL(source).host}</small>
+            <summary>
+              <span>{state.name}</span>
+              <Icon name="ChevronDown" />
+            </summary>
+            {canManageMaps(state, person.owner) && <MapControls editor={editor} />}
             {state.panel && (!open || presentation !== "drawer") && launch}
-            <div ref={setMount} />
-            {person.owner && <Management {...props} />}
+            <div data-extension-controls ref={setMount} />
+            {person.owner ? <Management {...props} /> : <small>{new URL(source).host}</small>}
           </details>,
           slot,
         )}
