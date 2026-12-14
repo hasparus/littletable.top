@@ -26,7 +26,7 @@ function table() {
   return {
     records,
     stored,
-    command(payload: Record<string, unknown>) {
+    command(payload: Record<string, unknown>, player = "alice") {
       const { action } = payload;
       const command = deckCommand.validate({
         ...(action === "flip" || action === "warm" ? {} : { id: crypto.randomUUID() }),
@@ -35,7 +35,13 @@ function table() {
         ...(action === "draw" || action === "place" ? { point: { x: 200, y: 200 } } : {}),
         ...payload,
       });
-      return changeDeck(records, stored, (url) => (url === pack.url ? pack : null), command);
+      return changeDeck(
+        records,
+        stored,
+        (url) => (url === pack.url ? pack : null),
+        command,
+        player,
+      );
     },
   };
 }
@@ -246,8 +252,8 @@ describe("installable physical decks", () => {
     const prepared = command(prepare);
     expect(prepared).toHaveProperty("face");
     expect(command(prepare)).toEqual(prepared);
-    expect(command({ action: "prepare", deck })).toBeNull();
-    expect(command(draw(deck))).toBeNull();
+    expect(command({ action: "prepare", deck }, "bob")).toBeNull();
+    expect(command(draw(deck), "bob")).toBeNull();
     expect(records.get(deck)).toMatchObject({ meta: { deckRemaining: 78 } });
 
     expect(command({ action: "cancel", deck, id })).toEqual({ cancelled: true });
@@ -268,6 +274,51 @@ describe("installable physical decks", () => {
     expect(records.get(deck)).toMatchObject({ meta: { deckRemaining: 77 } });
   });
 
+  it("reclaims an interrupted pickup once and ignores delayed requests from the old gesture", () => {
+    const { command, records } = table();
+    const deck = placed(command(place));
+    const old = crypto.randomUUID();
+    const next = crypto.randomUUID();
+    const interrupted = { action: "prepare", deck, id: old };
+    const first = command(interrupted);
+    expect(first).toHaveProperty("face");
+    expect(command({ action: "prepare", deck, id: next })).toEqual(first);
+    expect(command(interrupted)).toBeNull();
+    expect(command({ ...draw(deck), id: old, prepared: true })).toBeNull();
+    command({ action: "cancel", deck, id: old });
+    const deal = { ...draw(deck), id: next, prepared: true };
+    const card = command(deal);
+    expect(card).toHaveProperty("name");
+    expect(command(deal)).toEqual(card);
+    expect(command({ ...draw(deck), id: old, prepared: true })).toBeNull();
+    expect(records.get(deck)).toMatchObject({ meta: { deckRemaining: 77 } });
+  });
+
+  it("lets the same player recover by keyboard without another pickup", () => {
+    const { command, records } = table();
+    const deck = placed(command(place));
+    const id = crypto.randomUUID();
+    expect(command({ action: "prepare", deck, id })).toHaveProperty("face");
+    expect(command(draw(deck))).toHaveProperty("name");
+    expect(command({ ...draw(deck), prepared: true, id })).toBeNull();
+    expect(records.get(deck)).toMatchObject({ meta: { deckRemaining: 77 } });
+  });
+
+  it("preserves a pickup stored before reservations tracked players", () => {
+    const { command, stored } = table();
+    const deck = placed(command(place));
+    const id = crypto.randomUUID();
+    command({ action: "prepare", deck, id });
+    const key = `gizmoDeck:${deck}`;
+    const state = stored.get(key);
+    if (!state || !("reservation" in state) || !state.reservation) throw new Error("No pickup");
+    const { page, until } = state.reservation;
+    stored.set(key, { ...state, reservation: { id, page, until } });
+    expect(command({ action: "prepare", deck })).toBeNull();
+    expect(command(draw(deck))).toBeNull();
+    expect(command({ ...draw(deck), id, prepared: true })).toHaveProperty("name");
+  });
+
   it("keeps a long hold valid until another action steals its expired reservation", () => {
     const { command, stored } = table();
     const deck = placed(command(place));
@@ -285,7 +336,7 @@ describe("installable physical decks", () => {
     const stale = crypto.randomUUID();
     command({ action: "prepare", deck, id: stale });
     expire();
-    expect(command({ action: "prepare", deck })).toHaveProperty("face");
+    expect(command({ action: "prepare", deck }, "bob")).toHaveProperty("face");
     expect(command({ ...draw(deck), id: stale, prepared: true })).toBeNull();
   });
 
@@ -469,6 +520,13 @@ describe("installable physical decks", () => {
     expect(warmed.headers.get("Cache-Control")).toBe("no-store");
     expect((await warmed.json<{ face: string }>()).face).toMatch(/\/front\.png$/u);
     expect((await request(stale, draw(deck))).status).toBe(403);
+    const abandoned = crypto.randomUUID();
+    expect((await request(guest, { action: "prepare", deck, id: abandoned })).status).toBe(200);
+    expect((await request(owner, { action: "prepare", deck })).status).toBe(409);
+    expect((await request(owner, { action: "cancel", deck, id: abandoned })).status).toBe(409);
+    expect((await request(owner, { ...draw(deck), id: abandoned, prepared: true })).status).toBe(
+      409,
+    );
     const cancelled = crypto.randomUUID();
     expect((await request(guest, { action: "prepare", deck, id: cancelled })).status).toBe(200);
     expect((await request(guest, { action: "cancel", deck, id: cancelled })).status).toBe(200);

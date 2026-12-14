@@ -702,6 +702,7 @@ export class BoardRoom extends DurableObject<Env> {
         },
         (url) => readInstalledGizmo(sql, url),
         command,
+        pass.sub,
       ),
     ).result;
   }

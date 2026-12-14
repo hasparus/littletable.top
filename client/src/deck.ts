@@ -276,6 +276,7 @@ export function useLocalDeck() {
           decks.current,
           (url) => packages.current.get(url) ?? null,
           command,
+          "local",
         );
       },
       { history: "ignore" },
