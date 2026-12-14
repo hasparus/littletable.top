@@ -5,7 +5,7 @@ import type { DieKind } from "./dice-solids";
 import { sequence, type DiceLaunch, type Roll, type RollSource } from "../../src/dice-notation";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
-import { addDieControl } from "./dice-controls";
+import { addDieControl, createDiceTrash } from "./dice-controls";
 import { meshOf } from "./dice-mesh";
 import { flickHeight, FPS, trayOf } from "./dice-physics";
 import { DicePlayback, dieKey, type BoardTray } from "./dice-playback";
@@ -67,6 +67,7 @@ function modelOf(kind: DieKind): Model {
 /** onError receives failures during redraws outside a roll, including resizes and context restoration. */
 export async function createDiceThrow(
   host: HTMLElement,
+  trashZone: HTMLElement,
   onError: (error: unknown) => void,
 ): Promise<DiceThrow> {
   // WARNING: Wait for Outfit before drawing the atlas. Canvas would otherwise keep the fallback glyphs.
@@ -74,6 +75,7 @@ export async function createDiceThrow(
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
   canvas.className = "pointer-events-none absolute inset-0 size-full";
+  const trash = createDiceTrash(trashZone);
   const playback = new DicePlayback();
   const { world } = playback;
   const announced = new Set<number>();
@@ -191,6 +193,7 @@ export async function createDiceThrow(
             flickHeight(die.sphere),
             redrawSafely,
             input.nameDie(sides),
+            trash,
             () => {
               dismissed.add(key);
               requestTick();

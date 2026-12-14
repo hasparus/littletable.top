@@ -300,7 +300,20 @@ test("a Fate roll leaves the physical dice on the tray", async ({ page }) => {
   await expect(control).toBeVisible();
 });
 
-test("a short press dismisses just one die without rerolling", async ({ page }) => {
+const trash = (page: Page) => tray(page).getByText("Drop to remove", { exact: true });
+
+async function dragToTrash(page: Page, die: Locator) {
+  const start = await boxOf(die);
+  await die.hover();
+  await page.mouse.down();
+  await expect(trash(page)).toBeVisible();
+  const { x, y, width, height } = await boxOf(trash(page));
+  const offset = start.x + start.width / 2 < x + width / 2 ? 24 : -24;
+  await page.mouse.move(x + width / 2 + offset, y + height / 2, { steps: 4 });
+  await expect(trash(page)).toHaveAttribute("data-over", "");
+}
+
+test("only dropping a die in the trash removes it without rerolling", async ({ page }) => {
   await startBoard(page);
   await roll(page, [6, 6]);
   const dice = resting(page, 6);
@@ -310,8 +323,15 @@ test("a short press dismisses just one die without rerolling", async ({ page }) 
     if (isRollRequest(request)) requests.push(request);
   });
 
-  const before = await shoot(diceCanvas(page));
+  await expect(trash(page)).toBeHidden();
   await dice.first().click();
+  await expect(dice).toHaveCount(2);
+  await expect(trash(page)).toBeHidden();
+
+  const before = await shoot(diceCanvas(page));
+  await dragToTrash(page, dice.first());
+  await page.mouse.up();
+  await expect(trash(page)).toBeHidden();
   await expect(dice).toHaveCount(1);
   expect(await shows(diceCanvas(page), before)).toBe(false);
   await expect(toast(page)).toBeVisible();
@@ -338,9 +358,10 @@ test("a settled die can be dragged and thrown with the pointer", async ({ page }
   await expect(die).toBeVisible();
   expect(requests).toHaveLength(0);
 
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + dx, y - 24, { steps: 4 });
+  await dragToTrash(page, die);
+  const zone = await boxOf(trash(page));
+  await page.mouse.move(x + dx, Math.max(y - 24, zone.y + zone.height + 20), { steps: 4 });
+  await expect(trash(page)).not.toHaveAttribute("data-over", "");
   await expect
     .poll(async () => Math.abs((await die.boundingBox())!.x - before.x))
     .toBeGreaterThan(4);
@@ -348,6 +369,7 @@ test("a settled die can be dragged and thrown with the pointer", async ({ page }
   const thrown = page.waitForRequest(isRollRequest);
   await page.mouse.up();
   const request = await thrown;
+  await expect(trash(page)).toBeHidden();
   expect(request.postDataJSON()).toMatchObject({
     dice: [6],
     launch: {
@@ -393,11 +415,36 @@ test.describe("phone touch input", () => {
     await expect(die).toBeVisible();
   });
 
-  test("a tap dismisses a resting die", async ({ page }) => {
+  test("a tap keeps the die, a cancelled drag restores it and a touch drop removes it", async ({
+    page,
+  }) => {
     await startBoard(page);
     await roll(page, [6]);
     const die = resting(page, 6);
     await die.tap();
+    await expect(die).toBeVisible();
+    await expect(trash(page)).toBeHidden();
+    const original = await boxOf(die);
+    const start = { x: original.x + original.width / 2, y: original.y + original.height / 2 };
+    const touch = await page.context().newCDPSession(page);
+    try {
+      for (const type of ["touchCancel", "touchEnd"] as const) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+        await expect(trash(page)).toBeVisible();
+        const box = await boxOf(trash(page));
+        const center = box.x + box.width / 2;
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: center + (start.x < center ? 32 : -32), y: box.y + box.height / 2 }],
+        });
+        await expect(trash(page)).toHaveAttribute("data-over", "");
+        await touch.send("Input.dispatchTouchEvent", { type, touchPoints: [] });
+        await expect(trash(page)).toBeHidden();
+        if (type === "touchCancel") expect(await boxOf(die)).toEqual(original);
+      }
+    } finally {
+      await touch.detach();
+    }
     await expect(die).toHaveCount(0);
     await expect(toast(page)).toBeVisible();
   });
@@ -409,7 +456,7 @@ test.describe("phone touch input", () => {
     await expect(die).toBeVisible();
 
     const thrown = page.waitForRequest(isRollRequest, { timeout: 10_000 });
-    await swipeDown(page, die, 100);
+    await swipeDown(page, die, PHONE.viewport.height);
     expect((await thrown).postDataJSON()).toMatchObject({
       dice: [6],
       launch: { z: expect.any(Number), vz: expect.any(Number) },
@@ -732,7 +779,8 @@ test("after one die is dismissed the other die and toast still expire after a mi
   await expect(toast(page)).toBeVisible();
   const dice = resting(page, 6);
   await expect(dice).toHaveCount(2);
-  await dice.first().click();
+  await dragToTrash(page, dice.first());
+  await page.mouse.up();
   await expect(dice).toHaveCount(1);
 
   await page.clock.fastForward(45_000);
