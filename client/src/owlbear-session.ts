@@ -15,7 +15,7 @@ import {
   type SdkEvent,
   type SdkState,
 } from "../../src/owlbear-installation";
-import { useLocalDrawings } from "./owlbear-local";
+import { useLocalItems } from "./owlbear-local";
 import { usePresent } from "./people";
 import { useBoardUi } from "./ui";
 import { z } from "./zod";
@@ -30,7 +30,7 @@ const broadcast = z.object({
 export function useExtensionSession(keeper: PassKeeper, editor: Editor, entry: Installation) {
   const { person, color } = useBoardUi();
   const present = usePresent(editor);
-  const local = useLocalDrawings(editor);
+  const local = useLocalItems(editor, entry, person.owner);
   const [badgeText, setBadgeText] = useState("");
   const [badgeBackgroundColor, setBadgeBackgroundColor] = useState("#304c3e");
   const [title, setTitle] = useState<string>();
@@ -119,7 +119,7 @@ export function useExtensionSession(keeper: PassKeeper, editor: Editor, entry: I
       case "OBR_ACTION_GET_BADGE_TEXT":
         return { badgeText };
       case "OBR_ACTION_SET_BADGE_TEXT":
-        setBadgeText(z.string().max(60).parse(data.badgeText));
+        setBadgeText(z.string().max(60).optional().parse(data.badgeText) ?? "");
         return {};
       case "OBR_ACTION_GET_BADGE_BACKGROUND_COLOR":
         return { badgeBackgroundColor };
@@ -199,7 +199,7 @@ export function useExtensionSession(keeper: PassKeeper, editor: Editor, entry: I
     badgeBackgroundColor,
     size,
     setSize,
-    drawings: local.items,
+    localItems: local.items,
     player,
     players,
     scene,

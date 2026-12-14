@@ -11,6 +11,7 @@ import {
   manifestUrl,
 } from "../../src/owlbear-installation";
 import { trackerOrigins } from "../../src/owlbear-practice-source";
+import marketplace from "./owlbear-marketplace.json";
 import { z } from "./zod";
 
 export const sdkPayload = z.looseObject({});
@@ -32,12 +33,20 @@ const listingManifest = z.object({
   background_url: z.string().min(1).optional(),
 });
 
+// WARNING: Only exact reviewed marketplace URLs may use publisher-origin frames.
+const catalog = new Map(Object.entries(marketplace));
 export function relayUrl(url: string) {
   return "/owlbear-frame?origin=" + encodeURIComponent(new URL(url).origin);
 }
-export function connectRelay(frame: HTMLIFrameElement, url: string, manifest = false) {
+export function connectRelay(frame: HTMLIFrameElement, url: string, source?: string) {
   const channel = new MessageChannel();
-  frame.contentWindow?.postMessage({ url, manifest }, location.origin, [channel.port2]);
+  const publisher =
+    source !== undefined && catalog.has(source) && new URL(source).origin === new URL(url).origin;
+  frame.contentWindow?.postMessage(
+    { url, manifest: source === undefined, publisher },
+    location.origin,
+    [channel.port2],
+  );
   return channel.port1;
 }
 async function readManifest(source: string) {
@@ -53,7 +62,7 @@ async function readManifest(source: string) {
       frame.addEventListener(
         "load",
         () => {
-          port = connectRelay(frame, source, true);
+          port = connectRelay(frame, source);
           port.addEventListener("message", (event) => resolve(event.data), { once: true });
           port.start();
         },
@@ -69,7 +78,7 @@ async function readManifest(source: string) {
 
 export async function reviewExtension(source: string) {
   if (manifestUrl(source, location.origin) !== source) throw new Error("Invalid manifest URL");
-  const manifest = listingManifest.parse(await readManifest(source));
+  const manifest = listingManifest.parse(catalog.get(source) ?? (await readManifest(source)));
   const entry: Extension = {
     source,
     name: manifest.name,

@@ -58,7 +58,13 @@ On a shared board, the owner can paste an HTTPS link to an Owlbear v1 `manifest.
 
 If the board already had the old Initiative Tracker, its placement and initiative data carry over. The board owner must approve access to player names in the gallery before anyone can open it again.
 
-The review reads the manifest without credentials. Panel and background pages must use the same origin as the manifest. The publisher must permit framing and anonymous CORS for the manifest and module assets. Only install extensions from publishers you trust. They can update their hosted code, communicate with their own servers and see player names, selected pieces and initiative data. Uninstalling removes the installation, its permissions and its saved SDK state. Edits to board pieces remain.
+Review reads a public manifest without credentials or uses the saved fields for an exact URL in the [reviewed catalog](../client/src/owlbear-marketplace.json). Panel and background pages must use the same origin as the manifest. The publisher must permit framing. Custom links require anonymous CORS for manifests and modules. Browsers that support credentialless iframes can load modules from reviewed publishers in an isolated, temporary storage context. Other browsers keep the scripts-only sandbox, where some modules may fail.
+
+The catalog contains the name, manifest version, action URL and dimensions, and background URL where supplied for 42 CORS-restricted v1 manifests from the [marketplace snapshot](https://github.com/owlbear-rodeo/extensions/blob/0b92e3c7fc193ba8ed5139f3df4f4d709f80ca16/extensions.json). Review those fields and the publisher origin before adding a URL or refreshing a changed listing. Extension code loads directly from the publisher. Changes to the saved URLs require a catalog update and reinstall.
+
+For Weather, allow background execution, reading visible pieces and editing pieces. In the gallery, select the board image or shape, choose **Use as map**, then **Add Weather**. Weather targets that map. The bridge also renders local standalone and viewport SkSL effects requested by extensions.
+
+Only install extensions from publishers you trust. They can update their hosted code, communicate with their own servers and see player names, selected pieces and initiative data. Uninstalling removes the installation, its permissions and its saved SDK state. Edits to board pieces remain.
 
 The owner grants extra access separately for each installation. Background code can run on participants’ devices when the gallery is closed. Separate controls allow reading visible shapes and images, creating or editing pieces, deleting pieces, adding raster images, changing the square grid, filling the page with fog, and using board undo/redo. History access can reverse your earlier edits, including deletions. Fog is a visual overlay. Use the secret layer for private information.
 

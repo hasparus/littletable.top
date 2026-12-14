@@ -54,27 +54,143 @@ dialog[data-gizmo-marketplace] {
 }
 
 [data-owlbear-install] {
-  padding: 0 0 6px;
-  margin-bottom: 6px;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--color-border);
 }
-
 [data-owlbear-install] summary {
-  padding: 10px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
+  padding-inline: 2px;
 }
-
+[data-owlbear-install] summary::-webkit-details-marker {
+  display: none;
+}
+[data-owlbear-install] summary svg {
+  flex: none;
+  color: var(--color-foreground-secondary);
+}
+[data-owlbear-install][open] summary svg,
+[data-extension-controls] button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
 [data-owlbear-install] iframe {
   display: block;
   border: 0;
+  border-radius: 12px;
 }
-
-[data-owlbear-install] button {
-  margin: 4px 6px 4px 0;
+[data-owlbear-install] small {
+  color: var(--color-foreground-secondary);
+  font-size: 12px;
+  display: block;
+  flex: 1;
+  min-width: 0;
 }
-
+[data-owlbear-install] > small {
+  padding: 10px 0;
+}
+[data-extension-map],
+[data-extension-actions],
+[data-extension-controls] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+[data-extension-map] {
+  margin-bottom: 8px;
+}
+[data-extension-actions],
+[data-extension-controls] {
+  flex-wrap: wrap;
+}
+[data-extension-controls]:empty {
+  display: none;
+}
+[data-extension-controls] > button[aria-expanded="true"] + iframe {
+  flex-basis: 100%;
+}
+[data-extension-actions] {
+  row-gap: 0;
+  margin-block: 6px 2px;
+}
+[data-extension-actions] select {
+  flex-basis: 100%;
+}
+[data-extension-map] select {
+  flex: 1;
+}
+[data-owlbear-install] select {
+  min-height: 42px;
+  padding-inline: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  background: var(--color-bg-tertiary);
+  color: var(--color-foreground);
+  font-size: 13px;
+  cursor: pointer;
+}
+[data-owlbear-install] [data-gizmo-market-action] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 6px 12px;
+}
+[data-extension-controls] > button {
+  flex: 1 1 auto;
+}
+[data-extension-controls] > button[aria-expanded] {
+  justify-content: space-between;
+  flex-basis: 100%;
+}
+[data-extension-controls] > button[aria-expanded="true"] {
+  background: var(--color-bg-tertiary);
+  border-color: transparent;
+}
+[data-extension-controls] > button:only-child:not([aria-expanded]):enabled,
+[data-owlbear-install] > button:enabled {
+  width: 100%;
+  background: var(--color-foreground);
+  color: var(--color-bg-secondary);
+  border-color: transparent;
+}
+[data-owlbear-install] > button:enabled:hover,
+[data-extension-controls] > button:only-child:not([aria-expanded]):enabled:hover {
+  opacity: 0.85;
+}
+[data-extension-remove] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 42px;
+  padding-inline: 6px;
+  color: var(--color-foreground-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  border-radius: 10px;
+}
+[data-extension-remove]:hover {
+  color: var(--color-danger-text);
+  background: var(--color-bg-tertiary);
+}
+[data-owlbear-install] [data-extension-map] button[aria-pressed="true"] {
+  color: var(--color-primary-strong);
+  background: var(--color-primary-light);
+  border-color: transparent;
+}
 [data-gizmo-compartment] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -204,7 +320,7 @@ dialog[data-gizmo-marketplace] {
   pointer-events: none;
 }
 
-[data-gizmo-shelf] :is(button, a, input):focus-visible {
+[data-gizmo-shelf] :is(button, a, input, select, summary):focus-visible {
   outline: 2px solid var(--color-border-focus);
   outline-offset: 2px;
 }
@@ -404,6 +520,12 @@ dialog[data-gizmo-marketplace] {
 [data-gizmo-submit-actions] button:enabled:hover {
   background: var(--color-foreground);
   opacity: 0.85;
+}
+
+@media (min-width: 601px) and (min-height: 591px) {
+  dialog[data-gizmo-shelf]:has([data-owlbear-install][open]) {
+    max-height: min(680px, calc(100dvh - var(--board-top) - var(--board-top-control-size) - 28px));
+  }
 }
 
 @media (max-width: 600px), (max-height: 590px) {
@@ -608,28 +730,6 @@ p[data-gizmo-review-source] {
 [data-tracker-floating] header button {
   min-width: 36px;
   min-height: 36px;
-}
-[data-owlbear-install] {
-  overflow-wrap: anywhere;
-}
-[data-owlbear-install] small {
-  display: block;
-  color: var(--color-foreground-secondary);
-  font-size: 12px;
-}
-[data-extension-actions] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-[data-extension-actions] select {
-  flex: 1;
-  min-width: 0;
-  background: var(--color-bg-secondary);
-  color: var(--color-foreground);
-  font-size: 13px;
-  min-height: 44px;
 }
 [data-extension-popover],
 [data-extension-notice] {

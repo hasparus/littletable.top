@@ -26,13 +26,16 @@ addEventListener("message", async function connect(event) {
     return;
   }
   const frame = document.createElement("iframe");
-  frame.sandbox = "allow-scripts";
+  const origin = new URL(url).origin;
+  const publisher = event.data.publisher === true && origin !== location.origin && "credentialless" in frame;
+  if (publisher) frame.credentialless = true;
+  frame.sandbox = publisher ? "allow-scripts allow-same-origin" : "allow-scripts";
   frame.referrerPolicy = "no-referrer";
   frame.title = "Owlbear";
   frame.onload = () => port.postMessage("loaded");
-  port.onmessage = ({data}) => frame.contentWindow.postMessage(data, "*");
+  port.onmessage = ({data}) => frame.contentWindow.postMessage(data, publisher ? origin : "*");
   addEventListener("message", e => {
-    if (e.source === frame.contentWindow && e.origin === "null" && e.data?.id) port.postMessage(e.data);
+    if (e.source === frame.contentWindow && e.origin === (publisher ? origin : "null") && e.data?.id) port.postMessage(e.data);
   });
   frame.src = url;
   document.body.append(frame);

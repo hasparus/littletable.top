@@ -1,0 +1,362 @@
+{
+  "https://arrows.owlbear.rodeo.zalambar.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Arrows",
+    "background_url": "/"
+  },
+  "https://bones.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Bones!",
+    "action": {
+      "popover": "/",
+      "height": 520,
+      "width": 72
+    }
+  },
+  "https://calendar.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Calendar!",
+    "action": {
+      "popover": "/",
+      "height": 540,
+      "width": 400
+    }
+  },
+  "https://chronicle.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Chronicle!",
+    "action": {
+      "popover": "/",
+      "height": 800,
+      "width": 500
+    }
+  },
+  "https://clash.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Clash!",
+    "action": {
+      "popover": "/",
+      "height": 600,
+      "width": 350
+    }
+  },
+  "https://condition-markers.onrender.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Condition Markers",
+    "background_url": "/background.html"
+  },
+  "https://count.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Count!",
+    "action": {
+      "popover": "/",
+      "height": 260,
+      "width": 300
+    }
+  },
+  "https://crawl.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Crawl!",
+    "action": {
+      "popover": "/",
+      "height": 640,
+      "width": 400
+    }
+  },
+  "https://dccrpg.s3.amazonaws.com/owlbear/manifest.json": {
+    "manifest_version": 1,
+    "name": "DCC Helper",
+    "action": {
+      "popover": "/owlbear/index.html",
+      "height": 600,
+      "width": 400
+    }
+  },
+  "https://decked.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Decked!",
+    "action": {
+      "popover": "/",
+      "height": 408,
+      "width": 420
+    }
+  },
+  "https://draw-steel-tools.seamus-finlayson.ca/manifest.json": {
+    "manifest_version": 1,
+    "name": "Draw Steel Tools",
+    "action": {
+      "popover": "/action",
+      "height": 600,
+      "width": 300
+    },
+    "background_url": "/background"
+  },
+  "https://eem.owlbear.bond/manifest.json": {
+    "manifest_version": 1,
+    "name": "Land of Eem - Character Sheet",
+    "action": {
+      "popover": "/",
+      "height": 612,
+      "width": 870
+    }
+  },
+  "https://embers.armindo.eu/manifest.json": {
+    "manifest_version": 1,
+    "name": "Embers",
+    "action": {
+      "popover": "/",
+      "height": 600,
+      "width": 400
+    },
+    "background_url": "/background.html"
+  },
+  "https://flip.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Flip!",
+    "action": {
+      "popover": "/",
+      "height": 250,
+      "width": 300
+    }
+  },
+  "https://forge.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Forge!",
+    "action": {
+      "popover": "/pages/",
+      "height": 600,
+      "width": 360
+    }
+  },
+  "https://gmg.tabletop-almanac.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Game Master's Grimoire",
+    "action": {
+      "popover": "/",
+      "height": 1000,
+      "width": 579
+    },
+    "background_url": "/background.html"
+  },
+  "https://grimwild-extension.onrender.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Grimwild",
+    "action": {
+      "popover": "/",
+      "height": 600,
+      "width": 500
+    }
+  },
+  "https://hp-tracker.jtaccinelli.workers.dev/manifest.json": {
+    "manifest_version": 1,
+    "name": "Simple HP Tracker",
+    "action": {
+      "popover": "/",
+      "height": 128,
+      "width": 250
+    }
+  },
+  "https://journal.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Journal!",
+    "action": {
+      "popover": "/",
+      "height": 520,
+      "width": 400
+    }
+  },
+  "https://marked.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Marked!",
+    "action": {
+      "popover": "/",
+      "height": 600,
+      "width": 400
+    }
+  },
+  "https://nboughton.uk/apps/obr-dragonbane-initiative/manifest.json": {
+    "manifest_version": 1,
+    "name": "Dragonbane Initiative",
+    "action": {
+      "popover": "/apps/obr-dragonbane-initiative/",
+      "height": 600,
+      "width": 350
+    }
+  },
+  "https://nboughton.uk/apps/obr-dragonbane-sheet/manifest.json": {
+    "manifest_version": 1,
+    "name": "Dragonbane Sheet",
+    "action": {
+      "popover": "/apps/obr-dragonbane-sheet/",
+      "height": 800,
+      "width": 450
+    }
+  },
+  "https://obr-ds-dice-main.onrender.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "DS Dice for OBR",
+    "action": {
+      "popover": "/",
+      "height": 700,
+      "width": 375
+    },
+    "background_url": "/background.html"
+  },
+  "https://obr-external-links.gravitydeficient.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "External Links",
+    "action": {
+      "popover": "/",
+      "height": 129,
+      "width": 250
+    }
+  },
+  "https://obr-hexrangetool.onrender.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Hex Range",
+    "background_url": "/background.html"
+  },
+  "https://obr-tracks.web.app/manifest.json": {
+    "manifest_version": 1,
+    "name": "Tracks",
+    "action": {
+      "popover": "/",
+      "width": 400
+    }
+  },
+  "https://obrpdf.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "PDF!",
+    "action": {
+      "popover": "/",
+      "height": 800,
+      "width": 600
+    }
+  },
+  "https://owl-trackers.seamus-finlayson.ca/manifest.json": {
+    "manifest_version": 1,
+    "name": "Owl Trackers",
+    "action": {
+      "popover": "/src/action/action.html",
+      "height": 400,
+      "width": 300
+    },
+    "background_url": "/src/background/background.html"
+  },
+  "https://owlbear-gm-vault.netlify.app/manifest.json": {
+    "manifest_version": 1,
+    "name": "GM vault",
+    "action": {
+      "popover": "/index.html",
+      "height": 2000,
+      "width": 600
+    },
+    "background_url": "/html/background.html"
+  },
+  "https://path-measure.onrender.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "path-measure",
+    "background_url": "/"
+  },
+  "https://phases-automated.seamus-finlayson.ca/manifest.json": {
+    "manifest_version": 1,
+    "name": "Phases Automated",
+    "action": {
+      "popover": "/src/action/action.html",
+      "height": 700,
+      "width": 300
+    },
+    "background_url": "/src/background/background.html"
+  },
+  "https://pretty-sordid.seamus-finlayson.ca/manifest.json": {
+    "manifest_version": 1,
+    "name": "Pretty Sordid",
+    "action": {
+      "popover": "/src/action/action.html",
+      "height": 129,
+      "width": 250
+    }
+  },
+  "https://rumble.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Rumble!",
+    "action": {
+      "popover": "/",
+      "height": 540,
+      "width": 500
+    }
+  },
+  "https://scry.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Scry!",
+    "action": {
+      "popover": "/",
+      "height": 300,
+      "width": 300
+    }
+  },
+  "https://segmentable-ruler.seamus-finlayson.ca/manifest.json": {
+    "manifest_version": 1,
+    "name": "Segmentable Ruler",
+    "background_url": "/"
+  },
+  "https://shortrest.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Short Rest!",
+    "action": {
+      "popover": "/",
+      "height": 420,
+      "width": 300
+    }
+  },
+  "https://smoke.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Smoke & Spectre!",
+    "action": {
+      "popover": "/pages/",
+      "height": 530,
+      "width": 500
+    }
+  },
+  "https://theatre.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Theatre!",
+    "action": {
+      "popover": "/",
+      "height": 460,
+      "width": 350
+    }
+  },
+  "https://ticker.battle-system.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Ticker!",
+    "action": {
+      "popover": "/",
+      "height": 240,
+      "width": 180
+    }
+  },
+  "https://token-auras.seamus-finlayson.ca/manifest.json": {
+    "manifest_version": 1,
+    "name": "Token Auras",
+    "background_url": "/src/background/background.html"
+  },
+  "https://vagabond-extension.onrender.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "Vagabond",
+    "action": {
+      "popover": "/",
+      "height": 600,
+      "width": 500
+    }
+  },
+  "https://www.dummysheet.com/manifest.json": {
+    "manifest_version": 1,
+    "name": "DummySheet",
+    "action": {
+      "popover": "/",
+      "height": 1200,
+      "width": 700
+    }
+  }
+}
