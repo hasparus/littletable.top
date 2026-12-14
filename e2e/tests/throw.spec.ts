@@ -723,18 +723,23 @@ test("players share one tray and can reroll another player's die without cloning
   }
 });
 
-test("a toast and its dice leave on their own a minute after the result shows", async ({
+test("after one die is dismissed the other die and toast still expire after a minute", async ({
   page,
 }) => {
   await page.clock.install();
   await startBoard(page);
   await roll(page, [6, 6]);
   await expect(toast(page)).toBeVisible();
-  await expect(diceCanvas(page)).toBeVisible();
+  const dice = resting(page, 6);
+  await expect(dice).toHaveCount(2);
+  await dice.first().click();
+  await expect(dice).toHaveCount(1);
 
-  await page.clock.fastForward(55_000);
+  await page.clock.fastForward(45_000);
+  await expect(dice).toHaveCount(1);
   await expect(toast(page)).toBeVisible();
-  await page.clock.fastForward(6000);
+  await page.clock.fastForward(16_000);
+  await expect(dice).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
   await expect(tray(page)).toHaveCount(0);
 });

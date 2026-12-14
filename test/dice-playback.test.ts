@@ -36,6 +36,22 @@ function accept(flick: Flick, id: number, at: number) {
 }
 
 describe("shared tray playback", () => {
+  it("wakes for each die's one-minute expiry even with a later throw queued", () => {
+    const { player, world, history } = setup();
+    history.events.push(event(2, 11_000), event(3, 61_100));
+    const before = player.advance(history, 60_999);
+    expect(before.moving).toBe(false);
+    expect(before.wake).toBe(frameAt(61_000));
+    expect(world.dice.map((die) => die.source.id)).toEqual([1, 2]);
+
+    expect(player.advance(history, 61_000).wake).toBe(frameAt(61_100));
+    expect(world.dice.map((die) => die.source.id)).toEqual([2]);
+    expect(player.advance(history, 71_000).wake).toBe(frameAt(121_100));
+    expect(world.dice.map((die) => die.source.id)).toEqual([3]);
+    expect(player.advance(history, 121_100).wake).toBeUndefined();
+    expect(world.dice).toHaveLength(0);
+  });
+
   it("takes the first physics step even if the frame began before pointerup", () => {
     const { player, world, history, room } = setup();
     const die = world.dice[0]!;

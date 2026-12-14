@@ -148,9 +148,9 @@ export class DicePlayback {
     const moving = world.dice.some((d) => !d.asleep) || this.corrections.size > 0;
     const next = history.events[events.length];
     if (!moving && !next) this.clock = undefined;
-    const wake = next
-      ? frameAt(next.at)
-      : world.dice[0] && world.dice[0].born + frameAt(LIVE_DICE_MS);
+    const oldest = world.dice[0];
+    const expiry = oldest && oldest.born + frameAt(LIVE_DICE_MS);
+    const wake = next ? Math.min(frameAt(next.at), expiry ?? Infinity) : expiry;
     return { events, target, impact: audible ? impact : 0, moving, wake };
   }
 

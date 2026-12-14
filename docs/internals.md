@@ -240,8 +240,9 @@ clients simulate the same bodies in one tray. The room records the faces
 when the dice stop. Later collisions can move those dice without changing
 the recorded result.
 
-A short press on a resting die hides it for that viewer until the tray
-is reloaded or the die leaves play. The die still participates in shared
+Each die leaves the tray one minute after its throw. Later throws do not
+extend that minute for other dice. A short press on a resting die hides it
+for that viewer until reload or expiry. The die still participates in shared
 collisions. Moving at least 4 CSS pixels starts a drag, even if the pointer
 returns to its starting point. A stationary hold longer than 300 ms does
 nothing. Keyboard activation still rerolls the die.
