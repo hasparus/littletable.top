@@ -78,7 +78,8 @@ export async function createDiceThrow(
   const { world } = playback;
   const announced = new Set<number>();
   const brand = diceRgb(brandDiceColor());
-  let shown: Pose[] = [];
+  const dismissed = new Set<string>();
+  const shown = new Map<string, Pose>();
   const controls = new Map<string, ReturnType<typeof addDieControl>>();
   let input: ThrowOptions;
   let history: BoardTray;
@@ -98,7 +99,7 @@ export async function createDiceThrow(
 
   function redraw() {
     renderer.draw(
-      shown.map((pose, i) => controls.get(dieKey(world.dice[i]!.source))?.lifted ?? pose),
+      Array.from(shown, ([key, pose]) => controls.get(key)?.lifted ?? pose),
       trayOf(world.aspect),
       brand,
       document.querySelector(".tl-theme__dark") !== null,
@@ -131,9 +132,11 @@ export async function createDiceThrow(
         });
       }
       const tray = trayOf(world.aspect);
-      shown = world.dice.map((d) => {
+      shown.clear();
+      for (const d of world.dice) {
+        const key = dieKey(d.source);
         const { position, rotation } = playback.pose(d, now);
-        return {
+        shown.set(key, {
           model: modelOf(d.solid.kind),
           position,
           rotation,
@@ -143,8 +146,11 @@ export async function createDiceThrow(
             : d.size * popIn(Math.max(0, ((target - d.born) * 1000) / FPS)).scale,
           dimmed:
             (kept.get(d.source.id)?.[d.source.index] ?? d.kept) || d.settled === undefined ? 0 : 1,
-        };
-      });
+        });
+      }
+      for (const key of dismissed) {
+        if (!shown.delete(key)) dismissed.delete(key);
+      }
       const pending = new Set(history.pending);
       for (const roll of events) if (roll.phase === "rolling") pending.add(roll.id);
       for (const [id, last] of completed) {
@@ -153,7 +159,7 @@ export async function createDiceThrow(
       }
       if (input.failedId !== undefined) pending.delete(input.failedId);
       const present = new Set<string>();
-      for (const [i, die] of world.dice.entries()) {
+      for (const die of world.dice) {
         if (
           !die.asleep ||
           die.source.id < 0 ||
@@ -162,6 +168,8 @@ export async function createDiceThrow(
         )
           continue;
         const key = dieKey(die.source);
+        const pose = shown.get(key);
+        if (!pose) continue;
         present.add(key);
         const control = controls.get(key);
         if (control) {
@@ -178,11 +186,15 @@ export async function createDiceThrow(
           key,
           addDieControl(
             host,
-            shown[i]!,
+            pose,
             tray,
             flickHeight(die.sphere),
             redrawSafely,
             input.nameDie(sides),
+            () => {
+              dismissed.add(key);
+              requestTick();
+            },
             (launch) => reroll(die, sides, launch),
           ),
         );

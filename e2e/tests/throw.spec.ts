@@ -300,6 +300,26 @@ test("a Fate roll leaves the physical dice on the tray", async ({ page }) => {
   await expect(control).toBeVisible();
 });
 
+test("a short press dismisses just one die without rerolling", async ({ page }) => {
+  await startBoard(page);
+  await roll(page, [6, 6]);
+  const dice = resting(page, 6);
+  await expect(dice).toHaveCount(2);
+  const requests: Request[] = [];
+  page.on("request", (request) => {
+    if (isRollRequest(request)) requests.push(request);
+  });
+
+  const before = await shoot(diceCanvas(page));
+  await dice.first().click();
+  await expect(dice).toHaveCount(1);
+  expect(await shows(diceCanvas(page), before)).toBe(false);
+  await expect(toast(page)).toBeVisible();
+  const log = await openRollLog(await openSheet(page, "Dice"));
+  await expect(log.getByRole("listitem")).toHaveCount(1);
+  expect(requests).toHaveLength(0);
+});
+
 test("a settled die can be dragged and thrown with the pointer", async ({ page }) => {
   await startBoard(page);
   await roll(page, [6]);
@@ -314,7 +334,7 @@ test("a settled die can be dragged and thrown with the pointer", async ({ page }
     if (isRollRequest(request)) requests.push(request);
   });
 
-  await page.mouse.click(x, y);
+  await page.mouse.click(x, y, { delay: 400 });
   await expect(die).toBeVisible();
   expect(requests).toHaveLength(0);
 
@@ -371,6 +391,15 @@ test.describe("phone touch input", () => {
     await swipeDown(page, die, 150);
     await expect(dice.getByRole("button", { name: "Roll d6", exact: true })).toBeVisible();
     await expect(die).toBeVisible();
+  });
+
+  test("a tap dismisses a resting die", async ({ page }) => {
+    await startBoard(page);
+    await roll(page, [6]);
+    const die = resting(page, 6);
+    await die.tap();
+    await expect(die).toHaveCount(0);
+    await expect(toast(page)).toBeVisible();
   });
 
   test("a downward touch drag throws a settled die on the board", async ({ page }) => {
