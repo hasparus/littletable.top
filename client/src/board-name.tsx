@@ -1,11 +1,5 @@
 import { createContext, type ReactNode, useContext, useState } from "react";
-import {
-  TldrawUiDialogFooter,
-  TldrawUiDialogHeader,
-  TldrawUiDialogTitle,
-  TldrawUiMenuItem,
-  useDialogs,
-} from "tldraw";
+import { TldrawUiDialogFooter, TldrawUiDialogTitle, TldrawUiMenuItem, useDialogs } from "tldraw";
 
 import type { PassKeeper } from "./bootstrap";
 
@@ -72,18 +66,19 @@ function RenameDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <form
+      className="flex flex-col gap-4 overflow-y-auto p-4"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <TldrawUiDialogHeader>
-        <TldrawUiDialogTitle>{copy.renameBoard}</TldrawUiDialogTitle>
-      </TldrawUiDialogHeader>
-      <label className="mx-4 my-2 flex flex-col gap-1 text-sm">
+      <TldrawUiDialogTitle className="flex-none text-lg font-semibold text-foreground">
+        {copy.renameBoard}
+      </TldrawUiDialogTitle>
+      <label className="flex flex-col gap-1 text-sm">
         {copy.boardName}
         <input
-          className="h-11 rounded-lg border border-border bg-bg-secondary px-3 text-base"
+          className="h-11 min-w-0 rounded-lg border border-border bg-bg-secondary px-3 text-base"
           disabled={saving}
           maxLength={MAX_TITLE_LENGTH}
           onChange={(event) => {
@@ -96,11 +91,11 @@ function RenameDialog({ onClose }: { onClose: () => void }) {
         />
       </label>
       {failed && (
-        <p className="px-4 text-sm text-danger-text" role="alert">
+        <p className="text-sm text-danger-text" role="alert">
           {copy.renameFailed}
         </p>
       )}
-      <TldrawUiDialogFooter>
+      <TldrawUiDialogFooter className="flex flex-wrap justify-end gap-2">
         <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
           {copy.cancel}
         </button>
