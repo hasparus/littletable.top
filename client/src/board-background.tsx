@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   type Editor,
   react,
@@ -12,7 +13,7 @@ import {
 
 import { isBoardColor, PALETTE } from "../../src/board-palette";
 import { isSecretLayer } from "../../src/secret-layer";
-import { useBoardUi } from "./ui";
+import { BackgroundSlot, useBoardUi } from "./ui";
 
 function boardColor(editor: Editor) {
   const color = editor.getDocumentSettings().meta.backgroundColor;
@@ -20,6 +21,7 @@ function boardColor(editor: Editor) {
 }
 
 export function BoardBackground() {
+  const slot = useContext(BackgroundSlot);
   const mode = useColorMode();
   const editor = useEditor();
   const color = useValue("board background", () => boardColor(editor), [editor]);
@@ -41,13 +43,14 @@ export function BoardBackground() {
       });
     });
   }, [editor]);
-  return (
+  const background = (
     <div
       className="size-full"
       data-board-background={color}
       style={{ backgroundColor: PALETTE[color][mode] }}
     />
   );
+  return slot ? createPortal(background, slot) : background;
 }
 
 export function BoardBackgroundMenu() {

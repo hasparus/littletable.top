@@ -291,10 +291,9 @@ test("the board menu and right-hand controls share guides on public and private 
 
   const longName = "The Sunken Cathedral of Ys, lower floor";
   await reachEditor(page);
-  await page.evaluate(
-    (name) => globalThis.__editor.renamePage(globalThis.__editor.getCurrentPageId(), name),
-    longName,
-  );
+  await page.evaluate((name) => {
+    globalThis.__editor.renamePage(globalThis.__editor.getCurrentPageId(), name);
+  }, longName);
   const pageMenu = (await page.getByRole("button", { name: longName }).boundingBox())!;
   expect(pageMenu.x + pageMenu.width).toBeLessThanOrEqual((await toggle.boundingBox())!.x);
 

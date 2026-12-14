@@ -32,6 +32,7 @@ import { SearchLayersProvider } from "./search-layers";
 import { alignLayers, carryTool, openOverlay } from "./secret-backdrop";
 import { StoredText } from "./stored-text";
 import { textEngines } from "./text-support";
+import { BackgroundSlot, type Panel } from "./ui";
 
 type Stage =
   | { ending: Ending; exit: Exit; kind: "ended" }
@@ -81,7 +82,8 @@ function ReadyBoard({
   useBoardViewport();
   useLayoutEffect(handOverControls, []);
   const [shared, setShared] = useState<Editor | null>(null);
-  const [secretOpen, setSecretOpen] = useState(false);
+  const [background, setBackground] = useState<HTMLDivElement | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
   const [privateEditor, setPrivateEditor] = useState<Editor | null>(null);
   const [layer, setLayer] = useState<Layer>("shared");
   const [sharing, setSharing] = useState<HTMLDivElement | null>(null);
@@ -103,7 +105,6 @@ function ReadyBoard({
     [layer, privateEditor, shared],
   );
   const closeSecret = useCallback(() => {
-    setSecretOpen(false);
     setLayer("unavailable");
   }, []);
   const hasSecret = layer !== "unavailable" && keeper.bootstrap.secretPass !== undefined;
@@ -130,15 +131,17 @@ function ReadyBoard({
     [move, shared],
   );
   useLayoutEffect(() => {
-    if (layer === "overlay" && shared && privateEditor) return alignLayers(shared, privateEditor);
+    if (!shared || !privateEditor) return;
+    if (layer === "overlay") return alignLayers(privateEditor, shared);
+    if (layer === "shared" || layer === "full") return alignLayers(shared, privateEditor);
   }, [layer, privateEditor, shared]);
   const front = useCallback(
     (toSecret: boolean) => {
       jump.set(null);
+      setPanel((current) => (current === "chat" ? current : null));
       if (!shared) return false;
       if (toSecret && privateEditor) return enterOverlay(privateEditor);
-      if (toSecret) setSecretOpen(true);
-      else if (privateEditor) carryTool(privateEditor, shared);
+      if (privateEditor) carryTool(privateEditor, shared);
       move(toSecret ? "overlay" : "shared");
       return true;
     },
@@ -154,24 +157,32 @@ function ReadyBoard({
       secretInFront={editingSecret}
     >
       <div data-board-layout>
-        <BoardCanvas
-          active={!editingSecret}
-          backdrop={layer === "overlay"}
-          chatSlot={chatSlot}
-          waiting={editingSecret && privateEditor === null}
-          copy={copy}
-          exit={exit}
-          keeper={keeper}
-          landing={landing}
-          language={language}
-          licenseKey={licenseKey}
-          onEditor={landing === undefined ? setShared : undefined}
-          texts={texts}
-        />
-        {secretOpen && secret !== null && (
+        {secret && <div className="pointer-events-none fixed inset-0" ref={setBackground} />}
+        <BackgroundSlot.Provider value={background}>
           <BoardCanvas
+            panel={panel}
+            setPanel={setPanel}
+            active={!editingSecret}
+            backdrop={layer === "overlay"}
+            chatSlot={chatSlot}
+            waiting={editingSecret && privateEditor === null}
+            copy={copy}
+            exit={exit}
+            keeper={keeper}
+            landing={landing}
+            language={language}
+            licenseKey={licenseKey}
+            onEditor={landing === undefined ? setShared : undefined}
+            texts={texts}
+          />
+        </BackgroundSlot.Provider>
+        {secret !== null && (
+          <BoardCanvas
+            panel={panel}
+            setPanel={setPanel}
             active={editingSecret}
-            overlay={layer === "overlay"}
+            backdrop={!editingSecret && shared !== null}
+            overlay={layer !== "manage"}
             copy={copy}
             exit={exit}
             keeper={secret.keeper}

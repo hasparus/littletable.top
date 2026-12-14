@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import type { Editor } from "tldraw";
 
 import { unlock } from "cuelume";
@@ -118,6 +119,8 @@ export function BoardCanvas({
   active,
   backdrop = false,
   chatSlot = null,
+  panel,
+  setPanel,
   overlay = false,
   waiting = false,
   copy,
@@ -131,6 +134,8 @@ export function BoardCanvas({
 }: {
   active: boolean;
   backdrop?: boolean;
+  panel: Panel | null;
+  setPanel: Dispatch<SetStateAction<Panel | null>>;
   /** Where the board's top-right row takes the chat button. */
   chatSlot?: HTMLElement | null;
   overlay?: boolean;
@@ -226,10 +231,10 @@ export function BoardCanvas({
   useEffect(() => {
     thumbnail.current?.setAvailable(online);
   }, [board, editor, keeper, landing, online]);
-  const [panel, setPanel] = useState<Panel | null>(null);
   const [readChat, setReadChat] = useState(0);
+  if (panel === "chat" && readChat !== chat.latestIncoming) setReadChat(chat.latestIncoming);
   const { refresh } = chat;
-  const openOfflineChat = !online && panel === "chat";
+  const openOfflineChat = !keeper.secret && !online && panel === "chat";
   useEffect(() => {
     if (!online && !openOfflineChat) return;
     const pending = new AbortController();
@@ -259,14 +264,12 @@ export function BoardCanvas({
     if (search === null || !usable) return;
     return new ImageText({ files, keeper, texts }).start();
   }, [files, keeper, search, texts, usable]);
-  const talking = active && !keeper.secret;
-  const shownPings = talking ? pings : undefined;
+  const shownPings = active && !keeper.secret ? pings : undefined;
   const ui = useMemo<BoardUi>(
     () => ({
       board,
       canPlaceGizmos: canUseGizmos,
       close: (name) => {
-        if (name === "chat") setReadChat(chat.latestIncoming);
         setPanel((current) => (current === name ? null : current));
       },
       color,
@@ -279,7 +282,6 @@ export function BoardCanvas({
       naming,
       open: (next, options) => {
         if (next === "chat" && navigator.maxTouchPoints > 0) void unlock();
-        if (panel === "chat" || next === "chat") setReadChat(chat.latestIncoming);
         setPanel(next);
         setTyping(options?.typing ?? false);
         if (next !== "search") setNaming(null);
@@ -298,7 +300,6 @@ export function BoardCanvas({
     [
       board,
       canUseGizmos,
-      chat.latestIncoming,
       color,
       copy,
       editor,
@@ -309,6 +310,7 @@ export function BoardCanvas({
       naming,
       panel,
       person,
+      setPanel,
       shownPings,
       rollDraft,
       rolls,
@@ -342,6 +344,8 @@ export function BoardCanvas({
       <div
         className="fixed inset-0 overflow-hidden"
         data-board-shell
+        data-frosted={keeper.secret && !active ? "" : undefined}
+        data-foreground={active ? "" : undefined}
         hidden={!active && !backdrop}
         style={keeper.secret && editor === null ? { visibility: "hidden" } : undefined}
         ref={keepBoardZoom}
@@ -372,8 +376,7 @@ export function BoardCanvas({
         {landing && editor === null && <LandingPlaceholder copy={landing.copy} />}
         {landing !== undefined && <PublicBoardControls account={exit} chat={chatButton} />}
         {active && <BoardStatus offline={offline} />}
-        {active && chatSlot !== null && createPortal(chatButton, chatSlot)}
-        {talking && <ChatSheet chat={chat} shown={panel === "chat"} />}
+        {chatSlot !== null && createPortal(chatButton, chatSlot)}
         {active && panel === "dice" && <DiceSheet />}
         {active && panel === "search" && <SearchSheet />}
         {active && panel === "people" && <PeopleSheet />}
@@ -400,6 +403,7 @@ export function BoardCanvas({
           </p>
         )}
       </div>
+      {!keeper.secret && <ChatSheet chat={chat} shown={panel === "chat"} />}
     </BoardUiContext.Provider>
   );
 }
