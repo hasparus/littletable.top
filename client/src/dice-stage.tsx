@@ -20,6 +20,7 @@ import { DICE_AREA_CLASS } from "./dice-area";
 import { notationMessage, modifierLabel } from "./dice-labels";
 import { dropDice3d, isDice3dDown } from "./dice-stage-fallback";
 import { DieShape } from "./die-shape";
+import { Icon } from "./icons";
 
 // WARNING: A throw that never reports back must still reveal its result.
 const GIVE_UP_MS = 12_000;
@@ -302,6 +303,7 @@ function ResultToast({
 
 export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
   const host = useRef<HTMLDivElement>(null);
+  const trash = useRef<HTMLDivElement>(null);
   const thrown = useRef<Promise<DiceThrow> | null>(null);
   const setHost = useCallback((element: HTMLDivElement | null) => {
     if (host.current === element) return;
@@ -329,7 +331,8 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
 
   useEffect(() => {
     const element = host.current;
-    if (!showTray || element === null) return;
+    const zone = trash.current;
+    if (!showTray || element === null || zone === null) return;
     const fail = (error: unknown) => {
       if (host.current !== element) return;
       dropDice3d(error);
@@ -340,7 +343,7 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
       setSettled((previous) => new Set([...previous, id].slice(-50)));
     };
     thrown.current ??= import("./dice-scene").then(({ createDiceThrow }) =>
-      createDiceThrow(element, fail),
+      createDiceThrow(element, zone, fail),
     );
     void thrown.current
       .then((dice) => {
@@ -369,7 +372,17 @@ export function DiceStage({ copy, editorLayer, rolls }: DiceStageProps) {
             className={DICE_AREA_CLASS}
             ref={setHost}
             style={rowBottom === null ? undefined : { top: rowBottom + GAP }}
-          />,
+          >
+            <div
+              className="fixed right-(--board-right) -z-1 hidden h-24 items-center gap-1.5 rounded-xl border-2 border-dashed border-foreground-muted/45 px-3 text-sm font-medium whitespace-nowrap text-foreground-muted opacity-60 select-none data-held:flex data-over:border-foreground data-over:text-transparent data-over:opacity-75"
+              data-dice-trash=""
+              ref={trash}
+              style={rowBottom === null ? undefined : { top: rowBottom + GAP }}
+            >
+              <Icon name="Trash" className="size-5 text-foreground-muted" />
+              {copy.dropDie}
+            </div>
+          </div>,
           editorLayer,
         )}
       {rolls.active.map((roll, index) => (

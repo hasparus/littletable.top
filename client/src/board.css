@@ -324,6 +324,14 @@
   --ink-swatch: linear-gradient(135deg, #fff 49%, #1d1d1d 51%);
 }
 
+[data-dice-trash] {
+  top: calc(var(--board-top) + var(--board-top-control-size) + 8px);
+}
+
+[data-board-editor]:has([data-board-style-toggle]) [data-dice-trash] {
+  right: calc(var(--board-right) + var(--board-top-control-size) + 8px);
+}
+
 [data-board-style-toggle] + .tlui-style-panel__wrapper {
   margin: 8px var(--board-right) 0 0;
 }

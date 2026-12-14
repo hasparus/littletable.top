@@ -5,7 +5,6 @@ import type { Pose } from "./dice-renderer";
 import { flickReach, FLICK_SPEED, liftedRotation, type Tray } from "./dice-physics";
 import { diceScreen } from "./dice-renderer";
 
-const SHORT_PRESS_MS = 300;
 const DRAG_THRESHOLD = 4;
 const SPEED_SAMPLE_MS = 100;
 const clamp = (value: number, reach = 1) => Math.max(-reach, Math.min(value, reach));
@@ -16,10 +15,32 @@ type Grip = {
   original: Pose;
   pointer: number;
   samples: Sample[];
-  started: number;
   x: number;
   y: number;
 };
+
+export function createDiceTrash(zone: HTMLElement) {
+  const held = new Map<number, boolean>();
+
+  function update(pointer: number, over?: boolean) {
+    if (over === undefined) held.delete(pointer);
+    else held.set(pointer, over);
+    zone.toggleAttribute("data-held", held.size > 0);
+    zone.toggleAttribute("data-over", [...held.values()].some(Boolean));
+  }
+
+  return {
+    hold: (pointer: number) => update(pointer, false),
+    release: (pointer: number) => update(pointer),
+    move(event: PointerEvent) {
+      const { left, right, top, bottom } = zone.getBoundingClientRect();
+      const { clientX: x, clientY: y, pointerId } = event;
+      const over = x >= left && x < right && y >= top && y < bottom;
+      if (held.get(pointerId) !== over) update(pointerId, over);
+      return over ? { x: (left + right) / 2, y: (top + bottom) / 2 } : null;
+    },
+  };
+}
 
 /** Hit-tests the projected surfaces of settled dice and drags them in a raised plane. */
 export function addDieControl(
@@ -29,6 +50,7 @@ export function addDieControl(
   height: number,
   redraw: () => void,
   label: string,
+  trash: ReturnType<typeof createDiceTrash>,
   dismiss: () => void,
   reroll: (launch?: DiceLaunch) => Promise<boolean>,
 ) {
@@ -65,7 +87,12 @@ export function addDieControl(
     const origin = view.project(from);
     const pointer = view.atHeight({ x: origin.x + dx, y: origin.y + dy }, height);
     const [x, y, z] = pointer;
-    const position: Vec = [clamp(x, reach.x), y, clamp(z, reach.z)];
+    const target = trash.move(event);
+    const bounds = target && host.getBoundingClientRect();
+    const position: Vec =
+      target && bounds
+        ? view.atHeight({ x: target.x - bounds.left, y: target.y - bounds.top }, height)
+        : [clamp(x, reach.x), y, clamp(z, reach.z)];
     lifted = {
       ...held.original,
       position,
@@ -73,16 +100,15 @@ export function addDieControl(
     };
     held.samples = held.samples.filter(({ at }) => at >= event.timeStamp - SPEED_SAMPLE_MS);
     held.samples.push({ at: event.timeStamp, position: pointer });
+    return target !== null;
   }
 
   function finish(event: PointerEvent, held: Grip) {
-    move(event, held);
+    const discard = move(event, held);
+    trash.release(held.pointer);
     grip = null;
-    if (!held.moved) {
-      if (event.timeStamp - held.started <= SHORT_PRESS_MS) dismiss();
-      return;
-    }
-    if (!lifted) return;
+    if (discard) return dismiss();
+    if (!held.moved || !lifted) return;
     const [x, , z] = lifted.position;
     const recent = held.samples[0];
     const [pointerX, , pointerZ] = held.samples.at(-1)!.position;
@@ -114,11 +140,11 @@ export function addDieControl(
       original,
       pointer: event.pointerId,
       samples: [{ at: event.timeStamp, position: pointer }],
-      started: event.timeStamp,
       x: event.clientX,
       y: event.clientY,
     };
     button.setPointerCapture(event.pointerId);
+    trash.hold(event.pointerId);
   });
   button.addEventListener("pointermove", (event) => {
     if (grip?.pointer !== event.pointerId) return;
@@ -128,12 +154,15 @@ export function addDieControl(
   button.addEventListener("pointerup", (event) => {
     if (grip?.pointer === event.pointerId) finish(event, grip);
   });
-  button.addEventListener("lostpointercapture", (event) => {
+  function cancel(event: PointerEvent) {
     if (grip?.pointer !== event.pointerId) return;
+    trash.release(grip.pointer);
     lifted = undefined;
     grip = null;
     redraw();
-  });
+  }
+  button.addEventListener("pointercancel", cancel);
+  button.addEventListener("lostpointercapture", cancel);
   button.addEventListener("click", (event) => {
     if (event.detail === 0 && grip === null) void roll();
   });
@@ -163,6 +192,7 @@ export function addDieControl(
     },
     remove() {
       removed = true;
+      if (grip) trash.release(grip.pointer);
       grip = null;
       button.remove();
     },

@@ -241,11 +241,12 @@ when the dice stop. Later collisions can move those dice without changing
 the recorded result.
 
 Each die leaves the tray one minute after its throw. Later throws do not
-extend that minute for other dice. A short press on a resting die hides it
-for that viewer until reload or expiry. The die still participates in shared
-collisions. Moving at least 4 CSS pixels starts a drag, even if the pointer
-returns to its starting point. A stationary hold longer than 300 ms does
-nothing. Keyboard activation still rerolls the die.
+extend that minute for other dice. Holding a resting die reveals a trash
+zone in the upper right of the tray. Dragging at least 4 CSS pixels and
+releasing in the zone hides that die for the viewer until reload or expiry.
+The die still participates in shared collisions. Releasing a drag elsewhere
+throws the die, even after crossing the zone. Tapping leaves the die in
+place. Keyboard activation still rerolls it.
 
 A flick starts locally on release. The die's prior seed and index determine
 its next spin, so another player's throw cannot consume it. This makes

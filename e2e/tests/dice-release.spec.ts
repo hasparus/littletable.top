@@ -21,7 +21,8 @@ async function flick(page: Page) {
   const direction = x < page.viewportSize()!.width / 2 ? 1 : -1;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + direction * 80, y, { steps: 4 });
+  const zone = (await page.getByText("Drop to remove", { exact: true }).boundingBox())!;
+  await page.mouse.move(x + direction * 80, Math.max(y, zone.y + zone.height + 20), { steps: 4 });
   const request = page.waitForRequest("**/roll");
   await page.mouse.up();
   await request;
