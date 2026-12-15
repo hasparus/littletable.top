@@ -427,6 +427,7 @@ dialog[data-gizmo-marketplace] {
   display: grid;
   gap: 8px;
   margin: 16px 0 0;
+  scroll-margin-block-end: 14px;
 }
 
 [data-gizmo-install] label {
@@ -484,9 +485,23 @@ dialog[data-gizmo-marketplace] {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 34px;
   font-size: 13px;
   font-weight: 500;
+}
+[data-extension-access] {
+  min-width: 0;
+  margin-top: 6px;
+}
+[data-extension-access] legend {
+  margin-bottom: 3px;
+}
+[data-extension-access] fieldset {
+  min-width: 0;
+  padding-inline-start: 25px;
+}
+[data-extension-access] fieldset:disabled {
+  color: var(--color-foreground-secondary);
 }
 [data-extension-review] input {
   width: 17px;
@@ -526,7 +541,7 @@ dialog[data-gizmo-marketplace] {
 }
 
 @media (min-width: 601px) and (min-height: 591px) {
-  dialog[data-gizmo-shelf]:has([data-owlbear-install][open]) {
+  dialog[data-gizmo-shelf]:has([data-owlbear-install][open], [data-extension-review]) {
     max-height: min(680px, calc(100dvh - var(--board-top) - var(--board-top-control-size) - 28px));
   }
 }
@@ -750,12 +765,6 @@ p[data-gizmo-review-source] {
   border-radius: 10px;
   overflow-wrap: anywhere;
 }
-[data-extension-review] summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding-block: 8px;
-}
-
 [data-extension-stop] {
   position: absolute;
   top: 70px;

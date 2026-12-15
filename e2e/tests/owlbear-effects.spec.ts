@@ -90,7 +90,7 @@ test("an Owlbear background extension attaches a shader to a locked map and edit
     .fill(origin + "/manifest.json");
   await market.getByRole("button", { name: "Review", exact: true }).click();
   await market.getByRole("checkbox", { name: "Run in the background" }).check();
-  await market.getByText(/Additional access/).click();
+  await expect(market.getByRole("group", { name: "Additional access" })).toBeVisible();
   for (const name of ["Read all visible pieces", "Create and edit pieces"])
     await market.getByRole("checkbox", { name }).check();
   await market.getByRole("button", { name: "Install", exact: true }).click();

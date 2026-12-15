@@ -217,11 +217,29 @@ test("manifest review isolates publisher pages and grants only the selected oper
   await review.click();
   await expect(background).not.toBeChecked();
   await reviewShot(page, "owlbear-review-phone");
-  await market.getByText(/Additional access/).click();
-  await market.getByRole("checkbox", { name: "Change the square grid" }).check();
-  await market.getByRole("checkbox", { name: "Read all visible pieces" }).check();
-  await market.getByRole("checkbox", { name: "Create and edit pieces" }).check();
-  await expect(market.getByRole("checkbox", { name: "Delete pieces" })).not.toBeChecked();
+  const access = market.getByRole("group", { name: "Additional access" });
+  const choices = access.getByRole("checkbox");
+  await expect(choices).toHaveCount(7);
+  for (const choice of await choices.all()) {
+    await expect(choice).toBeVisible();
+    await expect(choice).not.toBeChecked();
+  }
+  const read = access.getByRole("checkbox", { name: "Read all visible pieces" });
+  const edit = access.getByRole("checkbox", { name: "Create and edit pieces" });
+  const remove = access.getByRole("checkbox", { name: "Delete pieces" });
+  await expect(edit).toBeDisabled();
+  await expect(remove).toBeDisabled();
+  await read.check();
+  await edit.check();
+  await remove.check();
+  await read.uncheck();
+  await expect(edit).not.toBeChecked();
+  await expect(remove).not.toBeChecked();
+  await expect(edit).toBeDisabled();
+  await expect(remove).toBeDisabled();
+  await access.getByRole("checkbox", { name: "Change the square grid" }).check();
+  await read.check();
+  await edit.check();
   await market.getByRole("button", { name: "Install", exact: true }).click();
   const gallery = page.getByRole("dialog", { name: "Gizmo gallery" });
   await gallery.getByText("Drawing tools").click();
