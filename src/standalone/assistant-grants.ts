@@ -40,7 +40,7 @@ export class AssistantGrants {
 
   async boards(account: string, client: string) {
     const { results } = await this.db
-      .prepare(`SELECT b.id, b.title, b.has_thumbnail,
+      .prepare(`SELECT b.id, b.title, b.has_thumbnail, b.share_code,
       COALESCE(g.access, 'off') AS access,
       CASE WHEN b.owner_id = ?1 THEN 'owner' ELSE 'manager' END AS role
       FROM boards b ${VISIT} LEFT JOIN assistant_grants g ON ${GRANT}
@@ -51,6 +51,7 @@ export class AssistantGrants {
         has_thumbnail: number;
         id: string;
         role: AccessRow["role"];
+        share_code: string;
         title: string;
       }>();
     return results.map(
@@ -60,6 +61,7 @@ export class AssistantGrants {
           hasThumbnail: row.has_thumbnail === 1,
           id: row.id,
           role: row.role,
+          shareCode: row.share_code,
           title: row.title,
         }) satisfies AssistantBoard,
     );

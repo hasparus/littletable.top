@@ -8,7 +8,6 @@ import {
   FrontFailed,
   FrontHeader,
   FrontMain,
-  NAV_LINK,
   type Post,
   useApi,
 } from "./front-layout";
@@ -175,14 +174,13 @@ function AccessRow({
           </div>
         }
         actionPlacement="below"
-        board={{ id: board.id, thumbnail: board.hasThumbnail }}
+        board={board}
         detail={
           <>
             {board.role === "owner" ? copy.ownBoard : copy.managedBoard}
             {progress !== "" && ` · ${progress}`}
           </>
         }
-        title={board.title}
       />
       {saving === "failed" && (
         <p className="pb-2 text-sm text-danger-text" role="alert">
@@ -200,17 +198,7 @@ function SignedIn({ copy, name, page }: { copy: FrontCopy; name: string; page: A
   useSaveOnLeave(queues);
   return (
     <>
-      <FrontHeader
-        account={page.account}
-        copy={copy}
-        name={name}
-        nav={
-          <a className={NAV_LINK} href="/boards">
-            {copy.yourBoards}
-          </a>
-        }
-        post={post}
-      />
+      <FrontHeader account={page.account} copy={copy} name={name} post={post} view="assistants" />
       <FrontMain intro={copy.assistantsHelp} title={copy.assistants}>
         <p className="sr-only" role="status">
           {announcement}

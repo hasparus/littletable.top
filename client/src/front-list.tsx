@@ -1,11 +1,13 @@
 import { type ReactNode, useState } from "react";
 
 import { thumbnailUrl } from "../../src/board-thumbnail";
-import { Icon } from "./icons";
+import { Icon, TableMark } from "./icons";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 
 export const LIST = "divide-y divide-border border-t border-border";
 
+const BOARD_LINK =
+  "rounded-sm underline-offset-4 after:absolute after:inset-0 after:rounded-sm hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-border-focus";
 const ROW =
   "relative grid min-h-15 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2 @3xl:grid-cols-[auto_minmax(0,1fr)_minmax(9rem,22%)_minmax(9rem,max-content)] @3xl:gap-x-4";
 const ACTION_BESIDE =
@@ -22,24 +24,25 @@ export function BoardRow({
   actionPlacement = "beside",
   board,
   detail,
-  title,
+  titleEditor,
 }: {
   action?: ReactNode;
   actionPlacement?: "beside" | "below";
-  board: { id: string; thumbnail: boolean };
+  board: { hasThumbnail?: boolean; id: string; shareCode: string | null; title: string };
   detail: ReactNode;
-  title: ReactNode;
+  titleEditor?: ReactNode;
 }) {
   return (
     <div className={ROW}>
       <span
         aria-hidden="true"
-        className="col-start-1 row-span-2 row-start-1 aspect-video w-18 overflow-hidden rounded-md border border-border bg-bg-secondary sm:w-24 @3xl:row-span-1 @3xl:w-28"
+        className="col-start-1 row-span-2 row-start-1 grid aspect-video w-18 place-items-center overflow-hidden rounded-md border border-border bg-bg-tertiary sm:w-24 @3xl:row-span-1 @3xl:w-28"
       >
-        {board.thumbnail && (
+        <TableMark className="col-start-1 row-start-1 size-7 text-foreground-muted/50" />
+        {board.shareCode !== null && board.hasThumbnail && (
           <img
             alt=""
-            className="size-full bg-(--light-board-background) object-cover"
+            className="col-start-1 row-start-1 size-full bg-(--light-board-background) object-cover"
             decoding="async"
             loading="lazy"
             onError={(event) => {
@@ -50,7 +53,14 @@ export function BoardRow({
         )}
       </span>
       <div className="col-start-2 row-start-1 min-w-0 self-end font-semibold wrap-anywhere @3xl:self-center">
-        {title}
+        {titleEditor ||
+          (board.shareCode === null ? (
+            <span className="font-normal text-foreground-secondary">{board.title}</span>
+          ) : (
+            <a className={BOARD_LINK} href={`/b/${board.shareCode}`}>
+              {board.title}
+            </a>
+          ))}
       </div>
       <div className="col-start-2 row-start-2 self-start text-sm text-foreground-muted tabular-nums @3xl:col-start-3 @3xl:row-start-1 @3xl:self-center">
         {detail}

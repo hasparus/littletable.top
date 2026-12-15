@@ -39,6 +39,7 @@ export type AssistantBoard = {
   hasThumbnail: boolean;
   id: string;
   role: "owner" | "manager";
+  shareCode: string;
   title: string;
 };
 
