@@ -348,6 +348,7 @@ describe("the assistants page", () => {
     const html = await response.text();
     expect(html).toContain("<title>Asystenci · ");
     expect(html).toContain("Klient 2");
+    expect(html.split(`href="/b/${board.shareCode}"`)).toHaveLength(3);
     expect(html).toContain("&lt;map&gt;");
     expect(html).not.toContain("<map>");
     const radios = html.match(/<input[^>]*type="radio"[^>]*>/gu) ?? [];
@@ -360,6 +361,26 @@ describe("the assistants page", () => {
         { boards: [{ access: "off", id: board.id, role: "owner" }], id: "assistant-two" },
       ],
     });
+  });
+
+  it("links a manager to the board only while their join link is current", async () => {
+    const owner = new Browser();
+    const manager = new Browser();
+    await owner.signIn("Ada");
+    await manager.signIn("Bea");
+    const board = await owner.createBoard();
+    await manager.bootstrap(board.shareCode);
+    const account = await accountOf(manager);
+    const grants = new AssistantGrants(DB);
+    await grants.register(account, "assistant-one");
+    const store = new Store(DB);
+    expect(await grants.boards(account, "assistant-one")).toEqual([]);
+    await store.setRole(board.id, account, "manager");
+    expect(await grants.boards(account, "assistant-one")).toMatchObject([
+      { shareCode: board.shareCode, role: "manager" },
+    ]);
+    await store.resetLink(board.id, await accountOf(owner), "replacement");
+    expect(await grants.boards(account, "assistant-one")).toEqual([]);
   });
 
   it("saves a level only with the session's token, from this origin", async () => {

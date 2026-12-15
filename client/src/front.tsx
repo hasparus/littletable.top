@@ -7,14 +7,7 @@ import { fill } from "./copy";
 import { useFeedback } from "./feedback";
 import { BoardList } from "./front-board-list";
 import { type FrontCopy } from "./front-copy";
-import {
-  type Account,
-  FrontFailed,
-  FrontHeader,
-  FrontMain,
-  NAV_LINK,
-  useApi,
-} from "./front-layout";
+import { type Account, FrontFailed, FrontHeader, FrontMain, useApi } from "./front-layout";
 import { BOARDS_SIGN_IN, type Loaded, loadBoards } from "./front-page";
 import { Icon } from "./icons";
 import { useHydrated } from "./use-hydrated";
@@ -87,18 +80,7 @@ function SignedIn({
 
   return (
     <>
-      <FrontHeader
-        account={me.account}
-        copy={copy}
-        name={name}
-        nav={
-          <a className={NAV_LINK} href="/">
-            {copy.publicBoardLink}
-            <Icon className="hidden size-3.5 sm:block" name="ArrowUpRight" />
-          </a>
-        }
-        post={post}
-      />
+      <FrontHeader account={me.account} copy={copy} name={name} post={post} view="boards" />
       <FrontMain
         actions={
           <>

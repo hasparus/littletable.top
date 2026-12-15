@@ -3,14 +3,7 @@ import { type FormEvent, useState } from "react";
 import type { FrontCopy } from "./front-copy";
 
 import { MAX_NAME_LENGTH } from "../../src/limits";
-import {
-  type Account,
-  FrontFailed,
-  FrontHeader,
-  FrontMain,
-  NAV_LINK,
-  useApi,
-} from "./front-layout";
+import { type Account, FrontFailed, FrontHeader, FrontMain, useApi } from "./front-layout";
 import { useHydrated } from "./use-hydrated";
 
 export type ProfilePage = {
@@ -53,17 +46,7 @@ function UsernameForm({ copy, name, page }: { copy: FrontCopy; name: string; pag
 
   return (
     <>
-      <FrontHeader
-        account={account}
-        copy={copy}
-        name={name}
-        nav={
-          <a className={NAV_LINK} href="/boards">
-            {copy.yourBoards}
-          </a>
-        }
-        post={post}
-      />
+      <FrontHeader account={account} copy={copy} name={name} post={post} view="profile" />
       <FrontMain title={setup ? copy.chooseUsername : copy.profile}>
         <form className="mt-6 max-w-sm" onSubmit={(event) => void save(event)}>
           <label className="block text-sm font-medium" htmlFor="profile-username">

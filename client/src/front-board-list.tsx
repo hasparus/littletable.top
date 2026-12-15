@@ -45,13 +45,6 @@ export type Editing = { id: string; kind: (typeof ACTIONS)[number] } | null;
 
 type Post = (path: string, body: BoardRoleChange) => Promise<Response>;
 
-const BOARD_LINK =
-  "rounded-sm underline-offset-4 after:absolute after:inset-0 after:rounded-sm hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-border-focus";
-const thumbnailOf = (board: { hasThumbnail?: boolean; id: string; shareCode: string | null }) => ({
-  id: board.id,
-  thumbnail: board.hasThumbnail === true && board.shareCode !== null,
-});
-
 function BoardDate({
   date,
   format,
@@ -155,10 +148,10 @@ function OwnedRow({
             </>
           )
         }
-        board={thumbnailOf(board)}
+        board={board}
         detail={<BoardDate date={board.createdAt} format={format} label={copy.createdOn} />}
-        title={
-          mode === "rename" ? (
+        titleEditor={
+          mode === "rename" && (
             <form
               id={`rename-${board.id}`}
               onSubmit={(event) => {
@@ -180,10 +173,6 @@ function OwnedRow({
                 value={title}
               />
             </form>
-          ) : (
-            <a className={BOARD_LINK} href={`/b/${board.shareCode}`}>
-              {board.title}
-            </a>
           )
         }
       />
@@ -265,23 +254,16 @@ export function BoardList({
       <ul className={LIST}>
         {lists.visited.map((board) => (
           <li key={board.id}>
-            {board.shareCode === null ? (
-              <BoardRow
-                board={thumbnailOf(board)}
-                detail={copy.linkWasReset}
-                title={<span className="font-normal text-foreground-secondary">{board.title}</span>}
-              />
-            ) : (
-              <BoardRow
-                board={thumbnailOf(board)}
-                detail={<BoardDate date={board.visitedAt} format={format} label={copy.joinedOn} />}
-                title={
-                  <a className={BOARD_LINK} href={`/b/${board.shareCode}`}>
-                    {board.title}
-                  </a>
-                }
-              />
-            )}
+            <BoardRow
+              board={board}
+              detail={
+                board.shareCode === null ? (
+                  copy.linkWasReset
+                ) : (
+                  <BoardDate date={board.visitedAt} format={format} label={copy.joinedOn} />
+                )
+              }
+            />
           </li>
         ))}
       </ul>

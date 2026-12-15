@@ -1,18 +1,19 @@
 import { type ReactNode, useCallback } from "react";
 
 import type { FrontCopy } from "./front-copy";
+import type { FrontView } from "./front-page";
 
 import { Avatar } from "./avatar";
 import { colorFor } from "./colors";
 import { fill } from "./copy";
 import { FrontMenu, MENU_BUTTON } from "./front-menu";
-import { TableMark } from "./icons";
+import { Icon, TableMark } from "./icons";
 
 export type Account = { avatar: string | null; id: string; name: string };
 type RequestBody = Record<string, string>;
 export type Post = (path: string, body?: RequestBody) => Promise<Response>;
 
-export const NAV_LINK =
+const NAV_LINK =
   "flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-border-focus";
 
 export function useApi(csrf: string | null) {
@@ -40,14 +41,14 @@ export function FrontHeader({
   account,
   copy,
   name,
-  nav,
   post,
+  view,
 }: {
   account: Account;
   copy: FrontCopy;
   name: string;
-  nav: ReactNode;
   post: Post;
+  view: FrontView;
 }) {
   const signOut = async () => {
     const response = await post("/auth/sign-out");
@@ -66,7 +67,16 @@ export function FrontHeader({
           <span className="wrap-anywhere">{name}</span>
         </div>
         <div className="ml-auto flex items-center gap-0.5">
-          {nav}
+          {view === "boards" ? (
+            <a className={NAV_LINK} href="/">
+              {copy.publicBoardLink}
+              <Icon className="hidden size-3.5 sm:block" name="ArrowUpRight" />
+            </a>
+          ) : (
+            <a className={NAV_LINK} href="/boards">
+              {copy.yourBoards}
+            </a>
+          )}
           <FrontMenu
             label={accountLabel}
             trigger={
@@ -78,9 +88,16 @@ export function FrontHeader({
             }
           >
             <p className="px-3 py-2 text-sm wrap-anywhere text-foreground-muted">{accountLabel}</p>
-            <a className={MENU_BUTTON} href="/profile">
-              {copy.profile}
-            </a>
+            {(["profile", "assistants"] as const).map((page) => (
+              <a
+                aria-current={view === page ? "page" : undefined}
+                className={`${MENU_BUTTON} aria-[current=page]:bg-bg-tertiary aria-[current=page]:font-semibold`}
+                href={`/${page}`}
+                key={page}
+              >
+                {copy[page]}
+              </a>
+            ))}
             <button className={MENU_BUTTON} onClick={() => void signOut()} type="button">
               {copy.signOut}
             </button>
