@@ -1,11 +1,23 @@
+import { useState } from "react";
 import { type Editor, useValue } from "tldraw";
 
+import type { Installation } from "../../src/owlbear-installation";
+import type { PassKeeper } from "./bootstrap";
+
+import { extensionState } from "./owlbear-extension";
 import { isScenePiece } from "./owlbear-items";
 import { placeName } from "./places";
 import { useBoardUi } from "./ui";
 
 const copy = {
   en: {
+    page: "Entire page",
+    target: "Weather target",
+    selected: "Selected map",
+    empty: "Add an image or draw a shape on this page to use it as a map.",
+    grant: "Allow map access",
+    explain:
+      "To apply weather to a map, allow Weather to read all visible pieces and create or edit pieces.",
     select: "Select a piece",
     map: "Map",
     locked: "Locked",
@@ -15,6 +27,13 @@ const copy = {
     remove: "Stop using as map",
   },
   pl: {
+    page: "Cała strona",
+    target: "Obszar pogody",
+    selected: "Wybrana mapa",
+    empty: "Dodaj obraz lub narysuj kształt na tej stronie, aby użyć go jako mapy.",
+    grant: "Zezwól na dostęp",
+    explain:
+      "Aby dodać pogodę na mapie, zezwól rozszerzeniu Weather na odczyt wszystkich widocznych elementów oraz tworzenie i edycję elementów.",
     select: "Wybierz element",
     map: "Mapa",
     locked: "Zablokowany",
@@ -25,7 +44,70 @@ const copy = {
   },
 };
 
-export function MapControls({ editor }: { editor: Editor }) {
+export function WeatherTarget({
+  editor,
+  state,
+  keeper,
+  changed,
+  pageSelected,
+  setPageSelected,
+}: {
+  editor: Editor;
+  state: Installation;
+  keeper: PassKeeper;
+  changed: (next: Installation[]) => void;
+  pageSelected: boolean;
+  setPageSelected: (next: boolean) => void;
+}) {
+  const { locale, copy: boardCopy } = useBoardUi();
+  const labels = copy[locale === "pl" ? "pl" : "en"];
+  const [grant, setGrant] = useState<"idle" | "busy" | "failed">("idle");
+  async function enableMaps() {
+    setGrant("busy");
+    try {
+      const next = await extensionState(keeper, {
+        kind: "enableMaps",
+        source: state.source,
+        id: state.id,
+      });
+      changed(next);
+      setGrant("idle");
+    } catch {
+      setGrant("failed");
+    }
+  }
+  return (
+    <>
+      <div role="group" aria-label={labels.target} data-weather-target>
+        <button type="button" aria-pressed={pageSelected} onClick={() => setPageSelected(true)}>
+          {labels.page}
+        </button>
+        <button type="button" aria-pressed={!pageSelected} onClick={() => setPageSelected(false)}>
+          {labels.selected}
+        </button>
+      </div>
+      {!pageSelected &&
+        (state.access.scene && state.access.edit ? (
+          <MapControls editor={editor} empty={labels.empty} />
+        ) : (
+          <div data-weather-grant>
+            <p>{labels.explain}</p>
+            <button
+              type="button"
+              data-gizmo-market-action
+              disabled={grant === "busy"}
+              onClick={() => void enableMaps()}
+            >
+              {labels.grant}
+            </button>
+            {grant === "failed" && <p role="alert">{boardCopy.extensionError}</p>}
+          </div>
+        ))}
+    </>
+  );
+}
+
+export function MapControls({ editor, empty }: { editor: Editor; empty?: string }) {
   const { locale } = useBoardUi();
   const labels = copy[locale === "pl" ? "pl" : "en"];
   const pieces = useValue(
@@ -57,7 +139,8 @@ export function MapControls({ editor }: { editor: Editor }) {
   const readonly = useValue("Map read-only", () => editor.getIsReadonly(), [editor]);
   const selected = useValue("Selected map", () => editor.getOnlySelectedShapeId(), [editor]);
   const current = pieces.find((piece) => piece.id === selected);
-  if (pieces.length === 0 || readonly) return null;
+  if (readonly) return null;
+  if (pieces.length === 0) return empty ? <p>{empty}</p> : null;
   return (
     <div data-extension-map>
       <select

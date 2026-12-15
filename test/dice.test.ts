@@ -15,6 +15,16 @@ const isResult = (message: { data?: unknown }) =>
 
 const boardRooms = (env as unknown as { BoardRoom: DurableObjectNamespace<BoardRoom> }).BoardRoom;
 
+async function launchDice(board: string, token: string, dice: number[]) {
+  const response = await call(`/rooms/${board}/roll`, token, {
+    method: "POST",
+    headers: { Prefer: "respond-async" },
+    body: JSON.stringify({ dice }),
+  });
+  expect(response.status).toBe(202);
+  return (await response.json()) as ThrowEvent;
+}
+
 describe("rolling", () => {
   it(
     "recovers overlapping launches and records the physical faces once after landing",
@@ -23,18 +33,11 @@ describe("rolling", () => {
       const board = "tray-restart";
       const token = await pass({ board });
       const guest = await pass({ board, sub: "g:1" });
-      const launch = async (token: string, dice: number[]) => {
-        const response = await call(`/rooms/${board}/roll`, token, {
-          method: "POST",
-          headers: { Prefer: "respond-async" },
-          body: JSON.stringify({ dice }),
-        });
-        expect(response.status).toBe(202);
-        return (await response.json()) as ThrowEvent;
-      };
-      const events = (await Promise.all([launch(token, [6, 20]), launch(guest, [8])])).sort(
-        (a, b) => a.id - b.id,
-      );
+      const events = await Promise.all([
+        launchDice(board, token, [6, 20]),
+        launchDice(board, guest, [8]),
+      ]);
+      events.sort((a, b) => a.id - b.id);
       expect(events[0]!.dice.every((die) => !("value" in die))).toBe(true);
       const history = async () =>
         (await (await call(`/rooms/${board}/rolls`, token)).json()) as Roll[];
@@ -42,6 +45,7 @@ describe("rolling", () => {
       await restartRoom(board);
       await expect.poll(async () => (await history()).length, { timeout: 10000 }).toBe(2);
       const recorded = await history();
+      expect(recorded).toMatchObject(events.map(({ id, seed }) => ({ id, seed })));
       const observer = new DiceWorld();
       for (const event of events) observer.add(event);
       const matched = new Set<number>();
@@ -410,21 +414,18 @@ describe("rolling", () => {
   });
 
   it("gives each roll its own unsigned 32-bit seed", async () => {
-    const seeds: unknown[] = [];
-    await Promise.all(
+    const board = "seeds";
+    const events = await Promise.all(
       Array.from({ length: 6 }, async (_, person) => {
-        const response = await roll(
-          "seeds",
-          await pass({ board: "seeds", sub: `u:${person}` }),
-          [20],
-        );
-        seeds.push(((await response.json()) as Roll).seed);
+        const token = await pass({ board, sub: `u:${person}` });
+        return launchDice(board, token, [20]);
       }),
     );
+    const seeds = events.map((event) => event.seed);
     for (const seed of seeds) {
-      expect(Number.isInteger(seed) && (seed as number) >= 0 && (seed as number) < 2 ** 32).toBe(
-        true,
-      );
+      expect(Number.isInteger(seed)).toBe(true);
+      expect(seed).toBeGreaterThanOrEqual(0);
+      expect(seed).toBeLessThan(2 ** 32);
     }
     expect(new Set(seeds).size).toBeGreaterThan(1);
   });

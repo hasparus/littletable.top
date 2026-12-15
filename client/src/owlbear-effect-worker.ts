@@ -4,11 +4,14 @@ import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 
 import type { LocalEffect } from "./owlbear-local";
 
+type RenderEffect = Omit<LocalEffect, "effectType"> & {
+  effectType: LocalEffect["effectType"] | "SCREEN";
+};
 export type Frame = {
   width: number;
   height: number;
   camera: { x: number; y: number; z: number };
-  effects: LocalEffect[];
+  effects: RenderEffect[];
 };
 export type Result = { bitmap: ImageBitmap; animated: boolean };
 declare const self: DedicatedWorkerGlobalScope;
@@ -25,7 +28,7 @@ let frame: Frame;
 const modes = new Map(
   Object.entries(kit.BlendMode).map(([name, mode]) => [name.toUpperCase(), mode]),
 );
-function draw(item: LocalEffect, view: number[], time: number) {
+function draw(item: RenderEffect, view: number[], time: number) {
   if (!compiled.has(item.sksl)) {
     compiled.set(item.sksl, kit.RuntimeEffect.Make(item.sksl));
   }
@@ -33,7 +36,8 @@ function draw(item: LocalEffect, view: number[], time: number) {
   if (!program || !surface) return false;
   const canvas = surface.getCanvas();
   const { width, height, position, scale = { x: 1, y: 1 }, rotation = 0 } = item;
-  const viewport = item.effectType === "VIEWPORT";
+  const screen = item.effectType === "SCREEN";
+  const viewport = screen || item.effectType === "VIEWPORT";
   const theta = (rotation * Math.PI) / 180,
     c = Math.cos(theta),
     s = Math.sin(theta);
@@ -85,8 +89,10 @@ function draw(item: LocalEffect, view: number[], time: number) {
   try {
     paint.setShader(shader);
     paint.setBlendMode(modes.get(item.blendMode.replaceAll("_", "")) ?? kit.BlendMode.SrcOver);
-    canvas.scale(view[0], view[4]);
-    canvas.translate(view[2] / view[0], view[5] / view[4]);
+    if (!screen) {
+      canvas.scale(view[0], view[4]);
+      canvas.translate(view[2] / view[0], view[5] / view[4]);
+    }
     if (!viewport) {
       canvas.translate(position.x, position.y);
       canvas.rotate(rotation, 0, 0);

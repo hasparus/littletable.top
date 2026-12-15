@@ -6,6 +6,7 @@ import { type GizmoSubmission, normalizeGizmoLink } from "../../src/gizmo-packag
 import { type Extension, manifestUrl } from "../../src/owlbear-installation";
 import { useGizmoUi } from "./gizmo-ui";
 import { type InstallExtension, reviewExtension } from "./owlbear-extension";
+import { weatherManifest } from "./owlbear-weather";
 
 async function sendForReview(url: string) {
   try {
@@ -60,7 +61,7 @@ function ExtensionReview({
   const fieldset = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     fieldset.current?.closest("form")?.scrollIntoView({ block: "nearest" });
-  }, [access.scene]);
+  }, []);
   function option(key: keyof Extension["access"], label: string) {
     return (
       <label>
@@ -88,20 +89,20 @@ function ExtensionReview({
       <legend>{entry.name}</legend>
       <strong>{new URL(entry.source).host}</strong>
       <p>{copy.extensionTrust}</p>
+      {entry.source === weatherManifest && <p>{copy.extensionWeather}</p>}
       {entry.background && option("background", copy.extensionBackground)}
-      <details>
-        <summary>
-          {copy.extensionAccess} (
-          {Object.entries(access).filter(([key, value]) => key !== "background" && value).length})
-        </summary>
+      <fieldset data-extension-access>
+        <legend>{copy.extensionAccess}</legend>
         {option("scene", copy.extensionScene)}
-        {access.scene && option("edit", copy.extensionEdit)}
-        {access.scene && option("delete", copy.extensionDelete)}
+        <fieldset disabled={!access.scene}>
+          {option("edit", copy.extensionEdit)}
+          {option("delete", copy.extensionDelete)}
+        </fieldset>
         {option("upload", copy.extensionUpload)}
         {option("grid", copy.extensionGrid)}
         {option("fog", copy.extensionFog)}
         {option("history", copy.extensionHistory)}
-      </details>
+      </fieldset>
     </fieldset>
   );
 }

@@ -55,6 +55,7 @@ const extension = T.object({
 export type Extension = T.TypeOf<typeof extension>;
 export const extensionChange = T.union("kind", {
   install: T.object({ kind: T.literal("install"), extension }),
+  enableMaps: T.object({ kind: T.literal("enableMaps"), source, id: T.string }),
   approve: T.object({ kind: T.literal("approve"), source }),
   remove: T.object({ kind: T.literal("remove"), source }),
   present: T.object({

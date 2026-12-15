@@ -86,11 +86,13 @@ export function EffectLayer({
   editor,
   effects,
   items,
+  pageItemId,
   id,
 }: {
   editor: Editor;
   effects: LocalEffect[];
   items: TrackerItem[];
+  pageItemId?: string;
   id: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -102,11 +104,15 @@ export function EffectLayer({
       const { x, y, z } = editor.getCamera();
       const { w, h } = editor.getViewportScreenBounds();
       const parents = new Map(items.map((item) => [itemId(item, id), item.id]));
-      const visible: LocalEffect[] = [];
+      const visible: Frame["effects"] = [];
       for (const effect of effects) {
         if (effect.visible === false) continue;
         if (effect.effectType !== "ATTACHMENT") {
           visible.push(effect);
+          continue;
+        }
+        if (pageItemId && effect.attachedTo === pageItemId) {
+          visible.push({ ...effect, effectType: "SCREEN" });
           continue;
         }
         const parent = effect.attachedTo && parents.get(effect.attachedTo);
@@ -133,7 +139,7 @@ export function EffectLayer({
         effects: visible,
       };
     },
-    [editor, effects, items, id],
+    [editor, effects, items, id, pageItemId],
   );
   useEffect(() => {
     if (!canvas.current) return;

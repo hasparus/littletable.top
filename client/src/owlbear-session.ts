@@ -16,6 +16,7 @@ import {
   type SdkState,
 } from "../../src/owlbear-installation";
 import { useLocalItems } from "./owlbear-local";
+import { useWeatherPage } from "./owlbear-weather";
 import { usePresent } from "./people";
 import { useBoardUi } from "./ui";
 import { z } from "./zod";
@@ -108,6 +109,7 @@ export function useExtensionSession(keeper: PassKeeper, editor: Editor, entry: I
   };
   const room = state?.room ?? {};
   const scene = state?.["scene:" + page] ?? {};
+  const pageItem = useWeatherPage(entry, page, scene, send);
   function handle(op: string, data: SdkPayload) {
     if (op.startsWith("OBR_SCENE_LOCAL_")) return local.handle(op, data);
     switch (op) {
@@ -194,6 +196,7 @@ export function useExtensionSession(keeper: PassKeeper, editor: Editor, entry: I
   return {
     id,
     events: keeper.extensionEvents,
+    pageItem,
     title,
     badgeText,
     badgeBackgroundColor,

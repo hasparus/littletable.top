@@ -92,6 +92,16 @@ describe("board extensions", () => {
       room: { count: 5 },
     });
     expect(await (await sdk(guest, { kind: "snapshot", id: both[1]!.id })).json()).toEqual({});
+    const grant = { kind: "enableMaps", source, id };
+    expect((await post(route, guest, grant)).status).toBe(403);
+    expect((await post(route, owner, { ...grant, id: both[1]!.id })).status).toBe(409);
+    expect(await (await post(route, owner, grant)).json()).toMatchObject([
+      { id, source, access: { ...entry.access, scene: true, edit: true } },
+      other,
+    ]);
+    expect(await (await sdk(guest, { kind: "snapshot", id })).json()).toMatchObject({
+      room: { count: 5 },
+    });
     const remove = { kind: "remove", source };
     expect((await post(route, guest, remove)).status).toBe(403);
     expect(await (await post(route, owner, remove)).json()).toMatchObject([other]);
