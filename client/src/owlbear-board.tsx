@@ -12,11 +12,12 @@ import { EffectLayer } from "./owlbear-effects";
 import { extensionState } from "./owlbear-extension";
 import { gridSettings } from "./owlbear-grid";
 import { sceneItems } from "./owlbear-items";
-import { MapControls } from "./owlbear-maps";
+import { MapControls, WeatherTarget } from "./owlbear-maps";
 import { placeTrackerWindow, removeTrackerWindow } from "./owlbear-placement";
 import { readFog } from "./owlbear-scene";
 import { useExtensionSession } from "./owlbear-session";
 import { type ExtensionPage, TrackerPanel } from "./owlbear-tracker";
+import { weatherManifest, weatherScene } from "./owlbear-weather";
 import { TrackerFloating } from "./tracker-floating";
 import { useBoardUi } from "./ui";
 
@@ -222,15 +223,20 @@ function ExtensionRuntime({
   anchor,
   open,
   toggle,
-}: BoardProps & { open: boolean; toggle: (open: boolean) => void }) {
+  pageSelected,
+}: BoardProps & { pageSelected: boolean; open: boolean; toggle: (open: boolean) => void }) {
   const { person, locale } = useBoardUi();
   const labels = copy[locale === "pl" ? "pl" : "en"];
   const [pages, setPages] = useState<ExtensionPage[]>([]);
   const session = useExtensionSession(keeper, editor, state);
+  const pageItem = session.pageItem?.item;
   const { items, selected } = useValue(
     "Extension pieces",
-    () => sceneItems(editor, state, person.owner),
-    [editor, state, person.owner],
+    () =>
+      pageItem
+        ? weatherScene(editor, state, person.owner, pageItem, pageSelected)
+        : sceneItems(editor, state, person.owner),
+    [editor, state, person.owner, pageItem, pageSelected],
   );
   const board = {
     slot,
@@ -287,7 +293,13 @@ function ExtensionRuntime({
       {state.access.background && state.background && panel(state.background, true)}
       {drawings.length > 0 && <LocalLayer editor={editor} items={drawings} />}
       {effects.length > 0 && (
-        <EffectLayer editor={editor} items={items} effects={effects} id={state.id} />
+        <EffectLayer
+          pageItemId={pageItem?.id}
+          editor={editor}
+          items={items}
+          effects={effects}
+          id={state.id}
+        />
       )}
       {pages.map((page) =>
         page.modal ? (
@@ -373,8 +385,22 @@ function Management({ editor, keeper, state, changed }: BoardProps) {
     </div>
   );
 }
-function canManageMaps(state: Installation, owner: boolean) {
-  return owner && state.approved && state.access.scene;
+function TargetControls({
+  pageSelected,
+  setPageSelected,
+  ...props
+}: BoardProps & {
+  pageSelected: boolean;
+  setPageSelected: (next: boolean) => void;
+}) {
+  const { person } = useBoardUi();
+  const { state, editor } = props;
+  if (!person.owner || !state.approved) return null;
+  if (state.source === weatherManifest)
+    return (
+      <WeatherTarget {...props} pageSelected={pageSelected} setPageSelected={setPageSelected} />
+    );
+  return state.access.scene ? <MapControls editor={editor} /> : null;
 }
 function showPanel(state: Installation, open: boolean, mount: HTMLDivElement | null) {
   return open && (state.presentation !== "drawer" || !!mount);
@@ -385,6 +411,7 @@ export function OwlbearBoard(props: BoardProps) {
   const labels = copy[locale === "pl" ? "pl" : "en"];
   const [mount, setMount] = useState<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
+  const [pageSelected, setPageSelected] = useState(true);
   const visible = showPanel(state, open, mount);
   const { source, presentation } = state;
   const launch = state.approved && (
@@ -410,7 +437,11 @@ export function OwlbearBoard(props: BoardProps) {
               <span>{state.name}</span>
               <Icon name="ChevronDown" />
             </summary>
-            {canManageMaps(state, person.owner) && <MapControls editor={editor} />}
+            <TargetControls
+              {...props}
+              pageSelected={pageSelected}
+              setPageSelected={setPageSelected}
+            />
             {state.panel && (!open || presentation !== "drawer") && launch}
             <div data-extension-controls ref={setMount} />
             {person.owner ? <Management {...props} /> : <small>{new URL(source).host}</small>}
@@ -427,7 +458,13 @@ export function OwlbearBoard(props: BoardProps) {
           anchor,
         )}
       {state.approved && (visible || state.access.background) && (
-        <ExtensionRuntime {...props} slot={mount} open={visible} toggle={setOpen} />
+        <ExtensionRuntime
+          {...props}
+          pageSelected={pageSelected}
+          slot={mount}
+          open={visible}
+          toggle={setOpen}
+        />
       )}
     </>
   );

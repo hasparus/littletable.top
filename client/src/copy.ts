@@ -217,6 +217,8 @@ const EN = {
   extensionGrid: "Change the square grid",
   extensionFog: "Cover the page with fog",
   extensionUpload: "Upload images to this board",
+  extensionWeather:
+    "Run Weather in the background for everyone on this page. Map access is optional.",
   extensionBackground: "Run in the background",
   gizmoSourceHelp: "Use a link to a public GitHub folder or gizmo.json file.",
   gizmoEmpty: "Find a Gizmo in the marketplace to add it here.",
@@ -463,6 +465,8 @@ const PL: Copy = {
   extensionGrid: "Zmiana siatki kwadratowej",
   extensionFog: "Zakrywanie strony mgłą",
   extensionUpload: "Przesyłanie obrazów na planszę",
+  extensionWeather:
+    "Uruchom Weather w tle dla wszystkich na tej stronie. Dostęp do map jest opcjonalny.",
   extensionBackground: "Działanie w tle",
   gizmoSourceHelp: "Użyj linku do publicznego folderu lub pliku gizmo.json na GitHubie.",
   gizmoEmpty: "Wybierz gadżet z katalogu, aby go tu dodać.",

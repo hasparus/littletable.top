@@ -1,0 +1,57 @@
+<!doctype html>
+<script>
+  const host = atob(new URL(location.href).searchParams.get("obrref")).split(" ")[0];
+  const weather = "rodeo.owlbear.weather/weather";
+  let ref, active;
+  const call = (id, data = {}) =>
+    parent.postMessage({ id: "OBR_" + id, ref, nonce: "_test", data }, host);
+  addEventListener("message", ({ data: { id, data } }) => {
+    if (id === "OBR_READY") {
+      ref = data.ref;
+      call("CONTEXT_MENU_CREATE", {
+        id: "add",
+        icons: [
+          {
+            label: "Add Weather",
+            filter: {
+              permissions: ["UPDATE"],
+              every: [{ key: "layer", value: "MAP" }],
+            },
+          },
+        ],
+      });
+      call("SCENE_ITEMS_GET_ALL_ITEMS");
+    }
+    if (id === "OBR_CONTEXT_MENU_EVENT_CLICK") {
+      const item = data.context.items[0];
+      call("SCENE_ITEMS_UPDATE_ITEMS", {
+        updates: [{ id: item.id, metadata: { [weather]: { type: "SNOW" } } }],
+      });
+    }
+    if (
+      id === "OBR_SCENE_ITEMS_EVENT_CHANGE" ||
+      id === "OBR_SCENE_ITEMS_GET_ALL_ITEMS_RESPONSE_test"
+    ) {
+      const item = data.items.find((i) => i.metadata[weather]);
+      if (active === item?.id) return;
+      if (active) call("SCENE_LOCAL_DELETE_ITEMS", { ids: ["sky"] });
+      active = item?.id;
+      if (item)
+        call("SCENE_LOCAL_ADD_ITEMS", {
+          items: [
+            {
+              type: "EFFECT",
+              name: "Sky",
+              id: "sky",
+              effectType: "ATTACHMENT",
+              attachedTo: item.id,
+              position: item.position,
+              width: 0,
+              height: 0,
+              sksl: "uniform float2 size; half4 main(float2 p){return p.x<size.x/2?half4(1,0,0,1):half4(0,0,1,1);}",
+            },
+          ],
+        });
+    }
+  });
+</script>

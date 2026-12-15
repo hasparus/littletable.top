@@ -6,6 +6,7 @@ import { type GizmoSubmission, normalizeGizmoLink } from "../../src/gizmo-packag
 import { type Extension, manifestUrl } from "../../src/owlbear-installation";
 import { useGizmoUi } from "./gizmo-ui";
 import { type InstallExtension, reviewExtension } from "./owlbear-extension";
+import { weatherManifest } from "./owlbear-weather";
 
 async function sendForReview(url: string) {
   try {
@@ -88,6 +89,7 @@ function ExtensionReview({
       <legend>{entry.name}</legend>
       <strong>{new URL(entry.source).host}</strong>
       <p>{copy.extensionTrust}</p>
+      {entry.source === weatherManifest && <p>{copy.extensionWeather}</p>}
       {entry.background && option("background", copy.extensionBackground)}
       <details>
         <summary>

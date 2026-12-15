@@ -42,6 +42,9 @@ export function updateExtensions(
     if (command.kind === "remove") {
       kv.delete("obr:" + current.id);
       list = list.filter((entry) => entry !== current);
+    } else if (command.kind === "enableMaps") {
+      if (!current.approved || current.id !== command.id) return "uninstalled" as const;
+      current.access = { ...current.access, scene: true, edit: true };
     } else if (command.kind === "approve") {
       current.approved = true;
     } else {

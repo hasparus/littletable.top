@@ -8,6 +8,7 @@ import {
   toRichText,
 } from "tldraw";
 
+import type { Json } from "../../src/json";
 import type { Installation } from "../../src/owlbear-installation";
 import type { SdkPayload } from "./owlbear-extension";
 
@@ -21,7 +22,7 @@ export type TrackerItem = {
   name: string;
   text: { plainText: string };
   visible: boolean;
-  metadata: { [trackerKey]?: InitiativeValue };
+  metadata: { [trackerKey]?: InitiativeValue; [key: string]: Json | undefined };
 };
 export type InitiativeValue = z.infer<typeof initiativeValue>;
 const coordinate = z.number().min(-1e7).max(1e7);
@@ -130,10 +131,11 @@ type Scene = {
   items: TrackerItem[];
   owner: boolean;
   entry?: Installation;
+  pageItem?: { item: TrackerItem; update: (value: z.infer<typeof metadata>) => Promise<object> };
   practice?: (updates: { id: TLShapeId; value?: InitiativeValue }[]) => void;
 };
 export function changeItems(
-  { editor, items, owner, entry, practice }: Scene,
+  { editor, items, owner, entry, practice, pageItem }: Scene,
   op: string,
   input: SdkPayload,
 ) {
@@ -186,6 +188,17 @@ export function changeItems(
     );
   } else if (op === "OBR_SCENE_ITEMS_UPDATE_ITEMS") {
     const { updates } = z.object({ updates: z.array(update).max(128) }).parse(input);
+    if (pageItem && updates.some(({ id }) => id === pageItem.item.id)) {
+      const [item] = updates;
+      if (
+        !owner ||
+        updates.length !== 1 ||
+        !item.metadata ||
+        Object.keys(item).some((key) => !["id", "type", "metadata"].includes(key))
+      )
+        return null;
+      return pageItem.update(item.metadata);
+    }
     const changes = updates
       .filter((item) => Object.keys(item).some((key) => key !== "id" && key !== "type"))
       .map(({ id, type, metadata: meta, ...props }) => {

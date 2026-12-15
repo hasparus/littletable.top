@@ -62,7 +62,9 @@ Review reads a public manifest without credentials or uses the saved fields for 
 
 The catalog contains the name, manifest version, action URL and dimensions, and background URL where supplied for 42 CORS-restricted v1 manifests from the [marketplace snapshot](https://github.com/owlbear-rodeo/extensions/blob/0b92e3c7fc193ba8ed5139f3df4f4d709f80ca16/extensions.json). Review those fields and the publisher origin before adding a URL or refreshing a changed listing. Extension code loads directly from the publisher. Changes to the saved URLs require a catalog update and reinstall.
 
-For Weather, allow background execution, reading visible pieces and editing pieces. In the gallery, select the board image or shape, choose **Use as map**, then **Add Weather**. Weather targets that map. The bridge also renders local standalone and viewport SkSL effects requested by extensions.
+For [Weather](https://weather.owlbear.rodeo/manifest.json), enable **Run in the background** during installation. Open Weather in the gallery, leave **Entire page** selected and choose **Add Weather**. Everyone viewing this page sees the effect, even on an empty board. It fills each player’s screen as they pan and zoom. Open **Weather Settings** to change or remove it.
+
+For weather on an individual map, choose **Selected map**. If prompted, **Allow map access** grants Weather permission to read all visible pieces and create or edit pieces. Select an image or shape, choose **Use as map**, then **Add Weather**. The page and each map have independent settings. Switching targets changes which settings you edit.
 
 Only install extensions from publishers you trust. They can update their hosted code, communicate with their own servers and see player names, selected pieces and initiative data. Uninstalling removes the installation, its permissions and its saved SDK state. Edits to board pieces remain.
 

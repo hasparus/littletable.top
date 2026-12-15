@@ -113,6 +113,9 @@ dialog[data-gizmo-marketplace] {
   display: none;
 }
 [data-extension-controls] > button[aria-expanded="true"] + iframe {
+  /* Match the relay document so the browser preserves its transparent background. */
+  color-scheme: light;
+  background: var(--color-bg-secondary);
   flex-basis: 100%;
 }
 [data-extension-actions] {
@@ -777,4 +780,36 @@ p[data-gizmo-review-source] {
   border-radius: 8px;
   font-size: 12px;
   color: white;
+}
+
+[data-weather-target] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--color-bg-tertiary);
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+}
+[data-weather-target] button {
+  cursor: pointer;
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-foreground-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-weather-target] button:hover {
+  color: var(--color-foreground);
+}
+[data-weather-target] button[aria-pressed="true"] {
+  background: var(--color-bg-secondary);
+  border-color: var(--color-border);
+  color: var(--color-foreground);
+  box-shadow: 0 1px 3px #0001;
+}
+[data-weather-grant] button {
+  width: 100%;
+  margin-top: 10px;
 }

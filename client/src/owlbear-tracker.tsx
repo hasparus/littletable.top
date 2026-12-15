@@ -276,6 +276,7 @@ function usePanelBridge({
     ? {
         ...theme,
         mode: "DARK",
+        primary: { ...theme.primary, main: "#ff9278", contrastText: "#241410" },
         background: { default: "#171717", paper: "#222222" },
         text: { primary: "#fafafa", secondary: "#cccccc", disabled: "#999999" },
       }
@@ -363,7 +364,14 @@ function usePanelBridge({
       case "OBR_SCENE_ITEMS_DELETE_ITEMS":
       case "OBR_SCENE_ITEMS_UPDATE_ITEMS":
         return changeItems(
-          { editor, items, owner, entry: board?.entry, practice: update },
+          {
+            editor,
+            items,
+            owner,
+            entry: board?.entry,
+            pageItem: session?.pageItem,
+            practice: update,
+          },
           op,
           data,
         );
@@ -504,6 +512,7 @@ function PanelControls({
   external: (item: TrackerItem) => Omit<TrackerItem, "id"> & { id: string };
 }) {
   const [expanded, setExpanded] = useState<z.infer<typeof menuEntry>>();
+  if (board?.session.pageItem && selected.length === 0) return null;
   if (expanded && (!menus.includes(expanded) || !menuLabel(expanded, selected, owner)))
     setExpanded(undefined);
   return (
