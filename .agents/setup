@@ -4,6 +4,34 @@ cd "$(git rev-parse --show-toplevel)"
 toolchain="${XDG_CACHE_HOME:-$HOME/.cache}/little-table/toolchain"
 bun_package=$(node -p "require('./package.json').packageManager")
 node_version=$(node -p "require('./package.json').devEngines.runtime.version")
-npm install --no-audit --no-fund --prefix "$toolchain" "$bun_package" "node@$node_version"
-export PATH="$toolchain/node_modules/.bin:$PATH"
+
+case "$(uname -s):$(uname -m)" in
+  Linux:x86_64) platform=linux-x64 ;;
+  Linux:aarch64|Linux:arm64) platform=linux-arm64 ;;
+  Darwin:x86_64) platform=darwin-x64 ;;
+  Darwin:arm64) platform=darwin-arm64 ;;
+  *) echo "Unsupported Node.js platform: $(uname -s) $(uname -m)" >&2; exit 1 ;;
+esac
+
+# Security releases can reach nodejs.org before the npm node wrapper is published.
+release="node-v$node_version-$platform"
+node_dir="$toolchain/$release"
+if [[ ! -x "$node_dir/bin/node" ]]; then
+  mkdir -p "$node_dir/bin"
+  download_dir=$(mktemp -d "$node_dir/download.XXXXXX")
+  trap 'rm -rf -- "$download_dir"' EXIT
+  dist="https://nodejs.org/dist/v$node_version"
+  archive="$release.tar.gz"
+  curl -fsSL "$dist/$archive" -o "$download_dir/$archive"
+  curl -fsSL "$dist/SHASUMS256.txt" -o "$download_dir/SHASUMS256.txt"
+  (
+    cd "$download_dir"
+    awk -v archive="$archive" '$2 == archive' SHASUMS256.txt | shasum -a 256 -c
+    tar -xzf "$archive" "$release/bin/node"
+  )
+  mv "$download_dir/$release/bin/node" "$node_dir/bin/node"
+fi
+
+npm install --no-audit --no-fund --prefix "$toolchain" "$bun_package"
+export PATH="$node_dir/bin:$toolchain/node_modules/.bin:$PATH"
 bun install --frozen-lockfile
