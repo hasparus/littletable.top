@@ -84,13 +84,14 @@ body:has([data-landing-preview]) {
 
 [data-landing-preview] {
   --gutter: 12px;
+  --landing-block-start: calc(max(var(--gutter), env(safe-area-inset-top)) + 52px);
   --landing-inline-start: max(var(--gutter), env(safe-area-inset-left));
   --landing-inline-end: max(var(--gutter), env(safe-area-inset-right));
   --landing-available-width: calc(100vw - var(--landing-inline-start) - var(--landing-inline-end));
   position: fixed;
   z-index: 1;
   pointer-events: none;
-  top: calc(max(var(--gutter), env(safe-area-inset-top)) + 52px);
+  top: var(--landing-block-start);
   left: var(--landing-inline-start);
   scale: min(1, calc(var(--landing-available-width) / (var(--landing-width) * 1px)));
   transform-origin: top left;
@@ -99,6 +100,16 @@ body:has([data-landing-preview]) {
 @media (width < 640px) {
   [data-landing-preview] {
     --gutter: 4px;
+  }
+}
+
+@media (width >= 640px) {
+  [data-landing-preview] {
+    /* The board camera uses this box. Keep the top controls clear on short screens. */
+    inset: var(--landing-block-start) 0;
+    height: fit-content;
+    margin-inline: auto;
+    align-self: safe center;
   }
 }
 
