@@ -439,6 +439,10 @@ test("the prerendered landing intro uses dark mode before JavaScript runs", asyn
     await page.goto(STANDALONE);
     const intro = page.locator("[data-landing-preview]");
     await expect(intro).toBeVisible();
+    const box = (await intro.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
+    expect(box.y + box.height / 2).toBeCloseTo(viewport.height / 2, 0);
     await expect(intro).toHaveCSS("color", "rgb(250, 250, 250)");
     await expect(page.locator("body")).toHaveCSS("background-color", "rgb(10, 10, 10)");
   } finally {
@@ -498,6 +502,17 @@ test("the landing introduction links to board sign-in", async ({ page }) => {
   await expect(page.getByLabel("Account", { exact: true })).toBeVisible();
 });
 
+function paragraphCenter(note: Locator) {
+  return note
+    .locator("p")
+    .first()
+    .evaluate((paragraph) => {
+      const { x, y, width, height } = paragraph.getBoundingClientRect();
+      const point = globalThis.__editor.screenToPage({ x: x + width / 2, y: y + height / 2 });
+      return { x: point.x, y: point.y };
+    });
+}
+
 test("the home page is one editable public board for anonymous visitors", async ({
   browser,
   page,
@@ -529,7 +544,20 @@ test("the home page is one editable public board for anonymous visitors", async 
   ).toBeVisible();
   await expect(guest.getByLabel("Your name")).toHaveCount(0);
 
-  await putNote(page, { at: { x: 200, y: 648 }, text: "A note from the public board" });
+  const desktop = page.locator("[data-public-board-note]");
+  await expect(desktop).toBeInViewport();
+  await reachEditor(page);
+  await reachEditor(guest);
+  const mobilePoint = await paragraphCenter(intro);
+  const desktopPoint = await paragraphCenter(desktop);
+  expect(desktopPoint.x).toBeCloseTo(mobilePoint.x, 0);
+  expect(desktopPoint.y).toBeCloseTo(mobilePoint.y, 0);
+
+  const box = (await desktop.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  expect(at.x).toBeCloseTo(page.viewportSize()!.width / 2, 0);
+  expect(at.y).toBeCloseTo(page.viewportSize()!.height / 2, 0);
+  await putNote(page, { at, text: "A note from the public board" });
   await expect(onBoard(guest, "A note from the public board")).toBeInViewport();
   await expectNoCspViolations(guest);
   await guest.context().close();
