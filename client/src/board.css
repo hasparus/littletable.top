@@ -264,6 +264,11 @@
     position: absolute;
   }
 
+  /* WARNING: Without position: fixed the root is no stacking context, and the foreground shell's z-index lifts its loading screen over the prerendered interface. */
+  [data-board-root]:has([data-board-shell]) {
+    isolation: isolate;
+  }
+
   [data-board-shell] {
     overflow: visible;
     --board-browser-bleed: max(0px, calc(100lvh - 100dvh - env(safe-area-inset-bottom)));

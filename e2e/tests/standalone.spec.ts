@@ -456,7 +456,8 @@ test("the public board keeps one landing page and its drawings", async ({ browse
   await reachEditor(page);
   await expect(page.getByRole("button", { exact: true, name: "Landing Page" })).toHaveCount(0);
   const text = "A drawing to keep on the landing page";
-  await putNote(page, { at: { x: 540, y: 280 }, text });
+  // WARNING: Parallel tests share the public board and put notes over its introduction. Stay clear of it, or theirs can cover this one.
+  await putNote(page, { at: { x: 200, y: 450 }, text });
 
   const original = await page.evaluate(() => {
     const editor = globalThis.__editor;

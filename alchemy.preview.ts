@@ -14,7 +14,8 @@ import { Tabletop } from "./alchemy/index.js";
 import { httpsOrigin } from "./src/mcp/origin.ts";
 
 // A separate stack name keeps PR teardown scoped to preview state. Preview
-// Workers use workers.dev, with a fixed prefix for WorkOS Staging redirects.
+// Workers need a domain the tldraw licence covers: elsewhere tldraw removes
+// the editor after five seconds.
 export default Alchemy.Stack(
   "LittleTablePreview",
   {
@@ -42,6 +43,8 @@ export default Alchemy.Stack(
     }
 
     const prebuilt = yield* Config.String("PREVIEW_BUNDLE_DIR");
+    const address = yield* Config.String("PREVIEW_ADDRESS");
+    const previewDomain = yield* Config.String("PREVIEW_DOMAIN");
     const issuer = yield* Config.String("MCP_AUTHKIT_ORIGIN").pipe(Config.withDefault(""));
     const baseDomain = yield* Config.String("MCP_DOMAIN").pipe(Config.withDefault(""));
     let mcp: { authorizationServer: string; domain: string; workerName: string } | undefined;
@@ -57,7 +60,7 @@ export default Alchemy.Stack(
           new Error("Set preview MCP_AUTHKIT_ORIGIN to the HTTPS issuer origin."),
         );
       }
-      const domain = `${stage}.${baseDomain}`;
+      const domain = `${address}.${baseDomain}`;
       const hostnameLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
       if (
         domain.length > 253 ||
@@ -65,7 +68,7 @@ export default Alchemy.Stack(
         !domain.split(".").every((label) => hostnameLabel.test(label))
       ) {
         return yield* Effect.die(
-          new Error("Set preview MCP_DOMAIN to the base hostname for PR subdomains."),
+          new Error("Set preview MCP_DOMAIN to the base hostname for preview subdomains."),
         );
       }
       mcp = { authorizationServer, domain, workerName: `littletable-mcp-${stage}` };
@@ -77,6 +80,7 @@ export default Alchemy.Stack(
       boardDataScope: stage,
       database: yield* previewAccounts(),
       displayName: "Little Table",
+      domain: { primary: `${address}.${previewDomain}` },
       forceDestroyFiles: true,
       mcp,
       mode: "standalone",

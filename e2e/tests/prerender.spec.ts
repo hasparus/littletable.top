@@ -94,6 +94,39 @@ for (const [size, viewport] of [
   });
 }
 
+test("the prerendered interface stays on screen on iOS while the board connects", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  // WARNING: No browser here supports -webkit-touch-callout, so turn on the stylesheet's iOS-only rules.
+  let iosRules = 0;
+  await page.route(/\/assets\/[^/]+\.css$/u, async (route) => {
+    const response = await route.fetch();
+    const css = await response.text();
+    const body = css.replaceAll(/\(-webkit-touch-callout:\s*none\)/gu, () => {
+      iosRules += 1;
+      return "(display: block)";
+    });
+    await route.fulfill({ body, response });
+  });
+  // WARNING: The board's socket opens but never answers, or the editor would leave its loading screen.
+  await page.routeWebSocket(/\/connect\?/u, (socket) => socket.onMessage(() => null));
+  const releaseEditor = await holdEditor(page);
+  await page.goto(STANDALONE, { waitUntil: "load" });
+  expect(iosRules).toBeGreaterThan(0);
+  // WARNING: The prerender takes no pointer events, so only pixels show what covers it. A flat patch of the chosen tool avoids antialiasing.
+  const tool = await placeOf(
+    page.locator('[data-board-prerender] [aria-pressed="true"]').filter({ visible: true }),
+  );
+  const patch = { height: 4, width: 4, x: Math.round(tool.x + 8), y: Math.round(tool.y + 12) };
+  const prerendered = await page.screenshot({ clip: patch });
+
+  releaseEditor();
+  await expect(button(page, "Chat")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Opening the board" })).toBeVisible();
+  expect((await page.screenshot({ clip: patch })).equals(prerendered)).toBe(true);
+});
+
 test("a visitor can use the landing introduction to sign in before the editor loads", async ({
   page,
 }) => {
