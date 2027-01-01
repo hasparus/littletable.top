@@ -70,7 +70,9 @@ test("a document on a phone starts neutral, takes the pencil colors, and shows w
   const overCanvas = { x: 200, y: 500 };
   const overYellowNote = { x: 200, y: 225 };
   expect(Math.abs(await warmthAt(page, overCanvas))).toBeLessThan(8);
-  expect(await warmthAt(page, overYellowNote)).toBeGreaterThan(20);
+  expect(await warmthAt(page, overYellowNote)).toBeGreaterThan(
+    (await warmthAt(page, overCanvas)) + 10,
+  );
 
   const paint = async (color: string) => {
     await doc.click();
@@ -81,7 +83,7 @@ test("a document on a phone starts neutral, takes the pencil colors, and shows w
   await paint("Blue");
   await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-20);
   expect(await warmthAt(page, overYellowNote)).toBeGreaterThan(
-    (await warmthAt(page, overCanvas)) + 20,
+    (await warmthAt(page, overCanvas)) + 10,
   );
   await reviewShot(page, "docs-blue-light");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -103,7 +105,7 @@ test("a document on a phone starts neutral, takes the pencil colors, and shows w
   const clear = await warmthAt(page, atHalfZoom(overCanvas));
   const justAboveBottomEdge = await warmthAt(page, atHalfZoom({ x: 200, y: 585 }));
   expect(Math.abs(justAboveBottomEdge - clear)).toBeLessThan(5);
-  expect(await warmthAt(page, atHalfZoom(overYellowNote))).toBeGreaterThan(clear + 20);
+  expect(await warmthAt(page, atHalfZoom(overYellowNote))).toBeGreaterThan(clear + 10);
   await reviewShot(page, "docs-zoomed-out");
   await context.close();
 });

@@ -28,8 +28,9 @@ const PADDING = 20;
 
 const FONT = { fontSize: 16, lineHeight: 1.4 };
 
-const GLASS_OPACITY = 0.6;
-const PENCIL_TINT = 0.6;
+const GLASS_OPACITY = 0.8;
+const BOARD_MIX = 0.3;
+const PENCIL_TINT = 0.5;
 const FIXED_TINTS: Partial<Record<Doc["props"]["color"], number>> = {
   black: 0,
   "ink-black": 1,
@@ -39,6 +40,7 @@ const FIXED_TINTS: Partial<Record<Doc["props"]["color"], number>> = {
 function docPaint(editor: Editor, color: Doc["props"]["color"], mode: "dark" | "light") {
   const colors = editor.getCurrentTheme().colors[mode];
   return {
+    board: colors.background,
     pencil: getColorValue(colors, color, "solid"),
     text: getColorValue(colors, color, "noteText"),
     tint: FIXED_TINTS[color] ?? PENCIL_TINT,
@@ -47,10 +49,10 @@ function docPaint(editor: Editor, color: Doc["props"]["color"], mode: "dark" | "
 
 /** A document's pencil colour as translucent glass, and the text colour that reads on it. */
 export function docGlass(editor: Editor, color: Doc["props"]["color"]) {
-  const { pencil, text, tint } = docPaint(editor, color, editor.getColorMode());
+  const { board, pencil, text, tint } = docPaint(editor, color, editor.getColorMode());
   const paint = `color-mix(in srgb, ${pencil} ${tint * 100}%, var(--color-bg-secondary))`;
   return {
-    backgroundColor: `color-mix(in srgb, ${paint} ${GLASS_OPACITY * 100}%, transparent)`,
+    backgroundColor: `color-mix(in srgb, color-mix(in srgb, ${board} ${BOARD_MIX * 100}%, ${paint}) ${GLASS_OPACITY * 100}%, transparent)`,
     color: text,
   };
 }
@@ -76,7 +78,7 @@ function DocCard({ doc }: { doc: Doc }) {
       style={{ color: glass.color, height: doc.props.h, width: doc.props.w }}
     >
       <div
-        className="absolute h-[calc(100%*var(--tl-zoom))] w-[calc(100%*var(--tl-zoom))] origin-top-left scale-(--tl-scale) backdrop-blur-[calc(12px*var(--tl-zoom))]"
+        className="absolute h-[calc(100%*var(--tl-zoom))] w-[calc(100%*var(--tl-zoom))] origin-top-left scale-(--tl-scale) backdrop-blur-[calc(20px*var(--tl-zoom))]"
         style={{ backgroundColor: glass.backgroundColor }}
       />
       <div
@@ -148,10 +150,10 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
     // WARNING: An exported SVG cannot blur what lies behind, so a document there is opaque and its text stays legible.
     return (
       <g>
-        <rect fill={colors.background} height={h} rx={8} width={w} />
+        <rect fill={paint.board} height={h} rx={8} width={w} />
         <rect
           fill={paint.pencil}
-          fillOpacity={paint.tint * GLASS_OPACITY}
+          fillOpacity={paint.tint * (1 - BOARD_MIX) * GLASS_OPACITY}
           height={h}
           rx={8}
           stroke={colors.text}
