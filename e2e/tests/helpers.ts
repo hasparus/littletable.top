@@ -1,3 +1,4 @@
+import { PhotonImage } from "@cf-wasm/photon/node";
 import {
   type Browser,
   type BrowserContext,
@@ -123,18 +124,17 @@ export async function closeSheet(page: Page, name: string): Promise<void> {
 export const onBoard = (page: Page, text: string): Locator =>
   page.getByTestId("canvas").getByText(text, { exact: true });
 
-/** The colours a person sees behind and in a piece of text: its nearest painted background and its ink. */
-export const paperAndInk = (text: Locator) =>
-  text.evaluate((element) => {
-    let at: Element | null = element;
-    while (at !== null && getComputedStyle(at).backgroundColor === "rgba(0, 0, 0, 0)") {
-      at = at.parentElement;
-    }
-    return {
-      ink: getComputedStyle(element).color,
-      paper: at === null ? null : getComputedStyle(at).backgroundColor,
-    };
-  });
+/** How warm the screen is at a point: its red less its blue. */
+export async function warmthAt(page: Page, { x, y }: { x: number; y: number }) {
+  const shot = await page.screenshot({ clip: { height: 1, width: 1, x, y }, scale: "css" });
+  const image = PhotonImage.new_from_byteslice(shot);
+  try {
+    const [red, , blue] = image.get_raw_pixels();
+    return red! - blue!;
+  } finally {
+    image.free();
+  }
+}
 
 export async function putNote(
   page: Page,
@@ -148,6 +148,7 @@ export async function putNote(
     await page.getByTestId("tools.more.note").click();
   }
   await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId("rich-text-area").locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.type(text);
   // WARNING: tldraw can miss Escape’s keyup while a menu or text field has focus, leaving Escape stuck. Use the select tool to finish editing.
   await page.getByTestId("tools.select").click();

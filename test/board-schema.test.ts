@@ -37,7 +37,7 @@ it("opens documents older than fonts and colours as plain sans serif cards with 
   if (migrated.type !== "success") throw new Error(migrated.reason);
   expect(migrated.value[legacy.id]).toEqual({
     ...legacy,
-    props: { color: "white", font: "sans", h: 420, richText: notes, w: 320 },
+    props: { color: "black", font: "sans", h: 420, richText: notes, w: 320 },
   });
   expect(() => boardSchema.types.shape.validate(migrated.value[legacy.id])).not.toThrow();
 });

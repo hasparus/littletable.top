@@ -1,7 +1,7 @@
 import { devices, expect, type Page, test } from "@playwright/test";
 
 import { HOST } from "../ports";
-import { joinAs, onBoard, openSheet, paperAndInk, PHONE, putNote, reviewShot } from "./helpers";
+import { joinAs, onBoard, openSheet, PHONE, putNote, reviewShot, warmthAt } from "./helpers";
 
 const DESKTOP = { ...devices["Desktop Chrome"] };
 
@@ -48,7 +48,7 @@ test("a document from the toolbar's More menu holds long notes that the table ca
   ).toContainText("Session note 40");
 });
 
-test("a document on a phone takes the same paper and ink as a sticky note of the same color", async ({
+test("a document on a phone starts neutral, takes the pencil colors, and shows what lies behind it", async ({
   browser,
 }) => {
   const context = await browser.newContext({ ...PHONE, colorScheme: "light" });
@@ -57,35 +57,53 @@ test("a document on a phone takes the same paper and ink as a sticky note of the
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("button", { exact: true, name: "Dice" })).toBeVisible();
 
-  const note = onBoard(page, "Potion");
+  await putNote(page, { at: { x: 200, y: 180 }, text: "Potion" });
+  await drawDoc(page, { x: 200, y: 400 });
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("rich-text-area").locator("[contenteditable=true]")).toBeFocused();
+  await page.keyboard.type("Session notes");
+  await page.keyboard.press("Escape");
   const doc = onBoard(page, "Session notes");
-  const paint = async (drawing: typeof note, color: string) => {
-    await drawing.click();
+  await expect(doc).toBeVisible();
+
+  const onNote = { x: 130, y: 130 };
+  const overCanvas = { x: 200, y: 500 };
+  const overYellowNote = { x: 200, y: 225 };
+  expect(Math.abs(await warmthAt(page, overCanvas))).toBeLessThan(8);
+  expect(await warmthAt(page, overYellowNote)).toBeGreaterThan(20);
+
+  const paint = async (color: string) => {
+    await doc.click();
     await page.getByRole("button", { exact: true, name: "Styles" }).click();
     await page.getByRole("radio", { name: `Color — ${color}` }).click();
     await page.keyboard.press("Escape");
   };
+  await paint("Blue");
+  await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-20);
+  expect(await warmthAt(page, overYellowNote)).toBeGreaterThan(
+    (await warmthAt(page, overCanvas)) + 20,
+  );
+  await reviewShot(page, "docs-blue-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => warmthAt(page, onNote)).toBeLessThan(20);
+  await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-20);
+  await reviewShot(page, "docs-blue-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => warmthAt(page, onNote)).toBeGreaterThan(50);
+  await paint("Light red");
+  await expect.poll(() => warmthAt(page, overCanvas)).toBeGreaterThan(20);
 
-  await putNote(page, { at: { x: 200, y: 180 }, text: "Potion" });
-  await drawDoc(page, { x: 200, y: 480 });
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("rich-text-area").locator("[contenteditable=true]")).toBeFocused();
-  await reviewShot(page, "docs-phone-start");
-  await page.keyboard.type("Session notes");
-  await page.keyboard.press("Escape");
-  await expect(doc).toBeVisible();
-
-  const seen = new Set<string | null>();
-  for (const color of ["Blue", "Light red", "Black"]) {
-    await paint(note, color);
-    await paint(doc, color);
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      await expect.poll(() => paperAndInk(doc)).toEqual(await paperAndInk(note));
-      await reviewShot(page, `docs-${color.toLowerCase().replace(" ", "-")}-${colorScheme}`);
-    }
-    seen.add((await paperAndInk(doc)).paper);
-  }
-  expect(seen.size).toBe(3);
+  await paint("Blue");
+  await page.keyboard.press("ControlOrMeta+-");
+  const atHalfZoom = ({ x, y }: typeof overCanvas) => {
+    const { height, width } = page.viewportSize()!;
+    return { x: (x + width / 2) / 2, y: (y + height / 2) / 2 };
+  };
+  await expect.poll(() => warmthAt(page, atHalfZoom(onNote))).toBeGreaterThan(50);
+  const clear = await warmthAt(page, atHalfZoom(overCanvas));
+  const justAboveBottomEdge = await warmthAt(page, atHalfZoom({ x: 200, y: 585 }));
+  expect(Math.abs(justAboveBottomEdge - clear)).toBeLessThan(5);
+  expect(await warmthAt(page, atHalfZoom(overYellowNote))).toBeGreaterThan(clear + 20);
+  await reviewShot(page, "docs-zoomed-out");
   await context.close();
 });
