@@ -32,19 +32,22 @@ type Mix = { board: number; opacity: number; pencil: number };
 
 const COLORED: Mix = { board: 0.6, opacity: 0.8, pencil: 0.5 };
 const SOLID: Mix = { board: 0, opacity: 1, pencil: 1 };
-const MIXES: Partial<Record<Doc["props"]["color"], Mix>> = {
-  black: { board: 0.3, opacity: 0.8, pencil: 0 },
-  "ink-black": SOLID,
-  "ink-white": SOLID,
+const FIXED_PAINTS: Partial<
+  Record<Doc["props"]["color"], { mix: Mix; pencil?: string; text?: string }>
+> = {
+  black: { mix: { board: 0.3, opacity: 0.8, pencil: 0 } },
+  "ink-black": { mix: SOLID, pencil: "#2c2c2c", text: "#f2f2f2" },
+  "ink-white": { mix: SOLID, pencil: "#f2f1ee", text: "#2c2c2c" },
 };
 
 function docPaint(editor: Editor, color: Doc["props"]["color"], mode: "dark" | "light") {
   const colors = editor.getCurrentTheme().colors[mode];
   return {
     board: colors.background,
-    mix: MIXES[color] ?? COLORED,
+    mix: COLORED,
     pencil: getColorValue(colors, color, "solid"),
     text: getColorValue(colors, color, "noteText"),
+    ...FIXED_PAINTS[color],
   };
 }
 

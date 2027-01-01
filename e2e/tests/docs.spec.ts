@@ -104,23 +104,27 @@ test("a document on a phone starts neutral, takes the pencil colors, and shows w
   await paint("Light red");
   await expect.poll(() => warmthAt(page, overCanvas)).toBeGreaterThan(10);
 
-  for (const [ink, level] of [
-    ["White", 255],
-    ["Black", 0],
-  ] as const) {
+  const onScreen = async (ink: "Black" | "White", colorScheme: "dark" | "light") => {
+    await page.emulateMedia({ colorScheme });
+    await expect
+      .poll(() => warmthAt(page, onNote).then((warmth) => warmth > 50))
+      .toBe(colorScheme === "light");
+    const { green } = await pixelAt(page, overCanvas);
+    if (ink === "White") expect(green).toBeGreaterThan(200);
+    else expect(green).toBeLessThan(80);
+    await reviewShot(page, `docs-${ink.toLowerCase()}-${colorScheme}`);
+    return [await pixelAt(page, overCanvas), await pixelAt(page, overYellowNote)];
+  };
+  for (const ink of ["White", "Black"] as const) {
+    await page.emulateMedia({ colorScheme: "light" });
     await paint(ink);
-    for (const colorScheme of ["dark", "light"] as const) {
-      await page.emulateMedia({ colorScheme });
-      await expect
-        .poll(() => warmthAt(page, onNote).then((warmth) => warmth > 50))
-        .toBe(colorScheme === "light");
-      for (const at of [overCanvas, overYellowNote]) {
-        await expect
-          .poll(() => pixelAt(page, at))
-          .toEqual({ blue: level, green: level, red: level });
-      }
-    }
+    await expect.poll(async () => Math.abs(await warmthAt(page, overYellowNote))).toBeLessThan(5);
+    const inLight = await onScreen(ink, "light");
+    expect(await onScreen(ink, "dark")).toEqual(inLight);
+    expect(inLight[0]).toEqual(inLight[1]);
   }
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => warmthAt(page, onNote)).toBeGreaterThan(50);
 
   await paint("Blue");
   await page.keyboard.press("ControlOrMeta+-");
