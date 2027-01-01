@@ -1,5 +1,5 @@
 import { add, cross, dot, length, lerp, normalize, scale, sub, type Vec } from "./dice-math";
-import { type DieKind, pseudoAngle, solid, type Solid } from "./dice-solids";
+import { pseudoAngle, type Solid } from "./dice-solids";
 
 /** Atlas cell centred on the rounded face, with in-plane axes and width in die units. */
 export type Cell = { center: Vec; right: Vec; span: number; up: Vec };
@@ -47,8 +47,7 @@ export function cellPoint(layout: Layout, face: number, p: Vec): [number, number
 
 type Uv = [number, number];
 
-export function meshOf(kind: DieKind): DieMesh {
-  const shape = solid(kind);
+export function meshOf(shape: Solid): DieMesh {
   const layout = layoutOf(shape);
   const { columns } = layout;
   const positions: number[] = [];

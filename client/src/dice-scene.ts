@@ -3,6 +3,7 @@ import { play } from "cuelume";
 import type { DieKind } from "./dice-solids";
 
 import { sequence, type DiceLaunch, type Roll, type RollSource } from "../../src/dice-notation";
+import { loadCoins } from "./coin-models";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
 import { addDieControl, createDiceTrash } from "./dice-controls";
@@ -49,14 +50,16 @@ const models = new Map<DieKind, Model>();
 function modelOf(kind: DieKind): Model {
   const known = models.get(kind);
   if (known !== undefined) return known;
-  const { ball, core, r } = solid(kind);
+  const shape = solid(kind);
+  const { ball, core, r } = shape;
   // WARNING: A clearcoat highlight can obscure the entire numeric face of a d100.
   const coat = ball ? 0 : 1;
   const made = {
     atlas: drawAtlas(kind),
     coat,
     core,
-    mesh: meshOf(kind),
+    mesh: meshOf(shape),
+    metal: false,
     rounding: r,
     smooth: ball ? BALL_SMOOTH : 0,
   };
@@ -71,7 +74,7 @@ export async function createDiceThrow(
   onError: (error: unknown) => void,
 ): Promise<DiceThrow> {
   // WARNING: Wait for Outfit before drawing the atlas. Canvas would otherwise keep the fallback glyphs.
-  await document.fonts.load(NUMERAL_FONT, "0123456789");
+  const [coins] = await Promise.all([loadCoins(), document.fonts.load(NUMERAL_FONT, "0123456789")]);
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
   canvas.className = "pointer-events-none absolute inset-0 size-full";
@@ -139,7 +142,7 @@ export async function createDiceThrow(
         const key = dieKey(d.source);
         const { position, rotation } = playback.pose(d, now);
         shown.set(key, {
-          model: modelOf(d.solid.kind),
+          model: d.solid.kind === "d2" ? coins[d.mint % coins.length]! : modelOf(d.solid.kind),
           position,
           rotation,
           color: d.color ? diceRgb(d.color) : brand,

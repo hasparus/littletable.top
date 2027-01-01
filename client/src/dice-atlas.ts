@@ -10,8 +10,6 @@ const BALL_CELL_PX = 96;
 
 const DIGIT_HEIGHT = 0.92;
 const D4_DIGIT_HEIGHT = 0.86;
-const COIN_DIGIT_HEIGHT = 0.8;
-const COIN_RING = { radius: 0.86, thick: 0.05 };
 const NUMERAL_WIDTH = 1.4;
 const D4_REACH = 0.54;
 const LINE = { counts: 0.5, gap: 0.11, thick: 0.11, wide: 0.9 };
@@ -157,8 +155,7 @@ export function drawAtlas(kind: DieKind): HTMLCanvasElement {
   const texts = shape.features.map(({ text }) => text);
   const pen: Pen = { cellPx, context, layout, lined: linedOf(texts) };
   const circles = layout.cells.map((_, index) => inscribed(shape, index, layout));
-  const digitHeight =
-    kind === "d4" ? D4_DIGIT_HEIGHT : kind === "d2" ? COIN_DIGIT_HEIGHT : DIGIT_HEIGHT;
+  const digitHeight = kind === "d4" ? D4_DIGIT_HEIGHT : DIGIT_HEIGHT;
   const sizeOf = (some: string[]) =>
     sizeFor(context, some, Math.min(...circles.map(({ radius }) => radius)), digitHeight);
   const height = sizeOf(texts.filter((text) => text.length < 3));
@@ -180,14 +177,6 @@ export function drawAtlas(kind: DieKind): HTMLCanvasElement {
         });
       }
       continue;
-    }
-    if (kind === "d2") {
-      const [x, y] = cellPoint(layout, index, cell.center);
-      const unit = (circles[index]!.radius / cell.span) * cellPx;
-      context.lineWidth = COIN_RING.thick * unit;
-      context.beginPath();
-      context.arc(x * cellPx, y * cellPx, COIN_RING.radius * unit, 0, 2 * Math.PI);
-      context.stroke();
     }
     write(pen, {
       at: circles[index]!.at,

@@ -28,6 +28,24 @@ describe("dice expressions", () => {
     expect(physicalExpression(formula, [2, 4])).toEqual(evaluate("2d6!", [2, 4]));
   });
 
+  it("names each landed side and keeps its value for the rules", () => {
+    expect(evaluate("3k2{reszka, orzeł}kh1", [1, 2, 1])).toEqual({
+      dice: [
+        { sides: 2, value: 1, name: "reszka" },
+        { sides: 2, value: 2, name: "orzeł" },
+        { sides: 2, value: 1, name: "reszka" },
+      ],
+      outcome: { kept: [false, true, false], total: 2 },
+    });
+  });
+
+  it.each(["d2{heads}", "d2{heads,tails,edge}", "d2{heads,}", "dF{a,b,c}", "d(1+1){a,b}"])(
+    "refuses %s because its names do not match its sides",
+    (expression) => {
+      expect(parseExpression(expression)).toEqual({ error: "names" });
+    },
+  );
+
   it.each([
     ["2d20kl1", [16, 4], 4],
     ["4d6>5f1", [5, 6, 1, 3], 1],

@@ -129,6 +129,19 @@ describe("the shared throw", () => {
     expect(new Set(landed)).toEqual(new Set([1, 2]));
   });
 
+  it("tips over a coin that stands still on its rim", () => {
+    const world = throwPool([2], 1);
+    const die = world.dice[0]!;
+    die.rotation = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    die.position = [0, 1, 0];
+    die.velocity = [0, 0, 0];
+    die.angular = [0, 0, 0];
+    world.advance(600);
+    const { dir } = landedFeature(die.solid, die.rotation);
+    expect(die.asleep).toBe(true);
+    expect(rotate(die.rotation, dir)[1]).toBeGreaterThan(0.999);
+  });
+
   it.each([undefined, 2.5])(
     "starts a flick at the release point and follows its velocity on aspect %s",
     (aspect) => {

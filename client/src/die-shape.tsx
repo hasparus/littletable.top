@@ -1,4 +1,4 @@
-import type { DiceMark } from "../../src/dice-evaluation";
+import type { DiceMark, Die } from "../../src/dice-evaluation";
 import type { Copy } from "./copy";
 
 import { dieLabel, fill } from "./copy";
@@ -12,6 +12,8 @@ export type DieShapeProps = {
   dropped?: boolean;
   fate?: boolean;
   mark?: DiceMark;
+  /** The name of the landed side, read aloud instead of its number. */
+  name?: string;
   sides: number;
   size?: Size;
   tone?: Tone;
@@ -88,11 +90,20 @@ function Silhouette({ className, sides }: { className: string; sides: number }) 
   return <polygon className={className} points={(OUTLINES[sides] ?? FALLBACK).points} />;
 }
 
-function diePresentation({ copy, dropped, fate, mark, sides, tone, value }: DieShapeProps) {
+function diePresentation({
+  copy,
+  dropped,
+  fate,
+  mark,
+  name: side,
+  sides,
+  tone,
+  value,
+}: DieShapeProps) {
   const shown = fate ? String(value ?? 0).replace("-", "−") : String(value ?? sides);
   const name = fate ? dieLabel(copy, 0).replace("0", "F") : dieLabel(copy, sides);
   const marker = mark === undefined ? "" : " (" + copy[MARK_LABEL[mark]] + ")";
-  const label = name + ": " + shown + marker;
+  const label = name + ": " + (side ?? shown) + marker;
   const colours =
     TONES[
       mark === "success" || mark === "critical" || mark === "match" ? "soft" : (tone ?? "solid")
@@ -160,5 +171,25 @@ export function DieShape({ dropped = false, size = "md", ...die }: DieShapeProps
         <path className="stroke-foreground stroke-2" d={`M7 ${y}h18`} strokeLinecap="round" />
       )}
     </svg>
+  );
+}
+
+/** A landed die in a roll, followed by the name of its side when the notation gave it one. */
+export function RolledDie({
+  die: { fate, mark, name, sides, value },
+  ...shape
+}: Pick<DieShapeProps, "color" | "copy" | "dropped" | "tone"> & { die: Die }) {
+  const landed = <DieShape {...shape} {...{ fate, mark, name, sides, value }} size="xs" />;
+  if (name === undefined) return landed;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {landed}
+      <span
+        aria-hidden="true"
+        className={`text-sm font-semibold ${shape.dropped ? "line-through opacity-60" : ""}`}
+      >
+        {name}
+      </span>
+    </span>
   );
 }

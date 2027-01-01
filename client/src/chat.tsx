@@ -155,7 +155,12 @@ function sameRun(previous: ChatMessage | undefined, next: ChatMessage | undefine
   );
 }
 
-function LineText({ diceTotal, ping, text }: Pick<ChatMessage, "diceTotal" | "ping" | "text">) {
+function LineText({
+  diceNames,
+  diceTotal,
+  ping,
+  text,
+}: Pick<ChatMessage, "diceNames" | "diceTotal" | "ping" | "text">) {
   const { copy } = useBoardUi();
   if (ping !== undefined) return <PingLine ping={ping} />;
   if (diceTotal === undefined) return text;
@@ -163,8 +168,8 @@ function LineText({ diceTotal, ping, text }: Pick<ChatMessage, "diceTotal" | "pi
     <>
       <code className="text-[0.875em]">{text}</code>
       <span aria-hidden="true"> = </span>
-      <span className="sr-only"> {copy.total} </span>
-      <strong className="tabular-nums">{diceTotal}</strong>
+      {diceNames === undefined && <span className="sr-only"> {copy.total} </span>}
+      <strong className="tabular-nums">{diceNames ?? diceTotal}</strong>
     </>
   );
 }
@@ -271,7 +276,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
         tabIndex={0}
       >
         {chat.messages.map((message, index, messages) => {
-          const { at, diceTotal, id, name, ping, sub, text } = message;
+          const { at, diceNames, diceTotal, id, name, ping, sub, text } = message;
           const own = sub === person.id;
           const first = !sameRun(messages[index - 1], message);
           const last = !sameRun(message, messages[index + 1]);
@@ -311,7 +316,7 @@ export function ChatSheet({ chat, shown }: { chat: ReturnType<typeof useChat>; s
                   title={timestamp}
                 >
                   <span className="block" dir="auto">
-                    <LineText diceTotal={diceTotal} ping={ping} text={text} />
+                    <LineText diceNames={diceNames} diceTotal={diceTotal} ping={ping} text={text} />
                   </span>
                 </p>
               </div>

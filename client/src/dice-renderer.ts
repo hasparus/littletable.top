@@ -8,10 +8,12 @@ export type Tier = "full" | "low";
 export type Rgb = [number, number, number];
 /** The core and rounding define the solid. Smooth controls lighting toward the enclosing sphere. */
 export type Model = {
-  atlas: HTMLCanvasElement;
+  /** Red holds the numerals, or a metal model's slope toward x. Green holds its slope toward z and blue its occlusion. */
+  atlas: HTMLCanvasElement | HTMLImageElement;
   coat: number;
   core: Vec[];
   mesh: DieMesh;
+  metal: boolean;
   rounding: number;
   smooth: number;
 };
@@ -80,10 +82,13 @@ in vec3 vPos; in vec3 vNor; in vec2 vUv;
 uniform sampler2D uAtlas;
 uniform vec3 uCam, uLight, uBody;
 uniform float uRough, uCoat, uCoatRough, uBump, uSmooth;
-uniform float uDimmed;
+uniform float uDimmed, uMetal;
+uniform vec4 uQ;
 uniform vec3 uP;
 out vec4 frag;
 const float PI = 3.14159265;
+const float SLOPE_RANGE = 1.5;
+${ROTATE}
 // A soft studio: a bright panel up and to the left, warm walls, a grey floor.
 vec3 env(vec3 r, float rough) {
   float up = clamp(r.y * 0.5 + 0.5, 0.0, 1.0);
@@ -94,11 +99,16 @@ vec3 env(vec3 r, float rough) {
   return base * 0.75 + panel * vec3(2.6) + rim * vec3(1.0, 0.96, 0.9);
 }
 float ggx(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
-float schlick(float c) { return 0.04 + 0.96 * pow(1.0 - c, 5.0); }
+vec3 schlick(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0); }
 void main() {
-  float paper = texture(uAtlas, vUv).r;
+  vec3 ink = texture(uAtlas, vUv).rgb;
+  float paper = mix(ink.r, 1.0, uMetal);
+  float open = mix(1.0, ink.b, uMetal);
   vec3 base = pow(mix(vec3(1.0), uBody, paper), vec3(2.2));
   vec3 n = normalize(mix(normalize(vNor), normalize(vPos - uP), uSmooth));
+  vec2 lean = (ink.rg * 255.0 - 128.0) / 127.0 * SLOPE_RANGE * uMetal;
+  n = normalize(n + rot(uQ, vec3(lean.x, 0.0, lean.y)));
+  vec3 f0 = mix(vec3(0.04), mix(base, vec3(1.0), 0.1), uMetal);
   // Engraved numerals: the normal leans along the ink's edge on screen.
   vec3 dpx = dFdx(vPos), dpy = dFdy(vPos);
   vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
@@ -111,15 +121,16 @@ void main() {
   float a = uRough * uRough;
   float k = a * 0.5;
   float vis = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k) * 4.0);
-  float fresnel = schlick(nv);
+  vec3 fresnel = schlick(f0, nv);
   vec3 key = vec3(2.6) * nl;
   vec3 ambient = mix(vec3(0.30, 0.29, 0.28), vec3(0.85), n.y * 0.5 + 0.5) * 0.55;
   vec3 r = reflect(-v, n);
   vec3 col = base * (key / PI + ambient) * (1.0 - fresnel)
-    + vec3(ggx(nh, a) * vis * schlick(dot(h, v))) * key * 0.9
+    + vec3(ggx(nh, a) * vis * schlick(f0, dot(h, v))) * key * 0.9
     + env(r, uRough) * fresnel * 0.55;
+  col *= mix(1.0, 0.8 * open * open, uMetal);
 #ifdef FULL
-  float coat = fresnel * uCoat;
+  float coat = schlick(vec3(0.04), nv).r * uCoat;
   float ac = uCoatRough * uCoatRough;
   col += vec3(ggx(nh, ac)) * key * coat + env(r, uCoatRough) * coat * 0.7;
 #endif
@@ -356,7 +367,8 @@ export function createRenderer(
     const atlas = must(gl.createTexture(), "texture");
     gl.bindTexture(gl.TEXTURE_2D, atlas);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, model.atlas);
+    const [stored, format] = model.metal ? [gl.RGB8, gl.RGB] : [gl.R8, gl.RED];
+    gl.texImage2D(gl.TEXTURE_2D, 0, stored, format, gl.UNSIGNED_BYTE, model.atlas);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -503,6 +515,7 @@ export function createRenderer(
       gl.uniform1f(uniform("uDimmed"), pose.dimmed);
       gl.uniform1f(uniform("uCoat"), MATERIAL.coat * pose.model.coat);
       gl.uniform1f(uniform("uSmooth"), pose.model.smooth);
+      gl.uniform1f(uniform("uMetal"), Number(pose.model.metal));
       gl.drawArrays(gl.TRIANGLES, 0, model.count);
     }
     gl.disable(gl.CULL_FACE);

@@ -225,6 +225,21 @@ describe("rolling", () => {
     },
   );
 
+  it("posts the name of the side a tossed coin landed on", { timeout: 15000 }, async () => {
+    const board = "named-coin";
+    const token = await pass({ board });
+    const sent = await call(`/rooms/${board}/chat`, token, {
+      method: "POST",
+      body: "/r 1d2{reszka,orzeł}",
+    });
+    const message = await sent.json();
+    const [roll] = (await (await call(`/rooms/${board}/rolls`, token)).json()) as Roll[];
+    const [die] = roll!.dice;
+    expect(["reszka", "orzeł"][die!.value - 1]).toBe(die!.name);
+    expect(message).toMatchObject({ diceNames: die!.name, diceTotal: die!.value });
+    expect(await (await call(`/rooms/${board}/chat`, token)).json()).toEqual([message]);
+  });
+
   it("keeps a chat roll after the roll log reaches its retention limit", async () => {
     const board = "chat-roll-retention";
     const room = boardRooms.get(boardRooms.idFromName(board));

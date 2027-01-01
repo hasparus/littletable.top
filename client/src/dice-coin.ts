@@ -3,7 +3,7 @@ import type { Face, Solid } from "./dice-solids";
 import { add, length, normalize, scale, type Vec } from "./dice-math";
 
 const RADIUS = 1;
-const ROUNDING = 0.1;
+const ROUNDING = 0.06;
 // WARNING: Keep the flat band on the rim thin. A wider band lets the coin come to rest standing up.
 const HALF_BAND = 0.005;
 const HALVINGS = 3;
@@ -35,17 +35,20 @@ function rimFace(around: Vec[], i: number) {
   } satisfies Face;
 }
 
-const ring = (around: Vec[], radius: number, y: number) =>
-  around.map((point) => add(scale(point, radius), [0, y, 0]));
+const ring = (around: Vec[], radii: number[], y: number, inset = 0) =>
+  around.map((point, i) => add(scale(point, radii[i]! - inset), [0, y, 0]));
 
-/** A disc with 1 and 2 on its faces. The rim has no value, so its faces have no feature. */
-export function coin() {
+/**
+ * A flat coin with 1 and 2 on its faces. The rim has no value, so its faces have no feature.
+ * Throws simulate a round coin. Only the renderer passes the radii of a hammered edge.
+ */
+export function coin(radii: number[] = circle().map(() => RADIUS)) {
   const around = circle();
   const inradius = HALF_BAND + ROUNDING;
-  const verts = [...ring(around, RADIUS, inradius), ...ring(around, RADIUS, -inradius)];
+  const verts = [...ring(around, radii, inradius), ...ring(around, radii, -inradius)];
   const core = [
-    ...ring(around, RADIUS - ROUNDING, HALF_BAND),
-    ...ring(around, RADIUS - ROUNDING, -HALF_BAND),
+    ...ring(around, radii, HALF_BAND, ROUNDING),
+    ...ring(around, radii, -HALF_BAND, ROUNDING),
   ];
   const sides = [1, -1].map(
     (y, side) =>

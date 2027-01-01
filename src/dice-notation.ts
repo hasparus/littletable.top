@@ -158,3 +158,16 @@ export function rollResult(roll: {
   );
   return { kept, notation, total };
 }
+
+/** The names of the kept dice, or null when the total says more than the names do. */
+export function namedResult(
+  dice: readonly Die[],
+  { kept, total }: Pick<Outcome, "kept" | "total">,
+) {
+  const counted = dice.filter((_, index) => kept[index]);
+  const sum = counted.reduce((all, { value }) => all + value, 0);
+  const names = counted.flatMap(({ name }) => name ?? []);
+  return names.length > 0 && names.length === counted.length && sum === total
+    ? names.join(", ")
+    : null;
+}

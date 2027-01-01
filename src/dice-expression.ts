@@ -47,12 +47,13 @@ export type Expression =
       kind: "dice";
       count: Expression;
       faces: Expression | "fate" | "fudge" | "tens";
+      names?: string[];
       rules: Rule[];
     }
   | { kind: "group"; entries: Expression[]; totals: boolean; rules: Rule[] };
 
 export type Formula = { dialect: Dialect; root: Expression; legacy: Notation | null };
-export type ExpressionError = NotationError | "math" | "limit";
+export type ExpressionError = NotationError | "math" | "limit" | "names";
 
 export const EXPRESSION_ERRORS = [
   "count",
@@ -63,6 +64,7 @@ export const EXPRESSION_ERRORS = [
   "syntax",
   "math",
   "limit",
+  "names",
 ] as const satisfies readonly ExpressionError[];
 
 const number = (value: number) => ({ kind: "number", value }) satisfies Expression;
@@ -246,6 +248,7 @@ class Parser {
       faces = this.comparison();
       this.require(/^\)/u);
     } else faces = number(this.integer());
+    const names = this.names(faces);
     const rules = this.rules(true);
     if (count.kind === "number") {
       const amount = Math.round(count.value);
@@ -268,7 +271,20 @@ class Parser {
       )
         throw new InvalidRoll("rule");
     }
-    return { kind: "dice", count, faces, rules } satisfies Expression;
+    return { kind: "dice", count, faces, names, rules } satisfies Expression;
+  }
+
+  private names(faces: Extract<Expression, { kind: "dice" }>["faces"]) {
+    const list = this.take(/^\{[^{}\r\n]*\}/u);
+    if (list === undefined) return;
+    const names = list
+      .slice(1, -1)
+      .split(",")
+      .map((name) => name.trim());
+    if (faces === "fate" || faces === "fudge" || faces === "tens" || faces.kind !== "number")
+      throw new InvalidRoll("names");
+    if (names.length !== faces.value || names.includes("")) throw new InvalidRoll("names");
+    return names;
   }
 
   private integer(optional?: false): number;

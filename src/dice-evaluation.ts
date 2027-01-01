@@ -5,7 +5,7 @@ import { notationPool } from "./dice-notation";
 import { DIE_SIDES, MAX_DICE } from "./limits";
 
 export type DiceMark = "success" | "failure" | "critical" | "botch" | "match";
-export type Die = { sides: number; value: number; fate?: true; mark?: DiceMark };
+export type Die = { sides: number; value: number; fate?: true; mark?: DiceMark; name?: string };
 export type Outcome = { total: number; kept: boolean[]; physicalKept?: boolean[] };
 
 type Entry = { value: number; dice: number[]; score?: number };
@@ -16,6 +16,7 @@ type Source = {
   max: number;
   value: (face: number) => number;
   fate?: true;
+  names?: string[];
 };
 type Draw = (source: Source, batch?: number, parent?: number) => Entry;
 type Roller = (sides: number, batch?: number, parent?: number) => number;
@@ -169,11 +170,13 @@ class Evaluator {
     private random: Roller,
   ) {}
 
-  private draw: Draw = ({ sides, value, fate }, batch, parent) => {
+  private draw: Draw = ({ sides, value, fate, names }, batch, parent) => {
     if (this.dice.length >= MAX_DRAWS) throw new InvalidRoll("limit");
-    const face = value(this.random(sides, batch, parent));
+    const landed = this.random(sides, batch, parent);
+    const face = value(landed);
     const die: Die = { sides, value: face };
     if (fate) die.fate = fate;
+    if (names) die.name = names[landed - 1];
     const index = this.dice.push(die) - 1;
     this.order.push(index);
     return { value: face, dice: [index] };
@@ -262,7 +265,7 @@ class Evaluator {
           node.faces === "fate" || node.faces === "fudge" || node.faces === "tens"
             ? null
             : this.evaluate(node.faces);
-        const source = this.source(node.faces, sides?.total);
+        const source = { ...this.source(node.faces, sides?.total), names: node.names };
         const initial = Array.from({ length: starting }, (_, i) => this.draw(source, starting - i));
         const selected =
           bonus === 0

@@ -46,6 +46,8 @@ const SLEEP_SECONDS = 0.2;
 const CROWD = 20;
 const SMALLEST_BALL = 1;
 const FLAT = 0.9994;
+const COIN_LEAN = 0.3;
+const COIN_TIP = 6;
 const COIN_TOSS = { rise: 20, flip: 18, flipSpread: 12, wobble: 5 };
 
 export type Body = {
@@ -131,6 +133,18 @@ function tossCoin(random: () => number, velocity: Vec) {
     rotation: random() < 0.5 ? yaw : multiply(yaw, [1, 0, 0, 0]),
     velocity: [velocity[0], COIN_TOSS.rise, velocity[2]] satisfies Vec,
   };
+}
+
+const coinUp = (body: Body) => rotate(body.rotation, UP);
+
+/** A coin can stop moving while it stands on its rim, before it falls on a face. */
+export const standsOnRim = (body: Body) =>
+  body.solid.kind === "d2" && Math.abs(coinUp(body)[1]) < COIN_LEAN;
+
+function tipCoin(body: Body) {
+  const up = coinUp(body);
+  const fall = normalize(cross(scale(up, up[1] < 0 ? -1 : 1), UP));
+  body.angular = add(body.angular, scale(fall, COIN_TIP * DT));
 }
 
 function inertiaOf(shape: Solid, size: number) {
@@ -348,10 +362,12 @@ export function step(bodies: Body[], walls: Wall[]) {
       body.angular =
         spin > BALL_DRAG * DT ? scale(body.angular, 1 - (BALL_DRAG * DT) / spin) : [0, 0, 0];
     }
+    if (onFloor.has(index) && standsOnRim(body)) tipCoin(body);
     const calm =
       dot(body.velocity, body.velocity) < SLEEP_SPEED2 &&
       dot(body.angular, body.angular) < SLEEP_SPIN2 &&
       onFloor.has(index) &&
+      !standsOnRim(body) &&
       (body.ball ||
         body.solid.faces.some((face) => rotate(body.rotation, face.normal)[1] <= -FLAT));
     body.still = calm ? body.still + DT : 0;

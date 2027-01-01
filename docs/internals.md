@@ -248,7 +248,11 @@ The die still participates in shared collisions. Releasing a drag elsewhere
 throws the die, even after crossing the zone. Tapping leaves the die in
 place. Keyboard activation still rerolls it.
 
-A d2 is a coin with 1 and 2 on its faces. It is thrown upward and flips end
+A d2 is a coin. Its seed picks one of two historical designs, so everyone sees
+the same one. The cross of the Princes Polonie denar and the chariot of the Sulla
+denarius are 1. The bird and the head of Roma are 2. `scripts/coin/bake.sh`
+sculpts both with [Baku](https://github.com/anomalyco/baku) and writes their
+reliefs, which the renderer tints with the player's color. The coin is thrown upward and flips end
 over end. Its rim is almost fully rounded, so it topples instead of coming to
 rest standing up. Polish notation calls it `k2`.
 
@@ -319,6 +323,11 @@ also need a wider Content-Security-Policy.
 The rule does not bind the renderer: nothing it computes feeds the frames.
 Numerals are centred by their ink, from `client/src/dice-numeral-centres.ts`;
 after changing the font, `node e2e/numeral-centres.ts` rewrites it.
+
+A list in braces after the sides names the results in order from 1, as in
+`d2{tails,heads}`. Each side needs one name. The room stores the name on the
+landed die. The toast, the log and chat show the names in place of the total
+unless the expression changes the sum, as in `2d2{0,1} + 1`. Picking it up for a new throw drops the names.
 
 ## Pings
 
