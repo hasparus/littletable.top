@@ -319,6 +319,10 @@ function solvePair(pair: Pair, first: Body, second: Body) {
   second.velocity = add(second.velocity, scale(pair.normal, change));
 }
 
+/** The hardest landing on the floor by what hit it, because metal and plastic sound different. */
+export type Impact = { metal: number; plastic: number };
+export const silence = (): Impact => ({ metal: 0, plastic: 0 });
+
 export function step(bodies: Body[], walls: Wall[]) {
   const contacts: Contact[] = [];
   for (const [index, body] of bodies.entries()) {
@@ -377,9 +381,11 @@ export function step(bodies: Body[], walls: Wall[]) {
       body.angular = [0, 0, 0];
     }
   }
-  let impact = 0;
+  const impact = silence();
   for (const contact of contacts) {
-    if (contact.floor && contact.impulse > 0) impact = Math.max(impact, contact.target);
+    if (!contact.floor || contact.impulse <= 0) continue;
+    const material = bodies[contact.body]!.solid.kind === "d2" ? "metal" : "plastic";
+    impact[material] = Math.max(impact[material], contact.target);
   }
   return impact;
 }

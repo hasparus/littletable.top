@@ -251,9 +251,10 @@ place. Keyboard activation still rerolls it.
 A d2 is a coin. Its seed picks one of two historical designs, so everyone sees
 the same one. The cross of the Princes Polonie denar and the chariot of the Sulla
 denarius are 1. The bird and the head of Roma are 2. `scripts/coin/bake.sh`
-sculpts both with [Baku](https://github.com/anomalyco/baku) and writes their
-reliefs, which the renderer tints with the player's color. The coin is thrown upward and flips end
-over end. Its rim is almost fully rounded, so it topples instead of coming to
+sculpts both with [Baku](https://github.com/anomalyco/baku) and writes a map of
+each coin's slopes and polish. The renderer lights it as worn silver, with the
+player's color as a light tint and a colored sheen. A landing coin rings, and
+other dice click. The coin is thrown upward and flips end over end. Its rim is almost fully rounded, so it topples instead of coming to
 rest standing up. Polish notation calls it `k2`.
 
 A flick starts locally on release. The die's prior seed and index determine

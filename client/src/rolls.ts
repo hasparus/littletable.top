@@ -10,6 +10,7 @@ import type { BoardTray } from "./dice-playback";
 import { EXPRESSION_ERRORS, type ExpressionError } from "../../src/dice-expression";
 import { sequence, type RollRequest, type TrayEvent } from "../../src/dice-notation";
 import { LIVE_DICE_MS } from "../../src/limits";
+import { unlockCoin } from "./coin-sound";
 import { diceAreaAspect } from "./dice-area";
 import { diceColor, savedDiceColor } from "./dice-color";
 import { gizmoSoundsEnabled } from "./gizmo-feedback";
@@ -187,7 +188,10 @@ export function useRolls(keeper: PassKeeper, editor: Editor | null): Rolls {
   const roll = useCallback(
     async (roll: RollRequest): Promise<RollRefusal | null> => {
       // WARNING: Mobile browsers need the gesture before the first delayed table impact.
-      if (navigator.maxTouchPoints > 0 && gizmoSoundsEnabled()) void unlock();
+      if (navigator.maxTouchPoints > 0 && gizmoSoundsEnabled()) {
+        void unlock();
+        unlockCoin();
+      }
       try {
         const response = await request("/roll", {
           body: JSON.stringify({

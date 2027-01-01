@@ -8,7 +8,7 @@ export type Tier = "full" | "low";
 export type Rgb = [number, number, number];
 /** The core and rounding define the solid. Smooth controls lighting toward the enclosing sphere. */
 export type Model = {
-  /** Red holds the numerals, or a metal model's slope toward x. Green holds its slope toward z and blue its occlusion. */
+  /** Red holds the numerals, or a metal model's slope toward x. Green holds its slope toward z and blue its polish. */
   atlas: HTMLCanvasElement | HTMLImageElement;
   coat: number;
   core: Vec[];
@@ -88,6 +88,8 @@ uniform vec3 uP;
 out vec4 frag;
 const float PI = 3.14159265;
 const float SLOPE_RANGE = 1.5;
+const float TINT = 0.24;
+const float METAL_ROUGH = 0.38;
 ${ROTATE}
 // A soft studio: a bright panel up and to the left, warm walls, a grey floor.
 vec3 env(vec3 r, float rough) {
@@ -98,17 +100,24 @@ vec3 env(vec3 r, float rough) {
   float rim = smoothstep(0.92 - w, 1.0, dot(r, normalize(vec3(0.9, 0.35, 0.6)))) * 0.6;
   return base * 0.75 + panel * vec3(2.6) + rim * vec3(1.0, 0.96, 0.9);
 }
+// Metal shows little but its surroundings, so its studio is darker, with windows that have edges.
+vec3 hall(vec3 r, vec3 tint) {
+  float up = smoothstep(-0.2, 1.0, r.y);
+  vec3 walls = mix(vec3(0.05, 0.045, 0.04), vec3(0.42, 0.41, 0.40), up * up);
+  float window = smoothstep(0.74, 1.0, dot(r, normalize(vec3(-0.50, 1.0, -0.42))));
+  float door = smoothstep(0.78, 1.0, dot(r, normalize(vec3(0.75, 0.62, 0.35))));
+  float sky = smoothstep(0.55, 0.0, abs(dot(r, normalize(vec3(0.6, -0.15, 0.78))) + 0.34));
+  return walls + window * vec3(0.98, 0.96, 0.92) + sky * vec3(0.34) + door * tint * 1.2;
+}
 float ggx(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 vec3 schlick(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0); }
 void main() {
   vec3 ink = texture(uAtlas, vUv).rgb;
   float paper = mix(ink.r, 1.0, uMetal);
-  float open = mix(1.0, ink.b, uMetal);
   vec3 base = pow(mix(vec3(1.0), uBody, paper), vec3(2.2));
   vec3 n = normalize(mix(normalize(vNor), normalize(vPos - uP), uSmooth));
   vec2 lean = (ink.rg * 255.0 - 128.0) / 127.0 * SLOPE_RANGE * uMetal;
   n = normalize(n + rot(uQ, vec3(lean.x, 0.0, lean.y)));
-  vec3 f0 = mix(vec3(0.04), mix(base, vec3(1.0), 0.1), uMetal);
   // Engraved numerals: the normal leans along the ink's edge on screen.
   vec3 dpx = dFdx(vPos), dpy = dFdy(vPos);
   vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
@@ -121,14 +130,21 @@ void main() {
   float a = uRough * uRough;
   float k = a * 0.5;
   float vis = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k) * 4.0);
-  vec3 fresnel = schlick(f0, nv);
+  vec3 fresnel = schlick(vec3(0.04), nv);
   vec3 key = vec3(2.6) * nl;
   vec3 ambient = mix(vec3(0.30, 0.29, 0.28), vec3(0.85), n.y * 0.5 + 0.5) * 0.55;
   vec3 r = reflect(-v, n);
   vec3 col = base * (key / PI + ambient) * (1.0 - fresnel)
-    + vec3(ggx(nh, a) * vis * schlick(f0, dot(h, v))) * key * 0.9
+    + vec3(ggx(nh, a) * vis * schlick(vec3(0.04), dot(h, v))) * key * 0.9
     + env(r, uRough) * fresnel * 0.55;
-  col *= mix(1.0, 0.8 * open * open, uMetal);
+  if (uMetal > 0.5) {
+    vec3 tint = base / max(max(base.r, base.g), max(base.b, 0.01));
+    vec3 silver = mix(vec3(0.20, 0.13, 0.075), vec3(0.96, 0.88, 0.77), smoothstep(0.1, 0.95, ink.b));
+    vec3 metal = silver * mix(vec3(1.0), tint, TINT);
+    float am = METAL_ROUGH * METAL_ROUGH;
+    float spark = ggx(nh, am) * vis * nl;
+    col = metal * (hall(r, tint) + vec3(0.16) * nl + spark * 1.1) * mix(0.55, 1.0, ink.b);
+  }
 #ifdef FULL
   float coat = schlick(vec3(0.04), nv).r * uCoat;
   float ac = uCoatRough * uCoatRough;

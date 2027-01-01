@@ -4,6 +4,7 @@ import type { DieKind } from "./dice-solids";
 
 import { sequence, type DiceLaunch, type Roll, type RollSource } from "../../src/dice-notation";
 import { loadCoins } from "./coin-models";
+import { ringCoin } from "./coin-sound";
 import { drawAtlas, NUMERAL_FONT } from "./dice-atlas";
 import { brandDiceColor, diceRgb } from "./dice-color";
 import { addDieControl, createDiceTrash } from "./dice-controls";
@@ -92,7 +93,7 @@ export async function createDiceThrow(
   const completed = new Map<number, number>();
   let frameRequest = 0;
   let disposed = false;
-  let lastImpactAt = -Infinity;
+  const lastImpactAt = { metal: -Infinity, plastic: -Infinity };
 
   async function reroll(die: (typeof world.dice)[number], sides: number, launch?: DiceLaunch) {
     const flick = launch && playback.release(die, sides, launch, performance.now());
@@ -129,12 +130,19 @@ export async function createDiceThrow(
     if (disposed) return;
     try {
       const { events, target, impact, moving, wake } = playback.advance(history, now);
-      if (impact > 0.6 && now - lastImpactAt >= 45 && !document.hidden && gizmoSoundsEnabled()) {
-        lastImpactAt = now;
-        play("type", {
-          emphasis: impact > 4 ? "normal" : "subtle",
-          volume: 0.14 + 0.26 * Math.min(1, impact / 6),
-        });
+      if (!document.hidden && gizmoSoundsEnabled()) {
+        const { metal, plastic } = impact;
+        if (plastic > 0.6 && now - lastImpactAt.plastic >= 45) {
+          lastImpactAt.plastic = now;
+          play("type", {
+            emphasis: plastic > 4 ? "normal" : "subtle",
+            volume: 0.14 + 0.26 * Math.min(1, plastic / 6),
+          });
+        }
+        if (metal > 0.6 && now - lastImpactAt.metal >= 45) {
+          lastImpactAt.metal = now;
+          ringCoin(Math.min(1, metal / 6));
+        }
       }
       const tray = trayOf(world.aspect);
       shown.clear();

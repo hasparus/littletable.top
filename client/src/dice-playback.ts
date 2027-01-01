@@ -6,6 +6,7 @@ import {
 } from "../../src/dice-notation";
 import { LIVE_DICE_MS } from "../../src/limits";
 import { lerp, multiply, normalizeQuat } from "./dice-math";
+import { silence } from "./dice-physics";
 import { DiceWorld, frameAt, sameDie, type Flick, type TraySnapshot } from "./dice-world";
 import { FPS } from "./table-physics";
 
@@ -151,7 +152,7 @@ export class DicePlayback {
     const oldest = world.dice[0];
     const expiry = oldest && oldest.born + frameAt(LIVE_DICE_MS);
     const wake = next ? Math.min(frameAt(next.at), expiry ?? Infinity) : expiry;
-    return { events, target, impact: audible ? impact : 0, moving, wake };
+    return { events, target, impact: audible ? impact : silence(), moving, wake };
   }
 
   private apply(

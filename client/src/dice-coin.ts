@@ -2,21 +2,20 @@ import type { Face, Solid } from "./dice-solids";
 
 import { add, length, normalize, scale, type Vec } from "./dice-math";
 
-const RADIUS = 1;
+const RADIUS = 0.88;
 const ROUNDING = 0.06;
 // WARNING: Keep the flat band on the rim thin. A wider band lets the coin come to rest standing up.
 const HALF_BAND = 0.005;
-const HALVINGS = 3;
 
 // WARNING: Halve the angles of a square here. Math.cos and Math.sin can vary across engines.
-function circle() {
+function circle(count = 32) {
   let points: Vec[] = [
     [1, 0, 0],
     [0, 0, 1],
     [-1, 0, 0],
     [0, 0, -1],
   ];
-  for (let halving = 0; halving < HALVINGS; halving += 1)
+  while (points.length < count)
     points = points.flatMap((point, i) => [
       point,
       normalize(add(point, points[(i + 1) % points.length]!)),
@@ -35,15 +34,23 @@ function rimFace(around: Vec[], i: number) {
   } satisfies Face;
 }
 
+const finer = (radii: number[]) =>
+  radii.flatMap((radius, i) => {
+    const [before, next, after] = [-1, 1, 2].map((step) => radii.at((i + step) % radii.length)!);
+    return [radius, (9 * (radius + next!) - before! - after!) / 16];
+  });
+
 const ring = (around: Vec[], radii: number[], y: number, inset = 0) =>
   around.map((point, i) => add(scale(point, radii[i]! - inset), [0, y, 0]));
 
 /**
  * A flat coin with 1 and 2 on its faces. The rim has no value, so its faces have no feature.
- * Throws simulate a round coin. Only the renderer passes the radii of a hammered edge.
+ * Throws simulate a round coin. Only the renderer passes the outline of a
+ * hammered edge, as shares of the radius.
  */
-export function coin(radii: number[] = circle().map(() => RADIUS)) {
-  const around = circle();
+export function coin(outline?: number[]) {
+  const around = circle(outline && 2 * outline.length);
+  const radii = outline ? finer(outline).map((share) => share * RADIUS) : around.map(() => RADIUS);
   const inradius = HALF_BAND + ROUNDING;
   const verts = [...ring(around, radii, inradius), ...ring(around, radii, -inradius)];
   const core = [

@@ -9,7 +9,15 @@ import {
 } from "../../src/dice-notation";
 import { DIE_SIDES, LIVE_DICE_MS, MAX_DICE } from "../../src/limits";
 import { dot } from "./dice-math";
-import { createBodies, standsOnRim, step, trayOf, wallsOf, type Body } from "./dice-physics";
+import {
+  createBodies,
+  silence,
+  standsOnRim,
+  step,
+  trayOf,
+  wallsOf,
+  type Body,
+} from "./dice-physics";
 import { solid, type DieKind } from "./dice-solids";
 import { advancePhysicsFrame, FPS } from "./table-physics";
 
@@ -123,12 +131,14 @@ export class DiceWorld {
   advance(to: number) {
     const newest = this.dice.at(-1);
     if (newest && to - newest.born >= frameAt(LIVE_DICE_MS)) this.dice = [];
-    let impact = 0;
+    const impact = silence();
     while (this.frame < to && this.dice.some((die) => !die.asleep)) {
       ++this.frame;
       this.expire();
       advancePhysicsFrame(() => {
-        impact = Math.max(impact, step(this.dice, this.walls));
+        const { metal, plastic } = step(this.dice, this.walls);
+        impact.metal = Math.max(impact.metal, metal);
+        impact.plastic = Math.max(impact.plastic, plastic);
       });
       for (const die of this.dice) {
         const slow =

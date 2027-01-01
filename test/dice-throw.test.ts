@@ -129,6 +129,17 @@ describe("the shared throw", () => {
     expect(new Set(landed)).toEqual(new Set([1, 2]));
   });
 
+  it.each([
+    { hit: "metal", sides: 2, unheard: "plastic" },
+    { hit: "plastic", sides: 6, unheard: "metal" },
+  ] as const)("reports a d$sides landing as $hit", ({ hit, sides, unheard }) => {
+    const world = new DiceWorld();
+    world.add({ id: 1, at: 0, seed: 7, sub: "", name: "", phase: "rolling", dice: [{ sides }] });
+    const impact = world.advance(600);
+    expect(impact[hit]).toBeGreaterThan(1);
+    expect(impact[unheard]).toBe(0);
+  });
+
   it("tips over a coin that stands still on its rim", () => {
     const world = throwPool([2], 1);
     const die = world.dice[0]!;
