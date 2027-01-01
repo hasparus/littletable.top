@@ -46,6 +46,9 @@ const SLEEP_SECONDS = 0.2;
 const CROWD = 20;
 const SMALLEST_BALL = 1;
 const FLAT = 0.9994;
+const COIN_LEAN = 0.3;
+const COIN_TIP = 6;
+const COIN_TOSS = { rise: 20, flip: 18, flipSpread: 12, wobble: 5 };
 
 export type Body = {
   angular: Vec;
@@ -121,6 +124,35 @@ export function ballSize(kinds: DieKind[]): number {
   return Math.min(1, radius / solid("d100").inradius);
 }
 
+function tossCoin(random: () => number, velocity: Vec) {
+  const yaw = normalizeQuat([0, random() - 0.5, 0, 1]);
+  const flip = COIN_TOSS.flip + random() * COIN_TOSS.flipSpread;
+  const wobble: Vec = [random() - 0.5, random() - 0.5, random() - 0.5];
+  return {
+    angular: add(scale(normalize(cross(UP, velocity)), flip), scale(wobble, COIN_TOSS.wobble)),
+    rotation: random() < 0.5 ? yaw : multiply(yaw, [1, 0, 0, 0]),
+    velocity: [velocity[0], COIN_TOSS.rise, velocity[2]] satisfies Vec,
+  };
+}
+
+const coinUp = (body: Body) => rotate(body.rotation, UP);
+
+/** A coin can stop moving while it stands on its rim, before it falls on a face. */
+export const standsOnRim = (body: Body) =>
+  body.solid.kind === "d2" && Math.abs(coinUp(body)[1]) < COIN_LEAN;
+
+function tipCoin(body: Body) {
+  const up = coinUp(body);
+  const fall = normalize(cross(scale(up, up[1] < 0 ? -1 : 1), UP));
+  body.angular = add(body.angular, scale(fall, COIN_TIP * DT));
+}
+
+function inertiaOf(shape: Solid, size: number) {
+  if (shape.kind === "d2") return 0.3 * shape.radius * shape.radius;
+  const mean = ((shape.inradius + shape.radius) / 2) * size;
+  return 0.4 * mean * mean;
+}
+
 function spawn(kinds: DieKind[], seed: number, tray: Tray): Body[] {
   const random = generator(seed);
   const ball = ballSize(kinds);
@@ -143,12 +175,11 @@ function spawn(kinds: DieKind[], seed: number, tray: Tray): Body[] {
       -speed * (tray.depth / BASE_TRAY.depth),
     ];
     const angular: Vec = [(random() - 0.5) * 36, (random() - 0.5) * 36, (random() - 0.5) * 36];
-    const mean = ((shape.inradius + shape.radius) / 2) * size;
     return {
       angular,
       asleep: false,
       ball: shape.ball,
-      invInertia: 1 / (0.4 * mean * mean),
+      invInertia: 1 / inertiaOf(shape, size),
       position,
       rotation: randomRotation(random),
       size,
@@ -156,6 +187,7 @@ function spawn(kinds: DieKind[], seed: number, tray: Tray): Body[] {
       sphere: sphereOf(shape) * size,
       still: 0,
       velocity,
+      ...(kind === "d2" && tossCoin(random, velocity)),
     };
   });
 }
@@ -177,7 +209,7 @@ function floorContacts(body: Body, index: number, contacts: Contact[]) {
     });
     return;
   }
-  for (const corner of body.solid.core) {
+  for (const corner of body.solid.feet) {
     const arm = rotate(body.rotation, corner);
     const point = add(body.position, arm);
     const distance = point[1] - body.solid.r;
@@ -287,6 +319,10 @@ function solvePair(pair: Pair, first: Body, second: Body) {
   second.velocity = add(second.velocity, scale(pair.normal, change));
 }
 
+/** The hardest landing on the floor by what hit it, because metal and plastic sound different. */
+export type Impact = { metal: number; plastic: number };
+export const silence = (): Impact => ({ metal: 0, plastic: 0 });
+
 export function step(bodies: Body[], walls: Wall[]) {
   const contacts: Contact[] = [];
   for (const [index, body] of bodies.entries()) {
@@ -330,10 +366,12 @@ export function step(bodies: Body[], walls: Wall[]) {
       body.angular =
         spin > BALL_DRAG * DT ? scale(body.angular, 1 - (BALL_DRAG * DT) / spin) : [0, 0, 0];
     }
+    if (onFloor.has(index) && standsOnRim(body)) tipCoin(body);
     const calm =
       dot(body.velocity, body.velocity) < SLEEP_SPEED2 &&
       dot(body.angular, body.angular) < SLEEP_SPIN2 &&
       onFloor.has(index) &&
+      !standsOnRim(body) &&
       (body.ball ||
         body.solid.faces.some((face) => rotate(body.rotation, face.normal)[1] <= -FLAT));
     body.still = calm ? body.still + DT : 0;
@@ -343,9 +381,11 @@ export function step(bodies: Body[], walls: Wall[]) {
       body.angular = [0, 0, 0];
     }
   }
-  let impact = 0;
+  const impact = silence();
   for (const contact of contacts) {
-    if (contact.floor && contact.impulse > 0) impact = Math.max(impact, contact.target);
+    if (!contact.floor || contact.impulse <= 0) continue;
+    const material = bodies[contact.body]!.solid.kind === "d2" ? "metal" : "plastic";
+    impact[material] = Math.max(impact[material], contact.target);
   }
   return impact;
 }
@@ -378,7 +418,11 @@ export function createBodies(
     const reach = flickReach(tray);
     die.position = [launch.x * reach.x, flickHeight(die.sphere), launch.z * reach.z];
     if (picked) die.rotation = liftedRotation(picked, die.position);
-    die.velocity = [launch.vx * FLICK_SPEED, 2, launch.vz * FLICK_SPEED];
+    die.velocity = [
+      launch.vx * FLICK_SPEED,
+      die.solid.kind === "d2" ? COIN_TOSS.rise : 2,
+      launch.vz * FLICK_SPEED,
+    ];
   }
   return bodies;
 }

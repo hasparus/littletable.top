@@ -9,7 +9,15 @@ import {
 } from "../../src/dice-notation";
 import { DIE_SIDES, LIVE_DICE_MS, MAX_DICE } from "../../src/limits";
 import { dot } from "./dice-math";
-import { createBodies, step, trayOf, wallsOf, type Body } from "./dice-physics";
+import {
+  createBodies,
+  silence,
+  standsOnRim,
+  step,
+  trayOf,
+  wallsOf,
+  type Body,
+} from "./dice-physics";
 import { solid, type DieKind } from "./dice-solids";
 import { advancePhysicsFrame, FPS } from "./table-physics";
 
@@ -24,6 +32,8 @@ export type Flick = ThrowEvent & {
 type Die = Body & {
   source: RollSource;
   flickSeed?: number;
+  /** Picks the coin design. A coin keeps it when someone picks it up. */
+  mint: number;
   born: number;
   rethrown: boolean;
   color?: string;
@@ -121,15 +131,20 @@ export class DiceWorld {
   advance(to: number) {
     const newest = this.dice.at(-1);
     if (newest && to - newest.born >= frameAt(LIVE_DICE_MS)) this.dice = [];
-    let impact = 0;
+    const impact = silence();
     while (this.frame < to && this.dice.some((die) => !die.asleep)) {
       ++this.frame;
       this.expire();
       advancePhysicsFrame(() => {
-        impact = Math.max(impact, step(this.dice, this.walls));
+        const { metal, plastic } = step(this.dice, this.walls);
+        impact.metal = Math.max(impact.metal, metal);
+        impact.plastic = Math.max(impact.plastic, plastic);
       });
       for (const die of this.dice) {
-        const slow = dot(die.velocity, die.velocity) < 1 && dot(die.angular, die.angular) < 0.25;
+        const slow =
+          !standsOnRim(die) &&
+          dot(die.velocity, die.velocity) < 1 &&
+          dot(die.angular, die.angular) < 0.25;
         die.slowFrames = die.asleep ? FPS / 2 : slow ? (die.slowFrames ?? 0) + 1 : 0;
         if (die.slowFrames >= FPS / 2) {
           die.slowFrames = FPS / 2;
@@ -217,6 +232,7 @@ export class DiceWorld {
         Object.assign(picked ?? body, {
           ...body,
           ...identity(roll, index),
+          mint: picked?.mint ?? identity(roll, index).flickSeed >>> 16,
           rethrown: picked !== undefined,
           settled: undefined,
           born: this.frame,

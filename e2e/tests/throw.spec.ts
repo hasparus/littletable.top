@@ -705,6 +705,29 @@ test("the hamburger menu paints above the visible dice tray", async ({ page }) =
   expect(withoutDice.equals(aboveDice), "the overlapping canvas cannot cover the menu").toBe(true);
 });
 
+test.describe("phone coin", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 839 } });
+  test("a tossed coin shows the name of its side in the toast and the log", async ({ page }) => {
+    await startBoard(page);
+    const dice = await openSheet(page, "Dice");
+    await dice.getByRole("button", { exact: true, name: "Add d2" }).click();
+    const field = dice.getByRole("textbox", { name: "Dice notation" });
+    await expect(field).toHaveValue("d2");
+    await reviewShot(page, "coin-picker");
+    await field.fill("d2{heads,tails}");
+    await dice.getByRole("button", { name: "Roll d2{heads,tails}", exact: true }).click();
+    await expect(resting(page, 2)).toBeVisible();
+    const landed = toast(page).getByRole("img", { name: /^d2: (?:heads|tails)$/u });
+    await expect(landed).toBeVisible();
+    await reviewShot(page, "coin-landed");
+    const label = (await landed.getAttribute("aria-label"))!;
+    const log = await openRollLog(await openSheet(page, "Dice"));
+    await expect(log.getByRole("img", { exact: true, name: label })).toBeVisible();
+    await expect(log.getByText("Total:")).toHaveCount(0);
+    await reviewShot(page, "coin-log");
+  });
+});
+
 test("players share one tray and can reroll another player's die without cloning it", async ({
   browser,
   page,

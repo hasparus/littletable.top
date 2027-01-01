@@ -154,20 +154,16 @@ export function drawAtlas(kind: DieKind): HTMLCanvasElement {
   context.textAlign = "center";
   const texts = shape.features.map(({ text }) => text);
   const pen: Pen = { cellPx, context, layout, lined: linedOf(texts) };
-  const circles = shape.faces.map((_, index) => inscribed(shape, index, layout));
+  const circles = layout.cells.map((_, index) => inscribed(shape, index, layout));
+  const digitHeight = kind === "d4" ? D4_DIGIT_HEIGHT : DIGIT_HEIGHT;
   const sizeOf = (some: string[]) =>
-    sizeFor(
-      context,
-      some,
-      Math.min(...circles.map(({ radius }) => radius)),
-      kind === "d4" ? D4_DIGIT_HEIGHT : DIGIT_HEIGHT,
-    );
+    sizeFor(context, some, Math.min(...circles.map(({ radius }) => radius)), digitHeight);
   const height = sizeOf(texts.filter((text) => text.length < 3));
   const longHeight = sizeOf(texts);
 
-  for (const [index, face] of shape.faces.entries()) {
-    const cell = layout.cells[index]!;
-    const { text } = shape.features[index] ?? { text: "" };
+  for (const [index, cell] of layout.cells.entries()) {
+    const face = shape.faces[index]!;
+    const { text } = shape.features[index]!;
     const size = ((text.length < 3 ? height : longHeight) / cell.span) * cellPx;
     if (kind === "d4") {
       for (const v of face.verts) {

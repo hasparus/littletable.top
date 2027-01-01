@@ -252,6 +252,15 @@ The die still participates in shared collisions. Releasing a drag elsewhere
 throws the die, even after crossing the zone. Tapping leaves the die in
 place. Keyboard activation still rerolls it.
 
+A d2 is a coin. Its seed picks one of two historical designs, so everyone sees
+the same one. Heads are 1: the bird of the Princes Polonie denar and the head of
+Roma on the Sulla denarius. Tails are 2: the cross and the chariot. `scripts/coin/bake.sh`
+sculpts both with [Baku](https://github.com/anomalyco/baku) and writes a map of
+each coin's slopes and polish. The renderer lights it as worn silver, with the
+player's color as a light tint and a colored sheen. A landing coin rings, and
+other dice click. The coin is thrown upward and flips end over end. Its rim is almost fully rounded, so it topples instead of coming to
+rest standing up. Polish notation calls it `k2`.
+
 A flick starts locally on release. The die's prior seed and index determine
 its next spin, so another player's throw cannot consume it. This makes
 flicks predictable. Only the room can confirm a pickup and publish a result.
@@ -319,6 +328,11 @@ also need a wider Content-Security-Policy.
 The rule does not bind the renderer: nothing it computes feeds the frames.
 Numerals are centred by their ink, from `client/src/dice-numeral-centres.ts`;
 after changing the font, `node e2e/numeral-centres.ts` rewrites it.
+
+A list in braces after the sides names the results in order from 1, as in
+`d2{heads,tails}`. Each side needs one name. The room stores the name on the
+landed die. The toast, the log and chat show the names in place of the total
+unless the expression changes the sum, as in `2d2{0,1} + 1`. Picking it up for a new throw drops the names.
 
 ## Pings
 

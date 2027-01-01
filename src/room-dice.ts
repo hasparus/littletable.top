@@ -13,7 +13,7 @@ import {
   physicalExpression,
 } from "./dice-evaluation";
 import { InvalidRoll, parseExpression, type ExpressionError } from "./dice-expression";
-import { sequence } from "./dice-notation";
+import { namedResult, sequence } from "./dice-notation";
 import { Spacing } from "./limiter";
 import { LIVE_DICE_MS, MAX_DICE, MIN_ROLL_INTERVAL_MS, ROLL_LOG_LENGTH } from "./limits";
 
@@ -182,6 +182,7 @@ export class RoomDice {
             sub: roll.sub,
             name: roll.name,
             text: roll.expression,
+            diceNames: namedResult(roll.dice, roll.outcome) ?? undefined,
             diceTotal: roll.outcome.total,
           })
         : null;

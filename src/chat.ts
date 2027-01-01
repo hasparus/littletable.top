@@ -11,6 +11,8 @@ export function rollCommand(message: string) {
 
 export type ChatMessage = {
   at: number;
+  /** Shown in place of the total when every kept die has a named result. */
+  diceNames?: string;
   diceTotal?: number;
   id: number;
   name: string;

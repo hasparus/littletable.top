@@ -33,7 +33,7 @@ it("throws without any Math function that engines may round differently", async 
     sub: "",
     seed: 7,
     phase: "rolling",
-    dice: [4, 6, 8, 10, 12, 20, 100].map((sides) => ({ sides })),
+    dice: [2, 4, 6, 8, 10, 12, 20, 100].map((sides) => ({ sides })),
   });
   world.advance(600);
   for (const die of world.dice) {

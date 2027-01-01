@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ThrowEvent } from "../src/dice-notation";
 
+import { silence } from "../client/src/dice-physics";
 import { DicePlayback, type BoardTray } from "../client/src/dice-playback";
 import { DiceWorld, frameAt, type Flick } from "../client/src/dice-world";
 import { LIVE_DICE_MS } from "../src/limits";
@@ -70,7 +71,7 @@ describe("shared tray playback", () => {
     expect(world.snapshot()).toEqual(room.snapshot());
     expect(player.reject(flick)).toBe(false);
     const duplicate = player.advance(history, 5450);
-    expect(duplicate.impact).toBe(0);
+    expect(duplicate.impact).toEqual(silence());
     expect(world.snapshot()).toEqual(room.snapshot());
   });
 
@@ -93,7 +94,7 @@ describe("shared tray playback", () => {
       history.events.push(receipt);
       room.add(receipt);
       const update = player.advance(history, now);
-      expect(update.impact).toBe(0);
+      expect(update.impact).toEqual(silence());
       room.advance(world.frame);
       expect(world.snapshot()).toEqual(room.snapshot());
       const otherDie = world.dice.find((d) => d.source.id === 2)!;
@@ -136,7 +137,7 @@ describe("shared tray playback", () => {
     player.advance(history, 5320);
     expect(player.reject(flick)).toBe(true);
     const update = player.advance(history, 5330);
-    expect(update.impact).toBe(0);
+    expect(update.impact).toEqual(silence());
     room.advance(world.frame);
     expect(world.snapshot()).toEqual(room.snapshot());
     expect(player.advance(history, 5600).moving).toBe(false);

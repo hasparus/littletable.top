@@ -4,7 +4,7 @@ import { build } from "vite";
 
 import { hash } from "./dice-determinism-entry";
 
-const SIDES = [4, 6, 8, 10, 12, 20, 100];
+const SIDES = [2, 4, 6, 8, 10, 12, 20, 100];
 const BASE_DESKTOP_AND_PHONE_ASPECTS = [undefined, 1.87, 0.46];
 const THROWS = 200;
 

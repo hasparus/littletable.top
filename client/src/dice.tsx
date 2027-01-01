@@ -8,6 +8,7 @@ import {
   legacyNotation,
   MAX_EXPRESSION_LENGTH,
   MAX_MODIFIER,
+  namedResult,
   type RollRequest,
   rollResult,
 } from "../../src/dice-notation";
@@ -22,7 +23,7 @@ import {
   useDialogBackdrop,
 } from "./dialog";
 import { modifierLabel, notationLabel, notationMessage, poolLabel, rollLabel } from "./dice-labels";
-import { DieShape } from "./die-shape";
+import { DieShape, RolledDie } from "./die-shape";
 import { Icon } from "./icons";
 import { usePhone } from "./phone";
 import { Sheet } from "./sheet";
@@ -33,7 +34,9 @@ const DIE_BUTTON =
   "grid h-12 place-items-center rounded-xl transition-transform select-none touch-manipulation active:scale-95 disabled:opacity-40 hover:bg-bg-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus";
 
 function LogEntry({ copy, locale, roll }: { copy: Copy; locale: string; roll: Roll }) {
-  const { kept, notation, total } = rollResult(roll);
+  const result = rollResult(roll);
+  const { kept, notation, total } = result;
+  const named = namedResult(roll.dice, result) !== null;
   const modifier = notation?.modifier ?? null;
   return (
     <li className="flex items-center gap-2 py-1.5">
@@ -46,29 +49,27 @@ function LogEntry({ copy, locale, roll }: { copy: Copy; locale: string; roll: Ro
         </p>
         <p className="flex min-w-0 max-w-full flex-wrap gap-0.5">
           {roll.dice.map((die, index) => (
-            <DieShape
+            <RolledDie
               color={roll.color}
               copy={copy}
+              die={die}
               dropped={!kept[index]}
-              fate={die.fate}
               key={index}
-              mark={die.mark}
-              sides={die.sides}
-              size="xs"
               tone="quiet"
-              value={die.value}
             />
           ))}
         </p>
       </div>
       <div className="shrink-0 text-right">
-        <p className="text-base/5 font-bold tabular-nums">
-          {modifier !== null && (
-            <span className="mr-1 text-sm font-normal">{modifierLabel(modifier)} =</span>
-          )}
-          <span className="sr-only">{copy.total}: </span>
-          {total}
-        </p>
+        {!named && (
+          <p className="text-base/5 font-bold tabular-nums">
+            {modifier !== null && (
+              <span className="mr-1 text-sm font-normal">{modifierLabel(modifier)} =</span>
+            )}
+            <span className="sr-only">{copy.total}: </span>
+            {total}
+          </p>
+        )}
         <p className="text-xs/3 text-foreground-muted tabular-nums">
           {new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(roll.at)}
         </p>
@@ -246,7 +247,7 @@ export function DiceSheet() {
         )}
       </div>
 
-      <div className="mt-2 grid grid-cols-7 gap-1.5">
+      <div className="mt-2 grid grid-cols-4 gap-1.5">
         {DIE_SIDES.map((sides) => (
           <button
             aria-label={fill(copy.addDie, { die: dieLabel(copy, sides) })}

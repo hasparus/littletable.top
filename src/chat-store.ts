@@ -1,13 +1,15 @@
 import { CHAT_HISTORY_LENGTH, type ChatMessage } from "./chat";
 import { pingSpot } from "./ping";
 
-type ChatRow = Omit<ChatMessage, "diceTotal" | "ping"> & {
+type ChatRow = Omit<ChatMessage, "diceNames" | "diceTotal" | "ping"> & {
+  dice_names: string | null;
   dice_total: number | null;
   ping: string | null;
 };
 
-function chatMessage({ dice_total, ping, ...message }: ChatRow) {
+function chatMessage({ dice_names, dice_total, ping, ...message }: ChatRow) {
   const entry: ChatMessage = message;
+  if (dice_names !== null) entry.diceNames = dice_names;
   if (dice_total !== null) entry.diceTotal = dice_total;
   if (ping !== null) entry.ping = pingSpot.validate(JSON.parse(ping));
   return entry;
@@ -36,11 +38,14 @@ export function openChat(sql: SqlStorage) {
     trimHistory(sql);
   }
   if (!hasColumn(sql, "ping")) sql.exec("ALTER TABLE chat ADD COLUMN ping TEXT");
+  if (!hasColumn(sql, "dice_names")) sql.exec("ALTER TABLE chat ADD COLUMN dice_names TEXT");
 }
 
 export function recentChat(sql: SqlStorage) {
   return sql
-    .exec<ChatRow>("SELECT id, at, sub, name, text, dice_total, ping FROM chat ORDER BY id")
+    .exec<ChatRow>(
+      "SELECT id, at, sub, name, text, dice_names, dice_total, ping FROM chat ORDER BY id",
+    )
     .toArray()
     .map(chatMessage);
 }
@@ -48,11 +53,12 @@ export function recentChat(sql: SqlStorage) {
 export function appendChat(sql: SqlStorage, entry: Omit<ChatMessage, "id">) {
   const row = sql
     .exec<ChatRow>(
-      "INSERT INTO chat (at, sub, name, text, dice_total, ping) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, at, sub, name, text, dice_total, ping",
+      "INSERT INTO chat (at, sub, name, text, dice_names, dice_total, ping) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, at, sub, name, text, dice_names, dice_total, ping",
       entry.at,
       entry.sub,
       entry.name,
       entry.text,
+      entry.diceNames ?? null,
       entry.diceTotal ?? null,
       entry.ping === undefined ? null : JSON.stringify(entry.ping),
     )

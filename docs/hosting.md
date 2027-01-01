@@ -138,7 +138,7 @@ delete, and a deletion token cannot open a socket or roll.
 | `GET /rooms/<board>/files/avatars/<sha256>` | The picture of someone who has been on the board      |
 
 The rooms API is same-origin with the client and sends no CORS headers.
-The room draws every die (d4, d6, d8, d10, d12, d20, d100; up to 20 at
+The room draws every die (d2, d4, d6, d8, d10, d12, d20, d100; up to 20 at
 once, one roll per person per 500 ms). It sends each roll to every
 connection as a sync custom message, so no client can edit one.
 Post `{"dice": [6, 6]}` for a plain pool or `{"expression": "3d6kh2 + 3"}`

@@ -14,12 +14,12 @@ import type { Copy } from "./copy";
 import type { DiceThrow } from "./dice-scene";
 import type { RollRefusal, Rolls } from "./rolls";
 
-import { canAnimate, type RollResult, rollResult } from "../../src/dice-notation";
+import { canAnimate, namedResult, type RollResult, rollResult } from "../../src/dice-notation";
 import { dieLabel, fill } from "./copy";
 import { DICE_AREA_CLASS } from "./dice-area";
 import { notationMessage, modifierLabel } from "./dice-labels";
 import { dropDice3d, isDice3dDown } from "./dice-stage-fallback";
-import { DieShape } from "./die-shape";
+import { RolledDie } from "./die-shape";
 import { Icon } from "./icons";
 
 // WARNING: A throw that never reports back must still reveal its result.
@@ -132,10 +132,11 @@ function nameFits(toast: HTMLElement, dice: HTMLElement, sum: HTMLElement | null
 
 function needsTotal(dice: Roll["dice"], result: RollResult, modifier: number | null) {
   return (
-    dice.length !== 1 ||
-    modifier !== null ||
-    result.kept[0] === false ||
-    result.total !== dice[0]?.value
+    namedResult(dice, result) === null &&
+    (dice.length !== 1 ||
+      modifier !== null ||
+      result.kept[0] === false ||
+      result.total !== dice[0]?.value)
   );
 }
 
@@ -271,17 +272,13 @@ function ResultToast({
           ref={row}
         >
           {roll.dice.map((die, index) => (
-            <DieShape
+            <RolledDie
               color={roll.color}
               copy={copy}
+              die={die}
               dropped={!result.kept[index]}
-              fate={die.fate}
               key={index}
-              mark={die.mark}
-              sides={die.sides}
-              size="xs"
               tone="soft"
-              value={die.value}
             />
           ))}
         </span>

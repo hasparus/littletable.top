@@ -4,6 +4,7 @@ import { type ExpressionError, MAX_SIDES, MAX_DRAWS } from "../../src/dice-expre
 import {
   MAX_EXPRESSION_LENGTH,
   MAX_MODIFIER,
+  namedResult,
   type Notation,
   rollResult,
 } from "../../src/dice-notation";
@@ -41,6 +42,8 @@ export function notationMessage(copy: Copy, error: ExpressionError, example = "2
       return fill(copy.notationModifier, { max: MAX_MODIFIER });
     case "rule":
       return copy.notationRule;
+    case "names":
+      return fill(copy.notationNames, { example: dieLabel(copy, 2) + copy.coinSides });
     case "sides":
       return fill(copy.notationSides, { max: MAX_SIDES });
     case "limit":
@@ -65,7 +68,7 @@ export function rollLabel(copy: Copy, roll: Roll, notation: Notation | null) {
 
 export function rollSentence(copy: Copy, roll: Roll) {
   const result = rollResult(roll);
-  const values = roll.dice.map(({ value }) => value).join(", ");
+  const values = roll.dice.map(({ name, value }) => name ?? value).join(", ");
   const label = rollLabel(copy, roll, result.notation);
   const sentences = [
     fill(copy.rolledBy, { name: roll.name }) + (values ? " " + label + ": " + values : " " + label),
@@ -81,6 +84,6 @@ export function rollSentence(copy: Copy, roll: Roll) {
       );
     }
   }
-  sentences.push(`${copy.total}: ${result.total}`);
+  if (namedResult(roll.dice, result) === null) sentences.push(`${copy.total}: ${result.total}`);
   return sentences.join(". ");
 }

@@ -1,10 +1,10 @@
 import { add, cross, dot, length, lerp, normalize, scale, sub, type Vec } from "./dice-math";
-import { type DieKind, pseudoAngle, solid, type Solid } from "./dice-solids";
+import { pseudoAngle, type Solid } from "./dice-solids";
 
 /** Atlas cell centred on the rounded face, with in-plane axes and width in die units. */
 export type Cell = { center: Vec; right: Vec; span: number; up: Vec };
 
-export type Layout = { cells: Cell[]; columns: number; shrink: number };
+export type Layout = { cells: Cell[]; columns: number };
 
 export type DieMesh = {
   count: number;
@@ -17,19 +17,22 @@ const BEVEL_SEGMENTS = 6;
 const BALL_BEVEL_SEGMENTS = 2;
 
 export function layoutOf(shape: Solid): Layout {
-  const shrink = (shape.inradius - shape.r) / shape.inradius;
-  const cells = shape.faces.map((face, i): Cell => {
+  const cells = shape.features.map((_, i): Cell => {
+    const face = shape.faces[i]!;
     const up = shape.faceUp[i]!;
-    const reach =
-      Math.max(...face.verts.map((v) => length(sub(shape.verts[v]!, face.center)))) * shrink;
+    const corners = face.verts.map((v) => shape.core[v]!);
+    let sum: Vec = [0, 0, 0];
+    for (const corner of corners) sum = add(sum, corner);
+    const middle = scale(sum, 1 / corners.length);
+    const reach = Math.max(...corners.map((corner) => length(sub(corner, middle))));
     return {
-      center: add(scale(face.center, shrink), scale(face.normal, shape.r)),
+      center: add(middle, scale(face.normal, shape.r)),
       right: cross(up, face.normal),
       span: reach * 2.04,
       up,
     };
   });
-  return { cells, columns: Math.ceil(Math.sqrt(shape.faces.length + 1)), shrink };
+  return { cells, columns: Math.ceil(Math.sqrt(cells.length + 1)) };
 }
 
 /** Projects a point into atlas cell coordinates measured from the top-left corner. */
@@ -44,14 +47,13 @@ export function cellPoint(layout: Layout, face: number, p: Vec): [number, number
 
 type Uv = [number, number];
 
-export function meshOf(kind: DieKind): DieMesh {
-  const shape = solid(kind);
+export function meshOf(shape: Solid): DieMesh {
   const layout = layoutOf(shape);
   const { columns } = layout;
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
-  const blankCell = shape.faces.length;
+  const blankCell = layout.cells.length;
   const blank: Uv = [
     ((blankCell % columns) + 0.5) / columns,
     1 - (Math.floor(blankCell / columns) + 0.5) / columns,
@@ -59,6 +61,7 @@ export function meshOf(kind: DieKind): DieMesh {
   const blanks: [Uv, Uv, Uv] = [blank, blank, blank];
   const surface = (corner: number, normal: Vec) => add(shape.core[corner]!, scale(normal, shape.r));
   const faceUv = (face: number, p: Vec): Uv => {
+    if (face >= layout.cells.length) return blank;
     const [x, y] = cellPoint(layout, face, p);
     return [x / columns, 1 - y / columns];
   };
