@@ -79,6 +79,24 @@ bun run oxlint -c oxlint.config.ts client src alchemy e2e
 - [migrations/](../migrations/) holds the standalone database schema.
 - [test/](../test/) and [e2e/](../e2e/) contain the Worker and browser tests.
 
+## Preview addresses
+
+Previews share ten addresses, `https://preview-1.staging.littletable.top` to
+`https://preview-10.staging.littletable.top`. A PR takes the first free one,
+keeps it for every later push and gives it back when it closes. The preview
+comment on the PR links to it. With all ten in use, the next preview fails and
+names the PRs that hold them. The pool is set in
+[preview-address.mjs](../.github/scripts/preview-address.mjs).
+
+The tldraw licence covers only `*.littletable.top`; on any other public host
+tldraw removes the editor after five seconds. Cloudflare allows 100 custom
+domains for each zone and issues a certificate for each one, so a preview's
+first deploy can wait a few minutes.
+
+In staging WorkOS, register the wildcard redirect URI
+`https://preview-*.staging.littletable.top/auth/callback`. Without it, previews open
+but nobody can sign in.
+
 ## Preview database
 
 The [Staging database workflow](../.github/workflows/staging-db.yml) provisions
@@ -105,11 +123,12 @@ until an operator confirms the cutover and deletes it.
 PR previews and the standalone staging deploy read GitHub Environment variables
 from `preview`. Set `MCP_AUTHKIT_ORIGIN` to the staging WorkOS AuthKit issuer
 origin and `MCP_DOMAIN` to a hostname such as `mcp.staging.littletable.top`.
-PR 42 then serves MCP at `https://pr-42.mcp.staging.littletable.top/mcp` and
-the standalone staging deploy uses `https://mcp.staging.littletable.top/mcp`.
+The preview at `preview-3` then serves MCP at
+`https://preview-3.mcp.staging.littletable.top/mcp` and the standalone staging
+deploy uses `https://mcp.staging.littletable.top/mcp`.
 
 In staging WorkOS, register the wildcard Resource Indicator
-`https://pr-*.mcp.staging.littletable.top/mcp`. Register the standalone staging
+`https://preview-*.mcp.staging.littletable.top/mcp`. Register the standalone staging
 URL separately if you use it. The preview comment links to the PR's MCP
 endpoint when deployed. After connecting a client, sign in to the PR's board
 site and choose which boards it can access in `/assistants`. Each MCP Worker

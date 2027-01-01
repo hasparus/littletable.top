@@ -23,6 +23,7 @@ concurrency:
 env:
   PULL_REQUEST: ${{ github.event.number || inputs.pull_request }}
   STAGE: pr-${{ github.event.number || inputs.pull_request }}
+  PREVIEW_DOMAIN: staging.littletable.top
 
 jobs:
   authorize:
@@ -201,6 +202,10 @@ jobs:
           (github.event_name != 'workflow_dispatch' || github.actor == github.triggering_actor) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # WARNING: Previews take their address from a shared pool, so only one may choose at a time.
+    concurrency:
+      group: preview-addresses
+      queue: max
     permissions:
       contents: read
       pull-requests: write
@@ -267,16 +272,19 @@ jobs:
           fi
           PREVIEW_LEGACY_DATABASE_NAME=$(node .github/scripts/preview-legacy-database.mjs)
           export PREVIEW_LEGACY_DATABASE_NAME
+          PREVIEW_ADDRESS=$(node .github/scripts/preview-address.mjs)
+          export PREVIEW_ADDRESS
           export PREVIEW_BUNDLE_DIR="$PWD/.alchemy/preview-bundle"
           log="$RUNNER_TEMP/alchemy-preview.log"
           ./node_modules/.bin/alchemy deploy --config alchemy.preview.ts --stage "$STAGE" --yes 2>&1 | tee "$log"
-          url=$(sed -E 's/\x1b\[[0-9;]*m//g' "$log" | sed -nE "s#.*url: '(https://littletable-${STAGE}\.[a-z0-9-]+\.workers\.dev)'.*#\1#p" | tail -n 1)
-          if [ -z "$url" ]; then
-            echo '::error::Alchemy did not return the expected workers.dev preview URL.'
+          url="https://$PREVIEW_ADDRESS.$PREVIEW_DOMAIN"
+          if ! sed -E 's/\x1b\[[0-9;]*m//g' "$log" | grep -F "url: '$url'" >/dev/null; then
+            echo "::error::Alchemy did not return the expected preview URL $url."
             exit 1
           fi
           # WARNING: The MCP custom domain is not probed: its DNS and certificate take minutes, so nothing checks the deployed MCP config.
-          curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 5 --max-time 15 "$url/" --output /dev/null
+          # A new preview waits here for its own DNS record and certificate.
+          curl --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 10 --retry-max-time 600 --max-time 15 "$url/" --output /dev/null
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Remove preview
