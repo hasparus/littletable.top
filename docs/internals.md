@@ -410,6 +410,11 @@ plain HTML and shows it at first paint.
   name. Nothing private is in this HTML.
 - The prerendered controls are inert. The live interface removes them in the
   same frame it mounts, so nothing moves.
+- Until then the prerender must paint over the live board, which shows its
+  loading screen. `[data-board-root]` is therefore always a stacking context:
+  through `position: fixed`, and on iOS through `isolation: isolate`.
+- React cannot hydrate this HTML. tldraw renders an empty container on the
+  server, and its interface only after the store connects in the browser.
   `e2e/tests/prerender.spec.ts` compares the places of the two.
 - When tldraw changes its layout, the prerender must follow. That test fails
   when the two differ.
