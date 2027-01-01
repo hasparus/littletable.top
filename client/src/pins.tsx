@@ -17,6 +17,7 @@ import {
 import { DOC_TYPE } from "../../src/board-schema";
 import { PINNABLE } from "../../src/pin";
 import { richTextWords } from "../../src/search-text";
+import { docPaper } from "./board-docs";
 import { fill } from "./copy";
 import { EMBEDS } from "./embeds";
 import { Icon } from "./icons";
@@ -94,6 +95,11 @@ function DocPin({ editor, id }: { editor: Editor; id: string }) {
     () => getFontFamily(editor.getCurrentTheme(), doc?.font ?? "sans"),
     [editor, doc?.font],
   );
+  const paper = useValue(
+    "pinned document paper",
+    () => (doc === null ? null : docPaper(editor, doc.color)),
+    [editor, doc?.color],
+  );
   const writing = useRichTextEditor({
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
     editorProps: { attributes: { class: "tl-rich-text min-h-full p-4 outline-none" } },
@@ -119,7 +125,13 @@ function DocPin({ editor, id }: { editor: Editor; id: string }) {
     <EditorContent
       className="min-h-0 flex-1 overflow-y-auto"
       editor={writing}
-      style={{ fontFamily, fontSize: 16, lineHeight: 1.4 }}
+      style={{
+        backgroundColor: paper?.fill,
+        color: paper?.text,
+        fontFamily,
+        fontSize: 16,
+        lineHeight: 1.4,
+      }}
     />
   );
 }

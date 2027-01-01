@@ -17,8 +17,12 @@ export const MAX_DOC_BYTES = 200_000;
 
 export const DOC_TYPE = "doc" as const;
 
+/** The colour of a plain document, which follows the theme. The colour picker never offers it. */
+export const PLAIN_DOC_COLOR = "white";
+
 /** A long rich-text document on the board: a card of fixed size that scrolls while edited. */
 export const docProps = {
+  color: DefaultColorStyle,
   font: DefaultFontStyle,
   h: T.nonZeroNumber,
   richText: richTextValidator.check((text) => {
@@ -27,7 +31,7 @@ export const docProps = {
   w: T.nonZeroNumber,
 };
 
-const versions = createShapePropsMigrationIds(DOC_TYPE, { AddFont: 1 });
+const versions = createShapePropsMigrationIds(DOC_TYPE, { AddColor: 2, AddFont: 1 });
 
 export const docMigrations = createShapePropsMigrationSequence({
   sequence: [
@@ -38,6 +42,15 @@ export const docMigrations = createShapePropsMigrationSequence({
       },
       down: (props) => {
         delete props.font;
+      },
+    },
+    {
+      id: versions.AddColor,
+      up: (props) => {
+        props.color = PLAIN_DOC_COLOR;
+      },
+      down: (props) => {
+        delete props.color;
       },
     },
   ],
