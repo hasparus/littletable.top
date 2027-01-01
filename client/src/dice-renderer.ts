@@ -107,7 +107,7 @@ vec3 hall(vec3 r, vec3 tint) {
   float window = smoothstep(0.74, 1.0, dot(r, normalize(vec3(-0.50, 1.0, -0.42))));
   float door = smoothstep(0.78, 1.0, dot(r, normalize(vec3(0.75, 0.62, 0.35))));
   float sky = smoothstep(0.55, 0.0, abs(dot(r, normalize(vec3(0.6, -0.15, 0.78))) + 0.34));
-  return walls + window * vec3(0.98, 0.96, 0.92) + sky * vec3(0.34) + door * tint * 1.2;
+  return walls + window * vec3(0.48, 0.47, 0.45) + sky * vec3(0.34) + door * tint * 1.2;
 }
 float ggx(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 vec3 schlick(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0); }
@@ -143,7 +143,7 @@ void main() {
     vec3 metal = silver * mix(vec3(1.0), tint, TINT);
     float am = METAL_ROUGH * METAL_ROUGH;
     float spark = ggx(nh, am) * vis * nl;
-    col = metal * (hall(r, tint) + vec3(0.16) * nl + spark * 1.1) * mix(0.55, 1.0, ink.b);
+    col = metal * (hall(r, tint) + vec3(0.16) * nl + spark * 0.54) * mix(0.55, 1.0, ink.b);
   }
 #ifdef FULL
   float coat = schlick(vec3(0.04), nv).r * uCoat;
