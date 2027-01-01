@@ -230,12 +230,12 @@ describe("rolling", () => {
     const token = await pass({ board });
     const sent = await call(`/rooms/${board}/chat`, token, {
       method: "POST",
-      body: "/r 1d2{reszka,orzeł}",
+      body: "/r 1d2{orzeł,reszka}",
     });
     const message = await sent.json();
     const [roll] = (await (await call(`/rooms/${board}/rolls`, token)).json()) as Roll[];
     const [die] = roll!.dice;
-    expect(["reszka", "orzeł"][die!.value - 1]).toBe(die!.name);
+    expect(["orzeł", "reszka"][die!.value - 1]).toBe(die!.name);
     expect(message).toMatchObject({ diceNames: die!.name, diceTotal: die!.value });
     expect(await (await call(`/rooms/${board}/chat`, token)).json()).toEqual([message]);
   });

@@ -29,11 +29,11 @@ describe("dice expressions", () => {
   });
 
   it("names each landed side and keeps its value for the rules", () => {
-    expect(evaluate("3k2{reszka, orzeł}kh1", [1, 2, 1])).toEqual({
+    expect(evaluate("3k2{orzeł, reszka}kh1", [1, 2, 1])).toEqual({
       dice: [
-        { sides: 2, value: 1, name: "reszka" },
-        { sides: 2, value: 2, name: "orzeł" },
-        { sides: 2, value: 1, name: "reszka" },
+        { sides: 2, value: 1, name: "orzeł" },
+        { sides: 2, value: 2, name: "reszka" },
+        { sides: 2, value: 1, name: "orzeł" },
       ],
       outcome: { kept: [false, true, false], total: 2 },
     });

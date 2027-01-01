@@ -714,8 +714,8 @@ test.describe("phone coin", () => {
     const field = dice.getByRole("textbox", { name: "Dice notation" });
     await expect(field).toHaveValue("d2");
     await reviewShot(page, "coin-picker");
-    await field.fill("d2{tails,heads}");
-    await dice.getByRole("button", { name: "Roll d2{tails,heads}", exact: true }).click();
+    await field.fill("d2{heads,tails}");
+    await dice.getByRole("button", { name: "Roll d2{heads,tails}", exact: true }).click();
     await expect(resting(page, 2)).toBeVisible();
     const landed = toast(page).getByRole("img", { name: /^d2: (?:heads|tails)$/u });
     await expect(landed).toBeVisible();

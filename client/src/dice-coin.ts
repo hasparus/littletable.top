@@ -75,9 +75,9 @@ export function coin(outline?: number[]) {
     features: sides.map((face, side) => ({
       dir: face.normal,
       ring: face.verts.map((v) => verts[v]!),
-      text: String(side + 1),
+      text: String(2 - side),
       up,
-      value: side + 1,
+      value: 2 - side,
     })),
     feet: core.filter((_, i) => i % 2 === 0),
     inradius,
