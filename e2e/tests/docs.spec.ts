@@ -1,7 +1,16 @@
 import { devices, expect, type Page, test } from "@playwright/test";
 
 import { HOST } from "../ports";
-import { joinAs, onBoard, openSheet, PHONE, putNote, reviewShot, warmthAt } from "./helpers";
+import {
+  joinAs,
+  onBoard,
+  openSheet,
+  PHONE,
+  pixelAt,
+  putNote,
+  reviewShot,
+  warmthAt,
+} from "./helpers";
 
 const DESKTOP = { ...devices["Desktop Chrome"] };
 
@@ -81,19 +90,37 @@ test("a document on a phone starts neutral, takes the pencil colors, and shows w
     await page.keyboard.press("Escape");
   };
   await paint("Blue");
-  await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-20);
+  await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-10);
   expect(await warmthAt(page, overYellowNote)).toBeGreaterThan(
     (await warmthAt(page, overCanvas)) + 10,
   );
   await reviewShot(page, "docs-blue-light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => warmthAt(page, onNote)).toBeLessThan(20);
-  await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-20);
+  await expect.poll(() => warmthAt(page, overCanvas)).toBeLessThan(-10);
   await reviewShot(page, "docs-blue-dark");
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(() => warmthAt(page, onNote)).toBeGreaterThan(50);
   await paint("Light red");
-  await expect.poll(() => warmthAt(page, overCanvas)).toBeGreaterThan(20);
+  await expect.poll(() => warmthAt(page, overCanvas)).toBeGreaterThan(10);
+
+  for (const [ink, level] of [
+    ["White", 255],
+    ["Black", 0],
+  ] as const) {
+    await paint(ink);
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect
+        .poll(() => warmthAt(page, onNote).then((warmth) => warmth > 50))
+        .toBe(colorScheme === "light");
+      for (const at of [overCanvas, overYellowNote]) {
+        await expect
+          .poll(() => pixelAt(page, at))
+          .toEqual({ blue: level, green: level, red: level });
+      }
+    }
+  }
 
   await paint("Blue");
   await page.keyboard.press("ControlOrMeta+-");

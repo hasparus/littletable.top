@@ -112,11 +112,12 @@ card to use the board's font picker. The choice applies to the whole
 document, including its pinned window, syncs with the board and is
 included in exports. A schema migration keeps older documents in Sans.
 Documents also use tldraw's color style, painted as frosted glass: the
-pencil color, mixed into the card's own color and then with 30% of the
+pencil color, mixed into the card's own color and then with 60% of the
 board's background, covers 80% of a 20px blur of whatever lies behind.
-Neutral adds no pencil color and is the default; the fixed Black and
-White skip the card's color. Exports cannot blur, so there the color is
-mixed into the board's background and hides what it covers.
+Neutral is the default: it adds no pencil color and only 30% of the
+board's. Black and White are solid and the same in both themes. Exports
+cannot blur, so there the color is mixed into the board's background and
+hides what it covers.
 Two people writing in the same paragraph at once keep only the later
 edit, as with any tldraw text.
 

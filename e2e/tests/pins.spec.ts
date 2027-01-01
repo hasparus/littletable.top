@@ -43,7 +43,7 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
 
   const anchored = await window.boundingBox();
   const inWindow = { x: anchored!.x + 40, y: anchored!.y + anchored!.height - 40 };
-  expect(await warmthAt(ada, inWindow)).toBeLessThan(-20);
+  expect(await warmthAt(ada, inWindow)).toBeLessThan(-10);
   await ada.mouse.move(150, 500);
   await ada.mouse.down({ button: "middle" });
   await ada.mouse.move(220, 550, { steps: 5 });

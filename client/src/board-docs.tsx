@@ -28,31 +28,35 @@ const PADDING = 20;
 
 const FONT = { fontSize: 16, lineHeight: 1.4 };
 
-const GLASS_OPACITY = 0.8;
-const BOARD_MIX = 0.3;
-const PENCIL_TINT = 0.5;
-const FIXED_TINTS: Partial<Record<Doc["props"]["color"], number>> = {
-  black: 0,
-  "ink-black": 1,
-  "ink-white": 1,
+type Mix = { board: number; opacity: number; pencil: number };
+
+const COLORED: Mix = { board: 0.6, opacity: 0.8, pencil: 0.5 };
+const SOLID: Mix = { board: 0, opacity: 1, pencil: 1 };
+const MIXES: Partial<Record<Doc["props"]["color"], Mix>> = {
+  black: { board: 0.3, opacity: 0.8, pencil: 0 },
+  "ink-black": SOLID,
+  "ink-white": SOLID,
 };
 
 function docPaint(editor: Editor, color: Doc["props"]["color"], mode: "dark" | "light") {
   const colors = editor.getCurrentTheme().colors[mode];
   return {
     board: colors.background,
+    mix: MIXES[color] ?? COLORED,
     pencil: getColorValue(colors, color, "solid"),
     text: getColorValue(colors, color, "noteText"),
-    tint: FIXED_TINTS[color] ?? PENCIL_TINT,
   };
 }
 
+const mixed = (color: string, share: number, into: string) =>
+  `color-mix(in srgb, ${color} ${share * 100}%, ${into})`;
+
 /** A document's pencil colour as translucent glass, and the text colour that reads on it. */
 export function docGlass(editor: Editor, color: Doc["props"]["color"]) {
-  const { board, pencil, text, tint } = docPaint(editor, color, editor.getColorMode());
-  const paint = `color-mix(in srgb, ${pencil} ${tint * 100}%, var(--color-bg-secondary))`;
+  const { board, mix, pencil, text } = docPaint(editor, color, editor.getColorMode());
+  const card = mixed(pencil, mix.pencil, "var(--color-bg-secondary)");
   return {
-    backgroundColor: `color-mix(in srgb, color-mix(in srgb, ${board} ${BOARD_MIX * 100}%, ${paint}) ${GLASS_OPACITY * 100}%, transparent)`,
+    backgroundColor: mixed(mixed(board, mix.board, card), mix.opacity, "transparent"),
     color: text,
   };
 }
@@ -153,7 +157,7 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
         <rect fill={paint.board} height={h} rx={8} width={w} />
         <rect
           fill={paint.pencil}
-          fillOpacity={paint.tint * (1 - BOARD_MIX) * GLASS_OPACITY}
+          fillOpacity={paint.mix.pencil * (1 - paint.mix.board) * paint.mix.opacity}
           height={h}
           rx={8}
           stroke={colors.text}
