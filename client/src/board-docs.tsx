@@ -18,7 +18,7 @@ import {
   useValue,
 } from "tldraw";
 
-import { DOC_TYPE, docMigrations, docProps, PLAIN_DOC_COLOR } from "../../src/board-schema";
+import { DOC_TYPE, docMigrations, docProps } from "../../src/board-schema";
 import { richTextWords } from "../../src/search-text";
 import { COPY } from "./copy";
 
@@ -28,17 +28,30 @@ const PADDING = 20;
 
 const FONT = { fontSize: 16, lineHeight: 1.4 };
 
-/** The sticky-note paper and text colours a document takes, or null for a plain one. */
-export function docPaper(
-  editor: Editor,
-  color: Doc["props"]["color"],
-  mode: "dark" | "light" = editor.getColorMode(),
-) {
-  if (color === PLAIN_DOC_COLOR) return null;
+const GLASS_OPACITY = 0.6;
+const PENCIL_TINT = 0.6;
+const FIXED_TINTS: Partial<Record<Doc["props"]["color"], number>> = {
+  black: 0,
+  "ink-black": 1,
+  "ink-white": 1,
+};
+
+function docPaint(editor: Editor, color: Doc["props"]["color"], mode: "dark" | "light") {
   const colors = editor.getCurrentTheme().colors[mode];
   return {
-    fill: getColorValue(colors, color, "noteFill"),
+    pencil: getColorValue(colors, color, "solid"),
     text: getColorValue(colors, color, "noteText"),
+    tint: FIXED_TINTS[color] ?? PENCIL_TINT,
+  };
+}
+
+/** A document's pencil colour as translucent glass, and the text colour that reads on it. */
+export function docGlass(editor: Editor, color: Doc["props"]["color"]) {
+  const { pencil, text, tint } = docPaint(editor, color, editor.getColorMode());
+  const paint = `color-mix(in srgb, ${pencil} ${tint * 100}%, var(--color-bg-secondary))`;
+  return {
+    backgroundColor: `color-mix(in srgb, ${paint} ${GLASS_OPACITY * 100}%, transparent)`,
+    color: text,
   };
 }
 
@@ -50,17 +63,22 @@ function DocCard({ doc }: { doc: Doc }) {
     () => getFontFamily(editor.getCurrentTheme(), doc.props.font),
     [editor, doc.props.font],
   );
-  const paper = useValue("document paper", () => docPaper(editor, doc.props.color), [
+  const glass = useValue("document glass", () => docGlass(editor, doc.props.color), [
     editor,
     doc.props.color,
   ]);
   const editing = useIsEditing(doc.id);
   const empty = richTextWords(doc.props.richText).trim() === "";
+  // WARNING: Chromium crops a backdrop wrongly inside a scaled-down ancestor, so the glass undoes the board's zoom.
   return (
     <HTMLContainer
-      className="overflow-hidden rounded-lg border border-(--tl-color-divider) bg-(--tl-color-panel) shadow-sm"
-      style={{ backgroundColor: paper?.fill, height: doc.props.h, width: doc.props.w }}
+      className="overflow-hidden rounded-lg border border-(--tl-color-divider) shadow-sm"
+      style={{ color: glass.color, height: doc.props.h, width: doc.props.w }}
     >
+      <div
+        className="absolute h-[calc(100%*var(--tl-zoom))] w-[calc(100%*var(--tl-zoom))] origin-top-left scale-(--tl-scale) backdrop-blur-[calc(12px*var(--tl-zoom))]"
+        style={{ backgroundColor: glass.backgroundColor }}
+      />
       <div
         className="relative size-full overflow-y-auto overscroll-contain"
         data-board-doc
@@ -70,7 +88,7 @@ function DocCard({ doc }: { doc: Doc }) {
           {...FONT}
           fontFamily={fontFamily}
           isSelected={editing}
-          labelColor={paper?.text ?? "var(--tl-color-text)"}
+          labelColor={glass.color}
           padding={PADDING}
           richText={doc.props.richText}
           shapeId={doc.id}
@@ -80,12 +98,7 @@ function DocCard({ doc }: { doc: Doc }) {
           wrap
         />
         {empty && !editing && (
-          <p
-            className="p-5 text-(--tl-color-text-3)"
-            style={paper === null ? undefined : { color: paper.text, opacity: 0.7 }}
-          >
-            {(language === "pl" ? COPY.pl : COPY.en).docEmpty}
-          </p>
+          <p className="p-5 opacity-70">{(language === "pl" ? COPY.pl : COPY.en).docEmpty}</p>
         )}
       </div>
     </HTMLContainer>
@@ -131,11 +144,14 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
   override toSvg(doc: Doc, { colorMode }: SvgExportContext) {
     const colors = this.editor.getCurrentTheme().colors[colorMode];
     const { color, font, h, richText, w } = doc.props;
-    const paper = docPaper(this.editor, color, colorMode);
+    const paint = docPaint(this.editor, color, colorMode);
+    // WARNING: An exported SVG cannot blur what lies behind, so a document there is opaque and its text stays legible.
     return (
       <g>
+        <rect fill={colors.background} height={h} rx={8} width={w} />
         <rect
-          fill={paper?.fill ?? colors.background}
+          fill={paint.pencil}
+          fillOpacity={paint.tint * GLASS_OPACITY}
           height={h}
           rx={8}
           stroke={colors.text}
@@ -146,7 +162,7 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
           {...FONT}
           bounds={new Box(0, 0, w, h)}
           fontFamily={getFontFamily(this.editor.getCurrentTheme(), font)}
-          labelColor={paper?.text ?? colors.text}
+          labelColor={paint.text}
           padding={PADDING}
           richText={richText}
           textAlign="start"

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { HOST } from "../ports";
-import { joinAs, onBoard, paperAndInk, PHONE, reviewShot } from "./helpers";
+import { joinAs, onBoard, PHONE, reviewShot, warmthAt } from "./helpers";
 
 const NARROW_PHONE = { ...PHONE, viewport: { height: 740, width: 360 } };
 
@@ -40,11 +40,10 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await expect(window.getByText("Loot: 40 gold")).toBeVisible();
   await expect(window.getByText("Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
   await expect(onBoard(ada, "Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
-  expect(await paperAndInk(window.getByText("Loot: 40 gold"))).toEqual(
-    await paperAndInk(onBoard(ada, "Loot: 40 gold")),
-  );
 
   const anchored = await window.boundingBox();
+  const inWindow = { x: anchored!.x + 40, y: anchored!.y + anchored!.height - 40 };
+  expect(await warmthAt(ada, inWindow)).toBeLessThan(-20);
   await ada.mouse.move(150, 500);
   await ada.mouse.down({ button: "middle" });
   await ada.mouse.move(220, 550, { steps: 5 });
