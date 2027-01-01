@@ -1,7 +1,23 @@
 import { fileURLToPath } from "node:url";
 
-/** How many previews can be online at once. Each has its own hostname under PREVIEW_DOMAIN. */
-export const POOL = Array.from({ length: 10 }, (_, at) => `preview-${at + 1}`);
+/**
+ * The colors of the tldraw palette. Each is a hostname under PREVIEW_DOMAIN, so their number is how
+ * many previews can be online at once.
+ */
+export const POOL = [
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "violet",
+  "grey",
+  "black",
+  "light-red",
+  "light-green",
+  "light-blue",
+  "light-violet",
+];
 
 /** Keeps the address a preview already has, or takes the first free one. */
 export function chooseAddress(attached, { domain, worker }) {
