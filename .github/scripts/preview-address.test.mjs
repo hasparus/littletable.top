@@ -8,20 +8,20 @@ const attach = (address, service) => ({ hostname: `${address}.${domain}`, servic
 const preview = { domain, worker: "littletable-pr-7" };
 
 test("a redeployed preview keeps its address when an earlier one is free", () => {
-  assert.equal(chooseAddress([attach("preview-3", "littletable-pr-7")], preview), "preview-3");
+  assert.equal(chooseAddress([attach("yellow", "littletable-pr-7")], preview), "yellow");
 });
 
 test("a new preview takes an address that no other preview has", () => {
   const attached = [
-    attach("preview-1", "littletable-pr-4"),
-    attach("preview-3", "littletable-pr-5"),
+    attach("red", "littletable-pr-4"),
+    attach("yellow", "littletable-pr-5"),
     { hostname: domain, service: "littletable-staging" },
-    { hostname: "preview-2.mcp.staging.example.com", service: "littletable-mcp-pr-9" },
+    { hostname: "orange.mcp.staging.example.com", service: "littletable-mcp-pr-9" },
   ];
-  assert.equal(chooseAddress(attached, preview), "preview-2");
+  assert.equal(chooseAddress(attached, preview), "orange");
 });
 
 test("a full pool refuses a new preview and names the pull requests that use it", () => {
   const attached = POOL.map((address, at) => attach(address, `littletable-pr-${at + 20}`));
-  assert.throws(() => chooseAddress(attached, preview), /preview-10: littletable-pr-29/u);
+  assert.throws(() => chooseAddress(attached, preview), /light-violet: littletable-pr-31/u);
 });
