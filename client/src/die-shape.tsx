@@ -26,6 +26,10 @@ type Outline = {
 };
 
 const OUTLINES: Record<number, Outline> = {
+  2: {
+    text: { size: 13, y: 16 },
+    ticks: "M16 5.5a10.5 10.5 0 0 1 0 21a10.5 10.5 0 0 1 0-21",
+  },
   4: { points: "16,3 29,26.5 3,26.5", text: { size: 12, y: 19 } },
   6: { text: { size: 14, y: 16.5 } },
   8: { points: "16,2 29.5,16 16,30 2.5,16", text: { size: 13, y: 16.5 } },
@@ -80,6 +84,7 @@ function Silhouette({ className, sides }: { className: string; sides: number }) 
   if (sides === 6) {
     return <rect className={className} height="26" rx="6" width="26" x="3" y="3" />;
   }
+  if (sides === 2) return <circle className={className} cx="16" cy="16" r="14" />;
   return <polygon className={className} points={(OUTLINES[sides] ?? FALLBACK).points} />;
 }
 

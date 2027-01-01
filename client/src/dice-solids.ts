@@ -1,3 +1,4 @@
+import { coin } from "./dice-coin";
 import {
   add,
   cross,
@@ -11,11 +12,14 @@ import {
   type Vec,
 } from "./dice-math";
 
-export type DieKind = "d4" | "d6" | "d8" | "d10" | "d12" | "d20" | "d100";
+export type DieKind = "d2" | "d4" | "d6" | "d8" | "d10" | "d12" | "d20" | "d100";
 
 export type Face = { center: Vec; normal: Vec; verts: number[] };
 
-/** The face or d4 corner that shows its value when dir points straight up in model space. */
+/**
+ * The face or d4 corner that shows its value when dir points straight up in model space.
+ * Numbered faces come first in a solid's faces, in the order of its features.
+ */
 export type Feature = { dir: Vec; ring: Vec[]; text: string; up: Vec | null; value: number };
 
 export type Solid = {
@@ -26,6 +30,8 @@ export type Solid = {
   /** Up vector of the numeral in each face plane. */
   faceUp: Vec[];
   features: Feature[];
+  /** Core points tested against the floor. The coin skips every other one to halve that cost. */
+  feet: Vec[];
   inradius: number;
   kind: DieKind;
   /** Radius of the ball swept over the core to round the edges. */
@@ -55,7 +61,7 @@ const RING: [number, number][] = [
 ];
 const D10_RING_HEIGHT = 0.105;
 
-type Polyhedron = Exclude<DieKind, "d100">;
+type Polyhedron = Exclude<DieKind, "d2" | "d100">;
 const SIZE: Record<Polyhedron, number> = {
   d4: 1.05,
   d6: 0.92,
@@ -285,6 +291,7 @@ function ball(): Solid {
         value,
       };
     }),
+    feet: core,
     inradius: BALL.size,
     kind: "d100",
     r,
@@ -298,8 +305,8 @@ const solids = new Map<DieKind, Solid>();
 export function solid(kind: DieKind): Solid {
   const known = solids.get(kind);
   if (known !== undefined) return known;
-  if (kind === "d100") {
-    const made = ball();
+  if (kind === "d2" || kind === "d100") {
+    const made = kind === "d2" ? coin() : ball();
     solids.set(kind, made);
     return made;
   }
@@ -333,6 +340,7 @@ export function solid(kind: DieKind): Solid {
     faces,
     faceUp,
     features,
+    feet: core,
     inradius,
     kind,
     r,

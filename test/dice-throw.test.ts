@@ -104,6 +104,31 @@ describe("the shared throw", () => {
     }
   });
 
+  it("flips a coin through the air and lays it flat on either face", () => {
+    const landed = seeds.map((seed) => {
+      const world = throwPool([2], seed);
+      const die = world.dice[0]!;
+      const start = die.position[1];
+      let peak = start;
+      let turns = 0;
+      let up = landedFeature(die.solid, die.rotation).value;
+      while (!die.asleep && world.frame < 600) {
+        world.advance(world.frame + 1);
+        peak = Math.max(peak, die.position[1]);
+        const now = landedFeature(die.solid, die.rotation).value;
+        if (now !== up) turns += 1;
+        up = now;
+      }
+      expect(die.asleep).toBe(true);
+      expect(peak).toBeGreaterThan(start + 2 * die.solid.radius);
+      expect(turns).toBeGreaterThan(1);
+      const { dir, value } = landedFeature(die.solid, die.rotation);
+      expect(rotate(die.rotation, dir)[1]).toBeGreaterThan(0.999);
+      return value;
+    });
+    expect(new Set(landed)).toEqual(new Set([1, 2]));
+  });
+
   it.each([undefined, 2.5])(
     "starts a flick at the release point and follows its velocity on aspect %s",
     (aspect) => {

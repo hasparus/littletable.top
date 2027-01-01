@@ -248,6 +248,10 @@ The die still participates in shared collisions. Releasing a drag elsewhere
 throws the die, even after crossing the zone. Tapping leaves the die in
 place. Keyboard activation still rerolls it.
 
+A d2 is a coin with 1 and 2 on its faces. It is thrown upward and flips end
+over end. Its rim is almost fully rounded, so it topples instead of coming to
+rest standing up. Polish notation calls it `k2`.
+
 A flick starts locally on release. The die's prior seed and index determine
 its next spin, so another player's throw cannot consume it. This makes
 flicks predictable. Only the room can confirm a pickup and publish a result.

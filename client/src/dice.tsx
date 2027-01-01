@@ -246,7 +246,7 @@ export function DiceSheet() {
         )}
       </div>
 
-      <div className="mt-2 grid grid-cols-7 gap-1.5">
+      <div className="mt-2 grid grid-cols-4 gap-1.5">
         {DIE_SIDES.map((sides) => (
           <button
             aria-label={fill(copy.addDie, { die: dieLabel(copy, sides) })}
