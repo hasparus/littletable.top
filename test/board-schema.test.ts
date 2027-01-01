@@ -11,7 +11,7 @@ import { expect, it } from "vitest";
 
 import { boardSchema } from "../src/board-schema";
 
-it("opens pre-font documents in sans serif without changing their notes or dimensions", () => {
+it("opens documents older than fonts and colours as plain sans serif cards with the same notes and dimensions", () => {
   const oldSchema = createTLSchema({
     shapes: {
       ...defaultShapeSchemas,
@@ -23,11 +23,12 @@ it("opens pre-font documents in sans serif without changing their notes or dimen
     id: createShapeId("old-notes"),
     index: ZERO_INDEX_KEY,
     parentId: "page:page",
-    props: { font: "sans", h: 420, richText: notes, w: 320 },
+    props: { color: "blue", font: "sans", h: 420, richText: notes, w: 320 },
     type: "doc",
   });
   if (legacy.typeName !== "shape") throw new Error("Expected a document drawing");
   Reflect.deleteProperty(legacy.props, "font");
+  Reflect.deleteProperty(legacy.props, "color");
   const migrated = boardSchema.migrateStoreSnapshot({
     schema: oldSchema.serialize(),
     store: { [legacy.id]: legacy },
@@ -36,7 +37,7 @@ it("opens pre-font documents in sans serif without changing their notes or dimen
   if (migrated.type !== "success") throw new Error(migrated.reason);
   expect(migrated.value[legacy.id]).toEqual({
     ...legacy,
-    props: { font: "sans", h: 420, richText: notes, w: 320 },
+    props: { color: "white", font: "sans", h: 420, richText: notes, w: 320 },
   });
   expect(() => boardSchema.types.shape.validate(migrated.value[legacy.id])).not.toThrow();
 });

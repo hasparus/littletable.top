@@ -123,6 +123,19 @@ export async function closeSheet(page: Page, name: string): Promise<void> {
 export const onBoard = (page: Page, text: string): Locator =>
   page.getByTestId("canvas").getByText(text, { exact: true });
 
+/** The colours a person sees behind and in a piece of text: its nearest painted background and its ink. */
+export const paperAndInk = (text: Locator) =>
+  text.evaluate((element) => {
+    let at: Element | null = element;
+    while (at !== null && getComputedStyle(at).backgroundColor === "rgba(0, 0, 0, 0)") {
+      at = at.parentElement;
+    }
+    return {
+      ink: getComputedStyle(element).color,
+      paper: at === null ? null : getComputedStyle(at).backgroundColor,
+    };
+  });
+
 export async function putNote(
   page: Page,
   { at, text }: { at: { x: number; y: number }; text: string },

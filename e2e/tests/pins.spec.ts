@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { HOST } from "../ports";
-import { joinAs, onBoard, PHONE, reviewShot } from "./helpers";
+import { joinAs, onBoard, paperAndInk, PHONE, reviewShot } from "./helpers";
 
 const NARROW_PHONE = { ...PHONE, viewport: { height: 740, width: 360 } };
 
@@ -32,6 +32,7 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await writeDoc(ada, "Session notes\nLoot: 40 gold");
   await ada.getByRole("button", { exact: true, name: "Styles" }).click();
   await ada.getByRole("radio", { name: /^Font — Mono/u }).click();
+  await ada.getByRole("radio", { name: "Color — Blue" }).click();
   await ada.getByRole("button", { exact: true, name: "Styles" }).click();
 
   await menuOn(ada, "Session notes", "Pin to screen");
@@ -39,6 +40,9 @@ test("a pinned document stays on screen, takes writing, moves, and reaches every
   await expect(window.getByText("Loot: 40 gold")).toBeVisible();
   await expect(window.getByText("Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
   await expect(onBoard(ada, "Loot: 40 gold")).toHaveCSS("font-family", /tldraw_mono/u);
+  expect(await paperAndInk(window.getByText("Loot: 40 gold"))).toEqual(
+    await paperAndInk(onBoard(ada, "Loot: 40 gold")),
+  );
 
   const anchored = await window.boundingBox();
   await ada.mouse.move(150, 500);

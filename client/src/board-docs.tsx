@@ -3,11 +3,13 @@ import {
   BaseBoxShapeUtil,
   Box,
   type Editor,
+  getColorValue,
   getFontFamily,
   getFontsFromRichText,
   HTMLContainer,
   RichTextLabel,
   RichTextSVG,
+  type SvgExportContext,
   type TLShape,
   type TLUiOverrides,
   toRichText,
@@ -16,7 +18,7 @@ import {
   useValue,
 } from "tldraw";
 
-import { DOC_TYPE, docMigrations, docProps } from "../../src/board-schema";
+import { DOC_TYPE, docMigrations, docProps, PLAIN_DOC_COLOR } from "../../src/board-schema";
 import { richTextWords } from "../../src/search-text";
 import { COPY } from "./copy";
 
@@ -26,6 +28,20 @@ const PADDING = 20;
 
 const FONT = { fontSize: 16, lineHeight: 1.4 };
 
+/** The sticky-note paper and text colours a document takes, or null for a plain one. */
+export function docPaper(
+  editor: Editor,
+  color: Doc["props"]["color"],
+  mode: "dark" | "light" = editor.getColorMode(),
+) {
+  if (color === PLAIN_DOC_COLOR) return null;
+  const colors = editor.getCurrentTheme().colors[mode];
+  return {
+    fill: getColorValue(colors, color, "noteFill"),
+    text: getColorValue(colors, color, "noteText"),
+  };
+}
+
 function DocCard({ doc }: { doc: Doc }) {
   const editor = useEditor();
   const language = useValue("language", () => editor.user.getLocale(), [editor]);
@@ -34,12 +50,16 @@ function DocCard({ doc }: { doc: Doc }) {
     () => getFontFamily(editor.getCurrentTheme(), doc.props.font),
     [editor, doc.props.font],
   );
+  const paper = useValue("document paper", () => docPaper(editor, doc.props.color), [
+    editor,
+    doc.props.color,
+  ]);
   const editing = useIsEditing(doc.id);
   const empty = richTextWords(doc.props.richText).trim() === "";
   return (
     <HTMLContainer
       className="overflow-hidden rounded-lg border border-(--tl-color-divider) bg-(--tl-color-panel) shadow-sm"
-      style={{ height: doc.props.h, width: doc.props.w }}
+      style={{ backgroundColor: paper?.fill, height: doc.props.h, width: doc.props.w }}
     >
       <div
         className="relative size-full overflow-y-auto overscroll-contain"
@@ -50,7 +70,7 @@ function DocCard({ doc }: { doc: Doc }) {
           {...FONT}
           fontFamily={fontFamily}
           isSelected={editing}
-          labelColor="var(--tl-color-text)"
+          labelColor={paper?.text ?? "var(--tl-color-text)"}
           padding={PADDING}
           richText={doc.props.richText}
           shapeId={doc.id}
@@ -60,7 +80,10 @@ function DocCard({ doc }: { doc: Doc }) {
           wrap
         />
         {empty && !editing && (
-          <p className="p-5 text-(--tl-color-text-3)">
+          <p
+            className="p-5 text-(--tl-color-text-3)"
+            style={paper === null ? undefined : { color: paper.text, opacity: 0.7 }}
+          >
             {(language === "pl" ? COPY.pl : COPY.en).docEmpty}
           </p>
         )}
@@ -76,7 +99,13 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
   static override migrations = docMigrations;
 
   override getDefaultProps() {
-    return { font: "sans", h: 420, richText: toRichText(""), w: 320 } satisfies Doc["props"];
+    return {
+      color: "black",
+      font: "sans",
+      h: 420,
+      richText: toRichText(""),
+      w: 320,
+    } satisfies Doc["props"];
   }
 
   override getFontFaces(doc: Doc) {
@@ -99,13 +128,14 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
     return <DocCard doc={doc} />;
   }
 
-  override toSvg(doc: Doc) {
-    const colors = this.editor.getCurrentTheme().colors[this.editor.getColorMode()];
-    const { font, h, richText, w } = doc.props;
+  override toSvg(doc: Doc, { colorMode }: SvgExportContext) {
+    const colors = this.editor.getCurrentTheme().colors[colorMode];
+    const { color, font, h, richText, w } = doc.props;
+    const paper = docPaper(this.editor, color, colorMode);
     return (
       <g>
         <rect
-          fill={colors.background}
+          fill={paper?.fill ?? colors.background}
           height={h}
           rx={8}
           stroke={colors.text}
@@ -116,7 +146,7 @@ export class DocUtil extends BaseBoxShapeUtil<Doc> {
           {...FONT}
           bounds={new Box(0, 0, w, h)}
           fontFamily={getFontFamily(this.editor.getCurrentTheme(), font)}
-          labelColor={colors.text}
+          labelColor={paper?.text ?? colors.text}
           padding={PADDING}
           richText={richText}
           textAlign="start"
