@@ -124,16 +124,22 @@ export async function closeSheet(page: Page, name: string): Promise<void> {
 export const onBoard = (page: Page, text: string): Locator =>
   page.getByTestId("canvas").getByText(text, { exact: true });
 
-/** How warm the screen is at a point: its red less its blue. */
-export async function warmthAt(page: Page, { x, y }: { x: number; y: number }) {
+/** The colour on screen at a point. */
+export async function pixelAt(page: Page, { x, y }: { x: number; y: number }) {
   const shot = await page.screenshot({ clip: { height: 1, width: 1, x, y }, scale: "css" });
   const image = PhotonImage.new_from_byteslice(shot);
   try {
-    const [red, , blue] = image.get_raw_pixels();
-    return red! - blue!;
+    const [red, green, blue] = image.get_raw_pixels();
+    return { blue: blue!, green: green!, red: red! };
   } finally {
     image.free();
   }
+}
+
+/** How warm the screen is at a point: its red less its blue. */
+export async function warmthAt(page: Page, at: { x: number; y: number }) {
+  const { blue, red } = await pixelAt(page, at);
+  return red - blue;
 }
 
 export async function putNote(
